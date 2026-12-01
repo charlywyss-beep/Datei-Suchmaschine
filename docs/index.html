@@ -931,7 +931,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.53 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.54 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1426,8 +1426,8 @@
       timeframe: '',
       sizePreset: '',
       activeSubfolder: '',
-      includeSublevels: true,
-      navHistory: [{ dir: '', allLevels: true }],
+      includeSublevels: false,
+      navHistory: [{ dir: '', allLevels: false }],
       navIndex: 0,
       showAllSubfolderChips: false,
       basePathPrefix: '',
@@ -3303,8 +3303,8 @@
 
     function resetFolderNavigation() {
       state.activeSubfolder = '';
-      state.includeSublevels = true;
-      state.navHistory = [{ dir: '', allLevels: true }];
+      state.includeSublevels = false;
+      state.navHistory = [{ dir: '', allLevels: false }];
       state.navIndex = 0;
       state.showAllSubfolderChips = false;
     }
@@ -3386,9 +3386,9 @@
       return { curDir: normCur, totalInCur, directInCur, children };
     }
 
-    function _getScopedFolderItems() {
+    function _getScopedFolderItems(overrideAllLevels = null) {
       const curDir = _normItemDir(state.activeSubfolder);
-      const allLevels = !!state.includeSublevels;
+      const allLevels = overrideAllLevels !== null ? !!overrideAllLevels : !!state.includeSublevels;
       const dirSet = new Set();
 
       if (state.allDirs && typeof state.allDirs.forEach === 'function') {
@@ -3480,10 +3480,11 @@
     }
 
     function updateCategoryCounts() {
-      const scoped = state.allFiles.filter(it => _matchesSubfolder(it.dir, state.activeSubfolder, state.includeSublevels));
-      const folderCount = _getScopedFolderItems().length;
-      const counts = { all: scoped.length + folderCount, folder: folderCount, pdf: 0, word: 0, excel: 0, ppt: 0, video: 0, image: 0, text: 0, other: 0 };
-      scoped.forEach(it => { counts[it.cat] = (counts[it.cat] || 0) + 1; });
+      const directFiles = state.allFiles.filter(it => _matchesSubfolder(it.dir, state.activeSubfolder, state.includeSublevels));
+      const deepFiles = state.allFiles.filter(it => _matchesSubfolder(it.dir, state.activeSubfolder, true));
+      const folderCount = _getScopedFolderItems(state.includeSublevels).length;
+      const counts = { all: directFiles.length + folderCount, folder: folderCount, pdf: 0, word: 0, excel: 0, ppt: 0, video: 0, image: 0, text: 0, other: 0 };
+      deepFiles.forEach(it => { counts[it.cat] = (counts[it.cat] || 0) + 1; });
       Object.keys(counts).forEach(k => {
         const el = document.getElementById(`cnt-${k}`);
         if (el) el.textContent = counts[k];
@@ -3926,7 +3927,7 @@
       const normDir = _normItemDir(dir);
       let nextAll;
       if (allLevels === null || allLevels === undefined) {
-        nextAll = !normDir;
+        nextAll = false;
       } else {
         nextAll = !!allLevels;
       }
@@ -3964,7 +3965,7 @@
         const parentDir = state.activeSubfolder.includes('\\')
           ? state.activeSubfolder.slice(0, state.activeSubfolder.lastIndexOf('\\'))
           : '';
-        navigateToSubfolder(parentDir, !parentDir, true);
+        navigateToSubfolder(parentDir, false, true);
       }
     }
 
@@ -4009,7 +4010,7 @@
       const fwdTarget = canFwd ? state.navHistory[state.navIndex + 1] : null;
       const labelForEntry = ent => {
         if (!ent) return '';
-        if (!ent.dir) return 'Alle Ebenen';
+        if (!ent.dir) return ent.allLevels ? 'Alle Ebenen' : toGermanFolderLabel(state.rootName || 'Hauptordner');
         const nm = toGermanDisplayPath(ent.dir.split('\\').pop());
         return ent.allLevels ? `${nm} (alle Unterordner)` : nm;
       };
@@ -4040,13 +4041,15 @@
       };
       addSep();
 
-      // Button: Alle Ebenen (gesamter Hauptordner inkl. aller Unterordner)
+      // Button: Alle Ebenen (optional – schaltet alle Unterebenen an/aus)
       const btnAll = document.createElement('button');
       btnAll.type = 'button';
-      btnAll.className = 'folder-chip' + ((!curDir && allLevels) ? ' active' : '');
+      btnAll.className = 'folder-chip' + (allLevels ? ' active' : '');
       btnAll.textContent = 'Alle Ebenen';
-      btnAll.title = `Alle ${rootLvl.totalInCur} Dateien über alle Ordner & Ebenen anzeigen`;
-      btnAll.onclick = () => navigateToSubfolder('', true, true);
+      btnAll.title = allLevels
+        ? 'Zurück auf 1 Ebene (nur direkte Unterordner & Dateien anzeigen)'
+        : `Alle ${rootLvl.totalInCur} Dateien über alle Ordner & Ebenen anzeigen`;
+      btnAll.onclick = () => navigateToSubfolder(curDir, !allLevels, true);
       chipsBar.appendChild(btnAll);
 
       addSep();
@@ -4165,10 +4168,10 @@
         driveSpan.className = 'addr-crumb-btn' + (isRootDrive && !curSub ? ' active' : '');
         driveSpan.textContent = driveLetter;
         driveSpan.title = isRootDrive
-          ? `Laufwerk ${driveLetter} (Klicken für Alle Ebenen)`
+          ? `Laufwerk ${driveLetter} (1. Ebene anzeigen)`
           : `Laufwerk ${driveLetter}`;
         if (isRootDrive) {
-          driveSpan.onclick = () => navigateToSubfolder('', true, true);
+          driveSpan.onclick = () => navigateToSubfolder('', false, true);
         }
         containerEl.appendChild(driveSpan);
 
@@ -4205,8 +4208,8 @@
         rootBtn.type = 'button';
         rootBtn.className = 'addr-crumb-btn' + (!curSub ? ' active' : '');
         rootBtn.textContent = toGermanDisplayPath(toGermanFolderLabel(state.rootName));
-        rootBtn.title = `Hauptordner „${escapeHtml(state.rootName)}“ (Klicken für Alle Ebenen)`;
-        rootBtn.onclick = () => navigateToSubfolder('', true, true);
+        rootBtn.title = `Hauptordner „${escapeHtml(state.rootName)}“ (1. Ebene anzeigen)`;
+        rootBtn.onclick = () => navigateToSubfolder('', false, true);
         containerEl.appendChild(rootBtn);
       }
 
@@ -4430,7 +4433,7 @@
       const toTs = dTo ? new Date(`${dTo}T23:59:59.999`).getTime() : null;
       const minBytes = parseSizeBytes(document.getElementById('min-size-input').value);
 
-      const hasAnyCriteria = !!(q || state.category !== 'all' || state.onlyDuplicates || state.activeSubfolder || !state.includeSublevels || fromTs !== null || toTs !== null || minBytes !== null);
+      const hasAnyCriteria = !!(q || state.category !== 'all' || state.onlyDuplicates || state.activeSubfolder || state.includeSublevels || fromTs !== null || toTs !== null || minBytes !== null);
       if (hasAnyCriteria) state.awaitingSearch = false;
 
       if (state.awaitingSearch) {
@@ -4440,9 +4443,15 @@
         return;
       }
 
+      // Bei aktivem Suchbegriff oder aktivem Dateityp-/Zeit-/Größenfilter automatisch auch in Unterordnern darunter suchen;
+      // beim normalen Browsen ohne Filter gilt state.includeSublevels (standardmäßig false = nur 1 Ebene!).
+      const hasDeepSearch = !!(q || (state.category !== 'all' && state.category !== 'folder') || state.onlyDuplicates || fromTs !== null || toTs !== null || minBytes !== null);
+      const effectiveFileLevels = state.includeSublevels || hasDeepSearch;
+      const effectiveFolderLevels = state.includeSublevels || !!q;
+
       let list;
       if (state.category === 'folder') {
-        list = _getScopedFolderItems().filter(folder => {
+        list = _getScopedFolderItems(effectiveFolderLevels).filter(folder => {
           if (terms.length > 0) {
             const hay = `${folder.name} ${folder.fullPath} ${toGermanDisplayPath(folder.fullPath)}`.toLowerCase();
             if (!terms.every(t => hay.includes(t))) return false;
@@ -4455,7 +4464,7 @@
       } else {
         const fileList = state.allFiles.filter(item => {
           if (state.category !== 'all' && item.cat !== state.category) return false;
-          if (!_matchesSubfolder(item.dir, state.activeSubfolder, state.includeSublevels)) return false;
+          if (!_matchesSubfolder(item.dir, state.activeSubfolder, effectiveFileLevels)) return false;
           if (state.onlyDuplicates) {
             const k = getDuplicateKey(item);
             if (!k || !state.duplicateKeys.has(k)) return false;
@@ -4472,7 +4481,7 @@
 
         if (state.category === 'all' && !state.onlyDuplicates) {
           // Wie im Windows Explorer: Zeige im aktuellen Ordner sowohl die Unterordner (oben) als auch die Dateien!
-          const folderList = _getScopedFolderItems().filter(folder => {
+          const folderList = _getScopedFolderItems(effectiveFolderLevels).filter(folder => {
             if (terms.length > 0) {
               const hay = `${folder.name} ${folder.fullPath} ${toGermanDisplayPath(folder.fullPath)}`.toLowerCase();
               if (!terms.every(t => hay.includes(t))) return false;
