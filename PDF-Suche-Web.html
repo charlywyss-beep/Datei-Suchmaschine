@@ -794,7 +794,21 @@
       flex-direction: row; align-items: center; justify-content: space-between;
       flex-wrap: wrap; gap: 8px;
     }
-    .preview-title-wrap { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .preview-title-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+    }
+    .preview-title-wrap { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .preview-nav-bar {
+      display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+    }
+    .preview-nav-bar .btn {
+      height: 27px; min-width: 28px; padding: 0 7px; font-size: 12px; border-radius: 7px;
+    }
+    .preview-nav-count {
+      font-size: 11.5px; font-weight: 700; color: var(--text-sec);
+      min-width: 44px; text-align: center; font-variant-numeric: tabular-nums;
+      user-select: none; cursor: default;
+    }
     .preview-actions {
       display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
       min-width: 0;
@@ -804,10 +818,30 @@
     }
     .preview-title { font-size: 13px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .preview-subpath { font-size: 11.5px; font-weight: 600; color: var(--accent-hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .preview-stage {
+      flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; overflow: hidden;
+    }
     .preview-body {
       flex: 1; background: #e2e8f0; display: flex; align-items: flex-start;
       justify-content: center; position: relative; overflow: auto; padding: 12px;
     }
+    .preview-side-arrow {
+      position: absolute; top: 50%; transform: translateY(-50%); z-index: 12;
+      width: 38px; height: 38px; border-radius: 999px;
+      border: 1px solid #cbd5e1; background: rgba(255, 255, 255, 0.9);
+      color: #0f172a; font-size: 22px; font-weight: 700; line-height: 1;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+      backdrop-filter: blur(4px);
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease, opacity 0.14s ease;
+    }
+    .preview-side-arrow.prev { left: 10px; }
+    .preview-side-arrow.next { right: 10px; }
+    .preview-side-arrow:hover:not(:disabled) {
+      background: #2563eb; border-color: #2563eb; color: #ffffff;
+      transform: translateY(-50%) scale(1.06);
+    }
+    .preview-side-arrow:disabled { opacity: 0.28; cursor: default; box-shadow: none; }
     .preview-body iframe { width: 100%; height: 100%; border: none; background: #ffffff; }
 
     /* Sub-Toolbars (PDF.js & Excel-Blätter) */
@@ -933,7 +967,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.63 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.64 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1199,9 +1233,16 @@
 
       <aside id="preview-card" class="preview-card">
         <div class="preview-head">
-          <div class="preview-title-wrap">
-            <div id="preview-title" class="preview-title">Dateivorschau</div>
-            <div id="preview-subpath" class="preview-subpath">Keine Datei ausgewählt</div>
+          <div class="preview-title-row">
+            <div class="preview-title-wrap">
+              <div id="preview-title" class="preview-title">Dateivorschau</div>
+              <div id="preview-subpath" class="preview-subpath">Keine Datei ausgewählt</div>
+            </div>
+            <div id="preview-nav-bar" class="preview-nav-bar hidden">
+              <button id="btn-preview-prev" type="button" class="btn" onclick="stepPreviewFile(-1)" title="Vorherige Datei / Bild (←)">◀</button>
+              <span id="preview-nav-count" class="preview-nav-count">1 / 1</span>
+              <button id="btn-preview-next" type="button" class="btn" onclick="stepPreviewFile(1)" title="Nächste Datei / Bild (→)">▶</button>
+            </div>
           </div>
           <div class="preview-actions">
             <button id="btn-preview-open-app" type="button" class="btn" disabled onclick="openActiveFileInDefaultApp()" title="Datei direkt in der Windows-Standard-App öffnen (z. B. Word, Excel, Fotos, VLC)">🚀 Standard-App</button>
@@ -1232,9 +1273,13 @@
         <!-- Excel-Tabellenblatt-Leiste -->
         <div id="xlsx-toolbar" class="viewer-toolbar hidden"></div>
 
-        <div id="preview-body" class="preview-body">
-          <div class="empty-box">
-            <div>Klicke links auf eine Datei (PDF, Word, Excel, Bild oder Text), um sie hier direkt anzuzeigen.</div>
+        <div class="preview-stage">
+          <button id="btn-preview-prev-side" type="button" class="preview-side-arrow prev hidden" onclick="stepPreviewFile(-1)" title="Vorherige Datei / Bild (←)" aria-label="Vorheriges Bild">‹</button>
+          <button id="btn-preview-next-side" type="button" class="preview-side-arrow next hidden" onclick="stepPreviewFile(1)" title="Nächste Datei / Bild (→)" aria-label="Nächstes Bild">›</button>
+          <div id="preview-body" class="preview-body">
+            <div class="empty-box">
+              <div>Klicke links auf eine Datei (PDF, Word, Excel, Bild oder Text), um sie hier direkt anzuzeigen.</div>
+            </div>
           </div>
         </div>
       </aside>
@@ -4704,6 +4749,7 @@
       const scEl = document.querySelector('.table-scroll');
       if (scEl) scEl.scrollTop = 0;
       renderTable();
+      updatePreviewNavControls();
     }
 
     function renderTable() {
@@ -5224,6 +5270,63 @@
       if (pBody) {
         pBody.innerHTML = '<div class="empty-box"><div>Klicke links auf eine Datei oder einen Ordner, um die Vorschau hier anzuzeigen.</div></div>';
       }
+      updatePreviewNavControls();
+    }
+
+    function _getPreviewableFiles() {
+      return (state.filteredFiles || []).filter(it => it && !it.isFolder);
+    }
+
+    function updatePreviewNavControls() {
+      const bar = document.getElementById('preview-nav-bar');
+      const cntEl = document.getElementById('preview-nav-count');
+      const btnPrev = document.getElementById('btn-preview-prev');
+      const btnNext = document.getElementById('btn-preview-next');
+      const sidePrev = document.getElementById('btn-preview-prev-side');
+      const sideNext = document.getElementById('btn-preview-next-side');
+      const files = _getPreviewableFiles();
+      const idx = state.activeId ? files.findIndex(f => f.id === state.activeId) : -1;
+      const show = idx >= 0 && files.length > 1;
+
+      if (bar) bar.classList.toggle('hidden', !show);
+      if (sidePrev) sidePrev.classList.toggle('hidden', !show);
+      if (sideNext) sideNext.classList.toggle('hidden', !show);
+      if (!show) return;
+
+      if (cntEl) cntEl.textContent = `${idx + 1} / ${files.length}`;
+      const atStart = idx <= 0;
+      const atEnd = idx >= files.length - 1;
+      if (btnPrev) btnPrev.disabled = atStart;
+      if (btnNext) btnNext.disabled = atEnd;
+      if (sidePrev) sidePrev.disabled = atStart;
+      if (sideNext) sideNext.disabled = atEnd;
+    }
+
+    function stepPreviewFile(delta) {
+      const files = _getPreviewableFiles();
+      if (!files.length) return;
+      const curIdx = state.activeId ? files.findIndex(f => f.id === state.activeId) : -1;
+      let nextIdx;
+      if (curIdx < 0) {
+        nextIdx = delta >= 0 ? 0 : files.length - 1;
+      } else {
+        nextIdx = curIdx + delta;
+        if (nextIdx < 0 || nextIdx >= files.length) return;
+      }
+      const nextItem = files[nextIdx];
+      if (!nextItem) return;
+
+      // Falls die Zielzeile jenseits des aktuellen Render-Limits liegt, sauber nachladen
+      const filteredIdx = state.filteredFiles.findIndex(f => f.id === nextItem.id);
+      if (filteredIdx >= (state.tableRenderLimit || 300)) {
+        state.tableRenderLimit = filteredIdx + 100;
+      }
+
+      showFilePreview(nextItem);
+      requestAnimationFrame(() => {
+        const activeRow = document.querySelector('#file-tbody tr.active-row');
+        if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+      });
     }
 
     async function renderCurrentPdfPage() {
@@ -5403,6 +5506,7 @@
       const body = document.getElementById('preview-body');
       document.getElementById('preview-title').textContent = item.name;
       document.getElementById('preview-subpath').textContent = `📂 ${toGermanDisplayPath(formatFullFolderPath(item.dir))}`;
+      updatePreviewNavControls();
       document.getElementById('btn-preview-copy').disabled = false;
       updatePreviewCopyButton(item);
       document.getElementById('btn-preview-tab').disabled = false;
@@ -6688,6 +6792,8 @@
         }
       }, true);
       document.addEventListener('keydown', e => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
         if (e.key === 'Escape') {
           closeExplorerFolderPopup();
           closeModal('modal-remove-saved-folder');
@@ -6695,13 +6801,21 @@
           closeModal('modal-native-folder-picker');
           const card = document.getElementById('preview-card');
           if (card && card.classList.contains('maximized')) togglePreviewMaximize(true);
-        } else if (state.pdfDoc && document.activeElement?.tagName !== 'INPUT') {
+        } else if (!isEditing && state.pdfDoc && state.pdfDoc.numPages > 1 && !e.shiftKey) {
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
             e.preventDefault();
             pdfStepPage(-1);
-          } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
+          } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
             e.preventDefault();
             pdfStepPage(1);
+          }
+        } else if (!isEditing && state.activeId && state.previewVisible) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            stepPreviewFile(-1);
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            stepPreviewFile(1);
           }
         }
       });
