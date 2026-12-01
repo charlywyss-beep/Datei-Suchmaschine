@@ -825,6 +825,43 @@
       flex: 1; background: #e2e8f0; display: flex; align-items: flex-start;
       justify-content: center; position: relative; overflow: auto; padding: 12px;
     }
+    .preview-body.img-mode {
+      padding: 0; overflow: hidden;
+    }
+    .img-zoom-stage {
+      width: 100%; height: 100%; position: relative; overflow: hidden;
+      cursor: zoom-in; user-select: none; background: #e2e8f0;
+    }
+    .img-zoom-target {
+      position: absolute; top: 0; left: 0; margin: 0; display: block;
+      max-width: none; max-height: none; transform-origin: 0 0;
+      pointer-events: none; user-select: none;
+      background: #ffffff; border-radius: 6px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.18);
+      opacity: 0;
+    }
+    .preview-zoom-pill {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: inline-flex; align-items: center; gap: 3px;
+      background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 3px 7px; border-radius: 999px;
+      border: 1px solid #cbd5e1; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+      z-index: 14; user-select: none;
+    }
+    .preview-zoom-pill button {
+      height: 26px; min-width: 26px; padding: 0 6px; border: none;
+      background: transparent; color: #0f172a; border-radius: 999px;
+      font-family: inherit; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .preview-zoom-pill button:hover { background: #eff6ff; color: #2563eb; }
+    .preview-zoom-pct {
+      font-size: 11.5px; font-weight: 700; color: #334155;
+      min-width: 42px; text-align: center; font-variant-numeric: tabular-nums;
+      cursor: default;
+    }
     .preview-side-arrow {
       position: absolute; top: 50%; transform: translateY(-50%); z-index: 12;
       width: 38px; height: 38px; border-radius: 999px;
@@ -967,7 +1004,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.64 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.65 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5268,8 +5305,10 @@
       if (btnDelP) btnDelP.disabled = true;
       const pBody = document.getElementById('preview-body');
       if (pBody) {
+        pBody.classList.remove('img-mode');
         pBody.innerHTML = '<div class="empty-box"><div>Klicke links auf eine Datei oder einen Ordner, um die Vorschau hier anzuzeigen.</div></div>';
       }
+      _previewImgCtrl = null;
       updatePreviewNavControls();
     }
 
@@ -5399,20 +5438,234 @@
     }
 
     let lastPdfWheelTime = 0;
+    let _previewImgCtrl = null;
+
+    function initPreviewImageZoom(stage, img, pctEl) {
+      let scale = 1;
+      let initialScale = 1;
+      let posX = 0;
+      let posY = 0;
+      let isDragging = false;
+      let startX = 0;
+      let startY = 0;
+      let didMove = false;
+      let initialized = false;
+
+      const imgSize = () => ({
+        w: img.naturalWidth || img.width || 800,
+        h: img.naturalHeight || img.height || 600
+      });
+
+      const stageSize = () => ({
+        w: Math.max(100, stage.clientWidth || 400),
+        h: Math.max(100, stage.clientHeight || 300)
+      });
+
+      function clampAndCenter() {
+        const st = stageSize();
+        const sz = imgSize();
+        const sw = sz.w * scale;
+        const sh = sz.h * scale;
+        if (sw <= st.w) posX = (st.w - sw) / 2;
+        if (sh <= st.h) posY = (st.h - sh) / 2;
+      }
+
+      function updateTransform(smooth) {
+        clampAndCenter();
+        img.style.transition = smooth ? 'transform 0.14s ease-out' : 'none';
+        img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
+        if (img.style.opacity !== '1') img.style.opacity = '1';
+        if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
+        const st = stageSize();
+        const sz = imgSize();
+        const fits = (sz.w * scale <= st.w + 2 && sz.h * scale <= st.h + 2);
+        stage.style.cursor = fits ? 'zoom-in' : (isDragging ? 'grabbing' : 'grab');
+      }
+
+      function calcFit(allowUpscale) {
+        const st = stageSize();
+        const pad = 28;
+        const vw = Math.max(80, st.w - pad);
+        const vh = Math.max(80, st.h - pad);
+        const sz = imgSize();
+        if (sz.w <= 0 || sz.h <= 0) return 1;
+        const fit = Math.min(vw / sz.w, vh / sz.h);
+        return allowUpscale ? Math.min(fit, 8.0) : Math.min(fit, 1.0);
+      }
+
+      function resetToFit(smooth = true) {
+        initialScale = calcFit(false);
+        scale = initialScale;
+        const st = stageSize();
+        const sz = imgSize();
+        posX = (st.w - sz.w * scale) / 2;
+        posY = (st.h - sz.h * scale) / 2;
+        updateTransform(smooth);
+        initialized = true;
+      }
+
+      function fitToWindow() {
+        scale = calcFit(true);
+        const st = stageSize();
+        const sz = imgSize();
+        posX = (st.w - sz.w * scale) / 2;
+        posY = (st.h - sz.h * scale) / 2;
+        updateTransform(true);
+      }
+
+      function resetTo100() {
+        scale = 1.0;
+        const st = stageSize();
+        const sz = imgSize();
+        posX = (st.w - sz.w) / 2;
+        posY = (st.h - sz.h) / 2;
+        updateTransform(true);
+      }
+
+      function setZoom(newScale, localX, localY, smooth = true) {
+        const clamped = Math.max(0.08, Math.min(newScale, 25.0));
+        const st = stageSize();
+        const mx = (localX !== undefined) ? localX : st.w / 2;
+        const my = (localY !== undefined) ? localY : st.h / 2;
+        posX = mx - (mx - posX) * (clamped / scale);
+        posY = my - (my - posY) * (clamped / scale);
+        scale = clamped;
+        updateTransform(smooth);
+      }
+
+      function zoomBy(delta, clientX, clientY) {
+        const factor = delta > 0 ? 1.25 : 0.8;
+        let lx, ly;
+        if (clientX !== undefined && clientY !== undefined) {
+          const rect = stage.getBoundingClientRect();
+          lx = clientX - rect.left;
+          ly = clientY - rect.top;
+        }
+        setZoom(scale * factor, lx, ly, true);
+      }
+
+      function handleWheel(e) {
+        e.preventDefault();
+        const rect = stage.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const ly = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.18 : (1 / 1.18);
+        setZoom(scale * factor, lx, ly, false);
+      }
+
+      function onResize() {
+        if (!stage.isConnected) return;
+        if (!initialized || Math.abs(scale - initialScale) < 0.05) {
+          resetToFit(false);
+        } else {
+          updateTransform(false);
+        }
+      }
+
+      stage.addEventListener('mousedown', e => {
+        if (e.target.closest && e.target.closest('.preview-zoom-pill')) return;
+        if (e.button !== 0) return;
+        isDragging = true;
+        didMove = false;
+        startX = e.clientX - posX;
+        startY = e.clientY - posY;
+        const st = stageSize();
+        const sz = imgSize();
+        if (sz.w * scale > st.w + 2 || sz.h * scale > st.h + 2) {
+          stage.style.cursor = 'grabbing';
+        }
+      });
+
+      const onMouseMove = e => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.abs(dx - posX) > 3 || Math.abs(dy - posY) > 3) didMove = true;
+        posX = dx;
+        posY = dy;
+        updateTransform(false);
+      };
+
+      const onMouseUp = () => {
+        if (!isDragging) return;
+        isDragging = false;
+        updateTransform(false);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+
+      stage.addEventListener('click', e => {
+        if (e.target.closest && e.target.closest('.preview-zoom-pill')) return;
+        if (didMove) return;
+        const rect = stage.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const ly = e.clientY - rect.top;
+        if (Math.abs(scale - initialScale) < 0.04) {
+          const targetScale = initialScale < 0.95 ? 1.0 : 2.0;
+          setZoom(targetScale, lx, ly, true);
+        } else {
+          resetToFit(true);
+        }
+      });
+
+      stage.addEventListener('dblclick', e => {
+        if (e.target.closest && e.target.closest('.preview-zoom-pill')) return;
+        e.preventDefault();
+        resetToFit(true);
+      });
+
+      const initOnce = () => {
+        if (img.naturalWidth > 0) resetToFit(false);
+      };
+      img.onload = initOnce;
+      if (img.complete && img.naturalWidth > 0) initOnce();
+      else setTimeout(initOnce, 60);
+
+      let ro = null;
+      if ('ResizeObserver' in window) {
+        ro = new ResizeObserver(() => onResize());
+        ro.observe(stage);
+      }
+
+      const ctrl = {
+        zoomBy,
+        fitToWindow,
+        resetTo100,
+        resetToFit,
+        handleWheel,
+        onResize,
+        destroy() {
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+          if (ro) try { ro.disconnect(); } catch (_) {}
+        }
+      };
+      _previewImgCtrl = ctrl;
+      return ctrl;
+    }
+
+    function previewImgZoomBy(delta) { if (_previewImgCtrl) _previewImgCtrl.zoomBy(delta); }
+    function previewImgFit() { if (_previewImgCtrl) _previewImgCtrl.fitToWindow(); }
+    function previewImg100() { if (_previewImgCtrl) _previewImgCtrl.resetTo100(); }
 
     function handlePdfWheel(e) {
-      if (!state.pdfDoc || state.pdfDoc.numPages <= 1) return;
-      const body = document.getElementById('preview-body');
-      const card = document.getElementById('preview-card');
-      if (!body || !card) return;
-
-      const isMax = card.classList.contains('maximized') || !!document.fullscreenElement;
-
+      if (_previewImgCtrl) {
+        _previewImgCtrl.handleWheel(e);
+        return;
+      }
+      if (!state.pdfDoc) return;
       if (e.ctrlKey) {
         e.preventDefault();
         pdfChangeZoom(e.deltaY < 0 ? 0.2 : -0.2);
         return;
       }
+      if (state.pdfDoc.numPages <= 1) return;
+      const body = document.getElementById('preview-body');
+      const card = document.getElementById('preview-card');
+      if (!body || !card) return;
+
+      const isMax = card.classList.contains('maximized') || !!document.fullscreenElement;
 
       const hasVScroll = body.scrollHeight > body.clientHeight + 10;
       const canScrollDown = hasVScroll && (body.scrollTop + body.clientHeight < body.scrollHeight - 15);
@@ -5504,6 +5757,8 @@
 
       const ext = getExt(item.name);
       const body = document.getElementById('preview-body');
+      if (_previewImgCtrl) { _previewImgCtrl.destroy(); _previewImgCtrl = null; }
+      body.classList.remove('img-mode');
       document.getElementById('preview-title').textContent = item.name;
       document.getElementById('preview-subpath').textContent = `📂 ${toGermanDisplayPath(formatFullFolderPath(item.dir))}`;
       updatePreviewNavControls();
@@ -5603,11 +5858,26 @@
           return;
         }
 
-        // 4. Bilder
+        // 4. Bilder (mit flüssigem Mausrad-Zoom, Drag-Pan & schwebender Zoom-Leiste – zoomt NUR das Bild, nie die Kopfleiste!)
         if (EXT_IMAGE.has(ext)) {
           if (state.activeBlobUrl) URL.revokeObjectURL(state.activeBlobUrl);
           state.activeBlobUrl = URL.createObjectURL(file);
-          body.innerHTML = `<img class="img-preview" src="${state.activeBlobUrl}" alt="${escapeHtml(item.name)}">`;
+          body.classList.add('img-mode');
+          body.innerHTML = `
+            <div id="preview-img-stage" class="img-zoom-stage">
+              <img id="preview-zoom-img" class="img-zoom-target" src="${state.activeBlobUrl}" alt="${escapeHtml(item.name)}">
+              <div class="preview-zoom-pill">
+                <button type="button" onclick="previewImgZoomBy(-0.25)" title="Verkleinern (− oder Mausrad)">−</button>
+                <span id="preview-zoom-pct" class="preview-zoom-pct">100%</span>
+                <button type="button" onclick="previewImgZoomBy(0.25)" title="Vergrößern (+ oder Mausrad)">+</button>
+                <button type="button" onclick="previewImgFit()" title="An Fenster anpassen (Taste 0 oder Doppelklick)">⤢</button>
+                <button type="button" onclick="previewImg100()" title="100 % Originalgröße (Taste 1)">1:1</button>
+              </div>
+            </div>`;
+          const st = document.getElementById('preview-img-stage');
+          const im = document.getElementById('preview-zoom-img');
+          const pc = document.getElementById('preview-zoom-pct');
+          if (st && im) initPreviewImageZoom(st, im, pc);
           return;
         }
 
@@ -6816,6 +7086,20 @@
           } else if (e.key === 'ArrowRight') {
             e.preventDefault();
             stepPreviewFile(1);
+          } else if (_previewImgCtrl) {
+            if (e.key === '+' || e.key === '=') {
+              e.preventDefault();
+              _previewImgCtrl.zoomBy(0.25);
+            } else if (e.key === '-' || e.key === '_') {
+              e.preventDefault();
+              _previewImgCtrl.zoomBy(-0.25);
+            } else if (e.key === '0') {
+              e.preventDefault();
+              _previewImgCtrl.fitToWindow();
+            } else if (e.key === '1') {
+              e.preventDefault();
+              _previewImgCtrl.resetTo100();
+            }
           }
         }
       });
