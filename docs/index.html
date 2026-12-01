@@ -931,7 +931,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.55 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.56 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2831,11 +2831,11 @@
       toast(hintTxt, 'ok');
 
       try {
-        // Eigene frische Picker-ID pro Laufwerk – bei C: gezielt auf C: (Desktop/gespeicherter C:-Ordner) starten, damit nicht versehentlich D: aufgeht
+        // Eigene frische Picker-ID pro Laufwerk – ohne erzwungenes Desktop-Startverzeichnis
         const pickOpts = { id: `drive_${cleanL.toLowerCase()}_v2` };
         if (cleanL === 'C') {
           const existingC = (savedFoldersList || []).find(e => getEntryDrive(e) === 'C' && e.handle);
-          pickOpts.startIn = existingC ? existingC.handle : 'desktop';
+          if (existingC) pickOpts.startIn = existingC.handle;
         }
         let handle;
         try {
