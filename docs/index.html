@@ -770,6 +770,8 @@
       transition: all 0.12s ease;
     }
     .icon-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: #3b82f6; color: var(--accent-hover); }
+    .icon-btn.bookmarked { background: #fffbeb; border-color: #f59e0b; color: #d97706; }
+    .icon-btn.bookmarked:hover { background: #fef3c7; border-color: #d97706; color: #b45309; }
     .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
     /* Rechte Vorschau */
@@ -931,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.57 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.58 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1012,7 +1014,6 @@
       <div id="drive-switch-bar" class="drive-switch-bar">
         <span style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:0.04em; margin-right:2px; cursor:default;">Laufwerke:</span>
         <button type="button" class="drive-nav-btn" data-drive="C" onclick="switchToDrive('C')" title="C: ohne Systemordner einlesen">💿 C:</button>
-        <button type="button" class="drive-nav-btn drive-add-c-btn" onclick="addFolderForDrive('C')" title="Weiteren freigegebenen Ordner auf C: hinzufügen (z. B. unter C:\Benutzer\…)">+ Ordner auf C:</button>
         <button type="button" class="drive-nav-btn drive-add-c-btn" onclick="addCustomDrive()" title="Weiteres Laufwerk / USB-Stick hinzufügen (z. B. D:, E:, F:, G:, Z:)">+ USB / Laufwerk…</button>
       </div>
 
@@ -2049,21 +2050,38 @@
       return '';
     }
 
+    function _normPathKey(p) {
+      return String(p || '').trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+    }
+
     function _upsertNativeSavedFolder(winPath, dispName, driveLetter) {
       const cleanPath = (winPath || '').trim().replace(/\//g, '\\');
+      const cleanKey = _normPathKey(cleanPath);
       const cleanDrv = (driveLetter || (cleanPath.match(/^([a-zA-Z]):/) ? cleanPath[0] : '')).toUpperCase();
-      try { localStorage.setItem(getBasePathStorageKey(dispName), cleanPath); } catch (_) {}
-      const existing = (savedFoldersList || []).find(x =>
-        (x.nativePath && x.nativePath.toLowerCase() === cleanPath.toLowerCase()) ||
-        (x.name || '').toLowerCase() === (dispName || '').toLowerCase()
-      );
+
+      const existing = (savedFoldersList || []).find(x => {
+        const xNat = _getEntryNativePath(x);
+        if (xNat && cleanKey && _normPathKey(xNat) === cleanKey) return true;
+        if (!xNat && (x.name || '').toLowerCase() === (dispName || '').toLowerCase() && (!cleanDrv || getEntryDrive(x) === cleanDrv)) return true;
+        return false;
+      });
+
       if (existing) {
         existing.nativePath = cleanPath;
         if (cleanDrv) existing.drive = cleanDrv;
+        try { localStorage.setItem(getBasePathStorageKey(existing.name), cleanPath); } catch (_) {}
       } else {
+        // Eindeutigen Namen vergeben, falls derselbe Ordnername schon auf einem anderen Pfad gemerkt ist
+        let finalName = dispName;
+        const nameTaken = n => (savedFoldersList || []).some(x => (x.name || '').toLowerCase() === n.toLowerCase());
+        if (nameTaken(finalName)) {
+          const withDrv = cleanDrv ? `${cleanDrv}: ${dispName}` : dispName;
+          finalName = nameTaken(withDrv) ? `${dispName} (${cleanPath.split('\\').slice(-2, -1)[0] || cleanDrv || '2'})` : withDrv;
+        }
+        try { localStorage.setItem(getBasePathStorageKey(finalName), cleanPath); } catch (_) {}
         savedFoldersList.push({
           id: `nat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          name: dispName,
+          name: finalName,
           drive: cleanDrv,
           nativePath: cleanPath,
           handle: null
@@ -2072,6 +2090,130 @@
       _saveNativeSavedEntries();
       saveSavedFoldersList();
       renderSavedFoldersRow();
+    }
+
+    function _resolveFolderWinPath(item) {
+      if (!item || !item.isFolder) return '';
+      const rel = _normItemDir(item.fullPath || '');
+      if (state.rootNativePath && rel) {
+        return `${state.rootNativePath.replace(/[\\/]+$/, '')}\\${rel}`;
+      }
+      if (state.multiRootMode && rel) {
+        const parts = rel.split('\\').filter(Boolean);
+        const first = parts[0] || '';
+        const pref = state.multiRootPrefixes && state.multiRootPrefixes.get(first);
+        if (pref && hasFullWindowsPath(pref)) {
+          const rest = parts.slice(1).join('\\');
+          return rest ? `${pref.replace(/[\\/]+$/, '')}\\${rest}` : pref;
+        }
+      }
+      const formatted = formatFullFolderPath(item.fullPath || '');
+      return hasFullWindowsPath(formatted) ? formatted : '';
+    }
+
+    function _findSavedEntryForFolder(item) {
+      if (!item || !item.isFolder || !Array.isArray(savedFoldersList)) return null;
+      const winPath = _resolveFolderWinPath(item);
+      const winKey = _normPathKey(winPath);
+      const rawLast = (item.fullPath || item.name || '').split('\\').filter(Boolean).pop() || item.name || '';
+      const germanLast = toGermanFolderLabel(rawLast).toLowerCase();
+      const drv = (winPath.match(/^([a-zA-Z]):/) ? winPath[0].toUpperCase() : (state.activeDrive || '').toUpperCase());
+
+      return savedFoldersList.find(entry => {
+        const ePath = _getEntryNativePath(entry);
+        if (winKey && ePath && _normPathKey(ePath) === winKey) return true;
+        if (!winKey && !ePath) {
+          const en = toGermanFolderLabel(entry.name || '').toLowerCase();
+          if (en === germanLast && (!drv || getEntryDrive(entry) === drv)) return true;
+        }
+        return false;
+      }) || null;
+    }
+
+    async function _resolveFolderHandle(item) {
+      const rel = _normItemDir(item.fullPath || '');
+      if (!rel) return null;
+      const segs = rel.split('\\').filter(Boolean);
+      let curHandle = null;
+      let walkSegs = segs;
+
+      if (state.multiRootMode) {
+        const first = segs[0] || '';
+        const rootEntry = (state.activeMultiEntries || savedFoldersList || []).find(e => {
+          const baseName = toGermanFolderLabel(e.name || 'Ordner').replace(/[\\/]+/g, '_') || 'Ordner';
+          const drvTag = getEntryDrive(e);
+          const rawLabel = (drvTag && !baseName.toUpperCase().startsWith(drvTag + ':')) ? `${drvTag}: ${baseName}` : baseName;
+          return rawLabel.toLowerCase() === first.toLowerCase() || baseName.toLowerCase() === first.toLowerCase();
+        });
+        if (!rootEntry || !rootEntry.handle) return null;
+        curHandle = rootEntry.handle;
+        walkSegs = segs.slice(1);
+      } else if (state.rootHandle) {
+        curHandle = state.rootHandle;
+      } else {
+        return null;
+      }
+
+      for (const seg of walkSegs) {
+        if (!curHandle || typeof curHandle.getDirectoryHandle !== 'function') return null;
+        curHandle = await curHandle.getDirectoryHandle(seg);
+      }
+      return curHandle;
+    }
+
+    async function toggleBookmarkFolderItem(item) {
+      if (!item || !item.isFolder) return;
+      const existing = _findSavedEntryForFolder(item);
+      if (existing) {
+        removeSavedFolderById(existing.id);
+        return;
+      }
+
+      const rawLast = (item.fullPath || item.name || '').split('\\').filter(Boolean).pop() || item.name || 'Ordner';
+      const dispName = toGermanFolderLabel(rawLast);
+      const winPath = _resolveFolderWinPath(item);
+      const drv = (winPath.match(/^([a-zA-Z]):/) ? winPath[0].toUpperCase() : (state.activeDrive || '').toUpperCase());
+
+      // 1) Mit aktivem Windows-Helfer + echtem Pfad direkt merken
+      if (helperState.available && winPath) {
+        _upsertNativeSavedFolder(winPath, dispName, drv);
+        renderTable();
+        toast(`⭐ Ordner gemerkt: ${toGermanDisplayPath(winPath)}`, 'ok');
+        return;
+      }
+
+      // 2) Reiner Browser-Modus: echtes Unterordner-Handle über rootHandle holen & merken (ohne extra Dialog!)
+      try {
+        const subHandle = await _resolveFolderHandle(item);
+        if (subHandle) {
+          let finalName = dispName;
+          const nameTaken = n => (savedFoldersList || []).some(x => (x.name || '').toLowerCase() === n.toLowerCase());
+          if (nameTaken(finalName)) {
+            const parentSeg = (item.fullPath || '').split('\\').filter(Boolean).slice(-2, -1)[0] || drv || '2';
+            finalName = `${dispName} (${toGermanFolderLabel(parentSeg)})`;
+          }
+          if (winPath) {
+            try { localStorage.setItem(getBasePathStorageKey(finalName), winPath); } catch (_) {}
+          }
+          savedFoldersList.push({
+            id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: finalName,
+            drive: drv,
+            handle: subHandle,
+            nativePath: winPath || ''
+          });
+          await saveSavedFoldersList();
+          renderSavedFoldersRow();
+          renderTable();
+          toast(`⭐ Ordner gemerkt: ${winPath ? toGermanDisplayPath(winPath) : finalName}`, 'ok');
+          return;
+        }
+      } catch (err) {
+        toast(`Ordner konnte nicht gemerkt werden: ${err.message}`, 'err');
+        return;
+      }
+
+      toast('Ordner merken erfordert „Ordner wählen…“ oder den Windows-Helfer.', 'err');
     }
 
     async function scanNativeFolderPath(winPath, forcedDrive = '', saveToList = true, preserveAwaitingSearch = false) {
@@ -2544,6 +2686,7 @@
         await resetLoadedWorkspace(true);
       } else {
         renderSavedFoldersRow();
+        renderTable();
       }
       toast(`Gemerkter Ordner entfernt: ${label}`, 'ok');
     }
@@ -3616,14 +3759,6 @@
         bar.appendChild(btn);
       });
 
-      const btnAddC = document.createElement('button');
-      btnAddC.type = 'button';
-      btnAddC.className = 'drive-nav-btn drive-add-c-btn';
-      btnAddC.textContent = '+ Ordner auf C:';
-      btnAddC.title = 'Weiteren freigegebenen Ordner auf C: hinzufügen (z. B. unter C:\\Benutzer\\…)';
-      btnAddC.onclick = () => addFolderForDrive('C');
-      bar.appendChild(btnAddC);
-
       const btnAddDrv = document.createElement('button');
       btnAddDrv.type = 'button';
       btnAddDrv.className = 'drive-nav-btn drive-add-c-btn';
@@ -4666,7 +4801,17 @@
           btnCopy.textContent = '📋';
           btnCopy.onclick = () => copyFilePath(item);
 
-          tdAct.append(btnOpenDir, btnExpDir, btnCopy);
+          const isSavedDir = !!_findSavedEntryForFolder(item);
+          const btnBookmark = document.createElement('button');
+          btnBookmark.type = 'button';
+          btnBookmark.className = 'icon-btn' + (isSavedDir ? ' bookmarked' : '');
+          btnBookmark.title = isSavedDir
+            ? `„${item.name}“ ist gemerkt (Klicken zum Entfernen aus Gemerkte Ordner)`
+            : `Ordner „${item.name}“ in „Gemerkte Ordner“ speichern`;
+          btnBookmark.textContent = isSavedDir ? '★' : '☆';
+          btnBookmark.onclick = () => toggleBookmarkFolderItem(item);
+
+          tdAct.append(btnOpenDir, btnBookmark, btnExpDir, btnCopy);
         } else {
           const btnExp = document.createElement('button');
           btnExp.type = 'button';
