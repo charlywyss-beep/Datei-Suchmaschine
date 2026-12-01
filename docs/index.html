@@ -933,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.58 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.59 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1280,7 +1280,7 @@
         <div id="nfp-quick-bar" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
         <div style="display:flex; align-items:center; gap:6px;">
           <button id="nfp-btn-up" type="button" class="btn" style="height:34px; padding:0 10px;" onclick="nfpGoUp()" title="Eine Ebene nach oben">↑ Hoch</button>
-          <input id="nfp-path-input" type="text" placeholder="Pfad eingeben (z. B. C:\Users\01\Documents)…"
+          <input id="nfp-path-input" type="text" placeholder="Pfad eingeben (z. B. C:\Benutzer\01\Dokumente)…"
                  style="flex:1; height:34px; padding:0 10px; border-radius:8px; border:1.5px solid #cbd5e1; font-family:inherit; font-size:12.5px; font-weight:600; color:#0f172a; background:#ffffff;"
                  onkeydown="if(event.key==='Enter') nfpLoadDir(this.value.trim())">
           <button type="button" class="btn" style="height:34px; padding:0 10px;" onclick="nfpLoadDir(document.getElementById('nfp-path-input').value.trim())" title="Pfad öffnen">↵</button>
@@ -2258,8 +2258,9 @@
         try { localStorage.setItem(getBasePathStorageKey(rootName), rootPath); } catch (_) {}
         const bp = document.getElementById('base-path-prefix');
         if (bp) {
-          bp.value = rootPath;
-          bp.title = `Echter Windows-Pfad: ${rootPath}`;
+          const dispRoot = toGermanDisplayPath(rootPath);
+          bp.value = dispRoot;
+          bp.title = `Windows-Pfad: ${dispRoot}`;
         }
 
         state.allFiles = [];
@@ -2367,7 +2368,7 @@
         nfpState.parentPath = data.parent || '';
         nfpState.isRoot = !!data.isRoot;
 
-        if (pathInp) pathInp.value = nfpState.isRoot ? '' : nfpState.currentPath;
+        if (pathInp) pathInp.value = nfpState.isRoot ? '' : toGermanDisplayPath(nfpState.currentPath);
         if (btnUp) btnUp.disabled = nfpState.isRoot;
         if (btnSel) {
           btnSel.disabled = nfpState.isRoot || !nfpState.currentPath;
@@ -2393,7 +2394,7 @@
           openBtn.type = 'button';
           openBtn.style.cssText = 'flex:1; min-width:0; border:none; background:transparent; text-align:left; font-family:inherit; font-size:13px; font-weight:600; color:#0f172a; padding:5px 7px; cursor:pointer; display:flex; align-items:center; gap:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
           openBtn.innerHTML = `<span>${it.isDrive ? '💿' : '📁'}</span><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(toGermanFolderLabel(it.name))}</span>`;
-          openBtn.title = `Ordner öffnen: ${it.path}`;
+          openBtn.title = `Ordner öffnen: ${toGermanDisplayPath(it.path)}`;
           openBtn.onclick = () => nfpLoadDir(it.path);
 
           const pickBtn = document.createElement('button');
@@ -2401,7 +2402,7 @@
           pickBtn.className = 'btn';
           pickBtn.style.cssText = 'height:27px; padding:0 9px; font-size:11.5px; flex-shrink:0;';
           pickBtn.textContent = '✓ Einlesen';
-          pickBtn.title = `Direkt einlesen: ${it.path}`;
+          pickBtn.title = `Direkt einlesen: ${toGermanDisplayPath(it.path)}`;
           pickBtn.onclick = e => {
             e.stopPropagation();
             closeModal('modal-native-folder-picker');
@@ -2447,7 +2448,7 @@
         btn.type = 'button';
         btn.className = 'btn';
         btn.style.cssText = 'justify-content:space-between; width:100%; height:40px; padding:0 12px; text-align:left;';
-        btn.innerHTML = `<span style="display:inline-flex; align-items:center; gap:8px; font-weight:700;"><span>${it.icon}</span><span>${escapeHtml(it.label)}</span></span><span style="font-size:11.5px; color:#64748b; overflow:hidden; text-overflow:ellipsis; max-width:240px;">${escapeHtml(it.path)}</span>`;
+        btn.innerHTML = `<span style="display:inline-flex; align-items:center; gap:8px; font-weight:700;"><span>${it.icon}</span><span>${escapeHtml(it.label)}</span></span><span style="font-size:11.5px; color:#64748b; overflow:hidden; text-overflow:ellipsis; max-width:240px;">${escapeHtml(toGermanDisplayPath(it.path))}</span>`;
         btn.onclick = () => {
           closeModal('modal-system-folders');
           scanNativeFolderPath(it.path, it.path[0].toUpperCase(), true);
@@ -3776,8 +3777,9 @@
       state.basePathPrefix = val.trim();
       const inp = document.getElementById('base-path-prefix');
       if (inp) {
-        inp.value = state.basePathPrefix;
-        inp.title = state.basePathPrefix ? `Gespeicherter Basis-Pfad: ${state.basePathPrefix}` : 'Windows-Basis-Pfad eintragen…';
+        const disp = toGermanDisplayPath(state.basePathPrefix);
+        inp.value = disp;
+        inp.title = disp ? `Gespeicherter Basis-Pfad: ${disp}` : 'Windows-Basis-Pfad eintragen…';
       }
     }
 

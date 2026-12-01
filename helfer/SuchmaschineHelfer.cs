@@ -46,8 +46,24 @@ namespace DokumentenSucheHelfer
 
         static readonly HashSet<string> SKIP_UNDER_DRIVE_ROOT = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "appdata", "application data", "inetcache", "temp", "tmp", ".cache", ".npm", ".nuget", ".vscode", ".gemini"
+            "appdata", "application data", "inetcache", "temp", "tmp", ".cache", ".npm", ".nuget",
+            ".vscode", ".vscode-insiders", ".gemini", ".antigravity", ".ssh", ".swt", "intelgraphicsprofiles"
         };
+
+        static bool IsUserProfileOrDrive(string rootClean, bool isDriveRoot)
+        {
+            if (isDriveRoot) return true;
+            try
+            {
+                string prof = (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) ?? "").TrimEnd('\\');
+                if (!string.IsNullOrEmpty(prof) && string.Equals(rootClean, prof, StringComparison.OrdinalIgnoreCase)) return true;
+                // Also match X:\Users\<name>
+                string[] parts = rootClean.Split('\\');
+                if (parts.Length == 3 && parts[1].Equals("Users", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            catch { }
+            return false;
+        }
 
         static readonly Dictionary<string, string> GERMAN_TO_EN = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -678,6 +694,7 @@ namespace DokumentenSucheHelfer
             if (target.Length == 2 && target[1] == ':') target += "\\";
             bool isDriveRoot = (target.Length == 3 && target[1] == ':' && target[2] == '\\');
             string rootClean = isDriveRoot ? target : target.TrimEnd('\\');
+            bool skipNoiseDirs = IsUserProfileOrDrive(rootClean, isDriveRoot);
             string rootName = isDriveRoot ? target.Substring(0, 2).ToUpperInvariant() : Path.GetFileName(rootClean);
 
             StringBuilder filesJson = new StringBuilder(65536);
@@ -720,11 +737,11 @@ namespace DokumentenSucheHelfer
                             if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                             if (name.StartsWith("$")) continue;
                             if (SKIP_ALWAYS.Contains(name)) continue;
-                            if (isDriveRoot)
+                            if (skipNoiseDirs)
                             {
                                 if ((fsi.Attributes & FileAttributes.System) != 0) continue;
                                 if ((fsi.Attributes & FileAttributes.Hidden) != 0) continue;
-                                if (string.IsNullOrEmpty(curRel) && SKIP_DRIVE_ROOT.Contains(name)) continue;
+                                if (isDriveRoot && string.IsNullOrEmpty(curRel) && SKIP_DRIVE_ROOT.Contains(name)) continue;
                                 if (SKIP_UNDER_DRIVE_ROOT.Contains(name)) continue;
                                 if (name.StartsWith(".")) continue;
                             }
