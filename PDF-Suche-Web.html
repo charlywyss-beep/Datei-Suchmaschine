@@ -933,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.61 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.62 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2017,7 +2017,25 @@
       helperState.checkedOnce = true;
       _updateHelperStatusBadge();
       if (!silent) {
-        toast('Windows-Helfer (Suchmaschine-Helfer.exe) läuft gerade nicht – Browser-Modus bleibt aktiv.', 'info');
+        // Versuche lokalen Windows-Helfer direkt auf dem echten Desktop zu starten (falls installiert)
+        try {
+          const a = document.createElement('a');
+          a.href = 'suchmaschine-helfer://start';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => a.remove(), 200);
+        } catch (_) {}
+        toast('🔌 Starte Windows-Helfer… (falls nicht installiert: Suchmaschine-Helfer.exe auf dem Desktop doppelklicken)', 'info');
+        for (const waitMs of [1100, 1500, 1800]) {
+          await new Promise(r => setTimeout(r, waitMs));
+          const okNow = await checkWindowsHelper(true);
+          if (okNow) {
+            toast(`⚡ Windows-Helfer verbunden (${helperState.drives.join(', ')}) – Explorer & Systemordner aktiv!`, 'ok');
+            return true;
+          }
+        }
+        toast('Windows-Helfer läuft nicht – bitte Suchmaschine-Helfer.exe auf dem Desktop per Doppelklick starten.', 'info');
       }
       return false;
     }
