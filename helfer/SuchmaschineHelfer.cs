@@ -1083,7 +1083,8 @@ namespace DokumentenSucheHelfer
 
         static Dictionary<string, object> ReadJsonBody(HttpListenerRequest req)
         {
-            using (StreamReader sr = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8))
+            // JSON ist immer UTF-8 (HttpListenerRequest.ContentEncoding fällt sonst ohne charset auf Windows-1252 zurück und zerstört Umlaute & Emojis!)
+            using (StreamReader sr = new StreamReader(req.InputStream, Encoding.UTF8))
             {
                 string raw = sr.ReadToEnd();
                 if (string.IsNullOrWhiteSpace(raw)) return new Dictionary<string, object>();
@@ -1183,6 +1184,11 @@ namespace DokumentenSucheHelfer
                 case ".mkv": return "video/x-matroska";
                 case ".mov": return "video/quicktime";
                 case ".avi": return "video/x-msvideo";
+                case ".mp3": return "audio/mpeg";
+                case ".wav": return "audio/wav";
+                case ".ogg": case ".opus": return "audio/ogg";
+                case ".m4a": case ".aac": return "audio/mp4";
+                case ".flac": return "audio/flac";
                 case ".txt": case ".log": case ".md": case ".csv": case ".ini": return "text/plain; charset=utf-8";
                 case ".xml": return "application/xml; charset=utf-8";
                 case ".docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

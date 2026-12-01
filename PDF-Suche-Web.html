@@ -1004,7 +1004,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.65 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.66 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1914,6 +1914,7 @@
     const EXT_EXCEL = new Set(['xlsx', 'xls', 'xlsm', 'xlsb', 'ods', 'csv']);
     const EXT_PPT = new Set(['pptx', 'ppt', 'ppsx', 'odp']);
     const EXT_VIDEO = new Set(['mkv', 'mp4', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'ts', 'vob', 'mpg', 'mpeg', 'iso']);
+    const EXT_AUDIO = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus', 'wma']);
     const EXT_IMAGE = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'ico', 'avif']);
     const EXT_TEXT = new Set(['txt', 'md', 'json', 'xml', 'log', 'ini', 'cfg', 'conf', 'yml', 'yaml', 'html', 'htm', 'css', 'js', 'ts', 'py', 'sql', 'bat', 'ps1']);
 
@@ -5770,6 +5771,19 @@
       const btnPrevDel = document.getElementById('btn-preview-delete'); if (btnPrevDel) btnPrevDel.disabled = !state.canWrite;
 
       try {
+        // Direktes Audio-Streaming über Windows-Helfer
+        if (EXT_AUDIO.has(ext) && item.nativePath && helperState.available) {
+          const streamUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
+          body.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:28px 32px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
+              <div style="width:52px; height:52px; border-radius:12px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:26px;">🎵</div>
+              <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
+              <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
+              <audio controls style="width:100%; outline:none;" src="${streamUrl}"></audio>
+            </div>`;
+          return;
+        }
+
         // Direktes Video-Streaming über Windows-Helfer (ohne große Videodatei komplett in den RAM zu laden)
         if (EXT_VIDEO.has(ext) && item.nativePath && helperState.available) {
           const streamUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
@@ -5891,6 +5905,20 @@
           return;
         }
 
+        // 5a. Audio (HTML5 Audio Player im Browser-Modus)
+        if (EXT_AUDIO.has(ext)) {
+          if (state.activeBlobUrl) URL.revokeObjectURL(state.activeBlobUrl);
+          state.activeBlobUrl = URL.createObjectURL(file);
+          body.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:28px 32px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
+              <div style="width:52px; height:52px; border-radius:12px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:26px;">🎵</div>
+              <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
+              <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
+              <audio controls style="width:100%; outline:none;" src="${state.activeBlobUrl}"></audio>
+            </div>`;
+          return;
+        }
+
         // 5b. Video (HTML5 Video Player)
         if (EXT_VIDEO.has(ext)) {
           state.activeBlobUrl = URL.createObjectURL(file);
@@ -5975,7 +6003,7 @@
         try {
           const resp = await fetch(`${HELPER_BASE}/api/explorer`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
             body: JSON.stringify({ path: targetWinPath })
           });
           const data = await resp.json();
@@ -6030,7 +6058,7 @@
       try {
         const resp = await fetch(`${HELPER_BASE}/api/open`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ path: fullTarget })
         });
         const data = await resp.json();
@@ -6802,7 +6830,7 @@
           if (it.nativePath && helperState.available) {
             const resp = await fetch(`${HELPER_BASE}/api/delete`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
               body: JSON.stringify({ path: it.nativePath })
             });
             const data = await resp.json();
@@ -6863,7 +6891,7 @@
       if (item.nativePath && helperState.available) {
         const resp = await fetch(`${HELPER_BASE}/api/rename`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ path: item.nativePath, newName })
         });
         const data = await resp.json();
