@@ -931,7 +931,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.54 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.55 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1011,7 +1011,7 @@
       <!-- Echte Laufwerks-Umschaltung (standardmäßig nur C:; weitere Laufwerke erscheinen nach dem Hinzufügen) -->
       <div id="drive-switch-bar" class="drive-switch-bar">
         <span style="font-size:11.5px; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:0.04em; margin-right:2px; cursor:default;">Laufwerke:</span>
-        <button type="button" class="drive-nav-btn" data-drive="C" onclick="switchToDrive('C')" title="Alle freigegebenen Ordner auf C: (ohne Systemordner) einlesen &amp; durchsuchen">💿 C:</button>
+        <button type="button" class="drive-nav-btn" data-drive="C" onclick="switchToDrive('C')" title="C: ohne Systemordner einlesen">💿 C:</button>
         <button type="button" class="drive-nav-btn drive-add-c-btn" onclick="addFolderForDrive('C')" title="Weiteren freigegebenen Ordner auf C: hinzufügen (z. B. unter C:\Benutzer\…)">+ Ordner auf C:</button>
         <button type="button" class="drive-nav-btn drive-add-c-btn" onclick="addCustomDrive()" title="Weiteres Laufwerk / USB-Stick hinzufügen (z. B. D:, E:, F:, G:, Z:)">+ USB / Laufwerk…</button>
       </div>
@@ -2831,14 +2831,23 @@
       toast(hintTxt, 'ok');
 
       try {
-        // Eigene Picker-ID pro Laufwerk (drive_c, drive_d, drive_e) – OHNE erzwungenes startIn (kein gesperrtes Downloads/Documents!)
-        const pickOpts = { id: `drive_${cleanL.toLowerCase()}` };
+        // Eigene frische Picker-ID pro Laufwerk – bei C: gezielt auf C: (Desktop/gespeicherter C:-Ordner) starten, damit nicht versehentlich D: aufgeht
+        const pickOpts = { id: `drive_${cleanL.toLowerCase()}_v2` };
+        if (cleanL === 'C') {
+          const existingC = (savedFoldersList || []).find(e => getEntryDrive(e) === 'C' && e.handle);
+          pickOpts.startIn = existingC ? existingC.handle : 'desktop';
+        }
         let handle;
         try {
           handle = await window.showDirectoryPicker({ mode: 'readwrite', ...pickOpts });
         } catch (e) {
           if (e && e.name === 'AbortError') return;
-          handle = await window.showDirectoryPicker({ mode: 'read', ...pickOpts });
+          try {
+            handle = await window.showDirectoryPicker({ mode: 'read', ...pickOpts });
+          } catch (e2) {
+            if (e2 && e2.name === 'AbortError') return;
+            handle = await window.showDirectoryPicker({ mode: 'readwrite', id: `drive_${cleanL.toLowerCase()}_v2` });
+          }
         }
 
         const rawName = (handle.name || '').trim();
@@ -3602,9 +3611,7 @@
         btn.onclick = () => switchToDrive(drv);
         btn.textContent = cnt > 1 ? `💿 ${drv}: (${cnt})` : `💿 ${drv}:`;
         if (drv === 'C') {
-          btn.title = cnt > 0
-            ? `Alle ${cnt} freigegebenen Ordner auf C: (ohne Systemordner) neu einlesen & durchsuchen`
-            : 'Freigegebenen Ordner auf C: auswählen & einlesen';
+          btn.title = 'C: ohne Systemordner einlesen';
         } else {
           btn.title = cnt > 0
             ? `Laufwerk ${drv}: wechseln & neu einlesen`
