@@ -1005,7 +1005,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.68 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.69 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5769,6 +5769,185 @@
 
     let _activeCoverBlobUrl = null;
 
+    function _detectImgMime(bytes, offset) {
+      if (offset + 4 >= bytes.length) return '';
+      if (bytes[offset] === 0xFF && bytes[offset + 1] === 0xD8) return 'image/jpeg';
+      if (bytes[offset] === 0x89 && bytes[offset + 1] === 0x50 && bytes[offset + 2] === 0x4E && bytes[offset + 3] === 0x47) return 'image/png';
+      if (bytes[offset] === 0x47 && bytes[offset + 1] === 0x49 && bytes[offset + 2] === 0x46) return 'image/gif';
+      if (bytes[offset] === 0x52 && bytes[offset + 1] === 0x49 && bytes[offset + 2] === 0x46 && bytes[offset + 3] === 0x46) return 'image/webp';
+      return '';
+    }
+
+    function _parseId3Cover(buf) {
+      const b = new Uint8Array(buf);
+      if (b.length < 16 || b[0] !== 0x49 || b[1] !== 0x44 || b[2] !== 0x33) return null; // "ID3"
+      const ver = b[3]; // 2, 3, or 4
+      const flags = b[5];
+      const tagSize = ((b[6] & 0x7F) << 21) | ((b[7] & 0x7F) << 14) | ((b[8] & 0x7F) << 7) | (b[9] & 0x7F);
+      const end = Math.min(b.length, 10 + tagSize);
+      let pos = 10;
+
+      // Optionaler Extended Header (v2.3 / v2.4)
+      if ((flags & 0x40) && pos + 4 <= end) {
+        const extSz = ver === 4
+          ? (((b[pos] & 0x7F) << 21) | ((b[pos + 1] & 0x7F) << 14) | ((b[pos + 2] & 0x7F) << 7) | (b[pos + 3] & 0x7F))
+          : ((b[pos] << 24) | (b[pos + 1] << 16) | (b[pos + 2] << 8) | b[pos + 3]) >>> 0;
+        pos += ver === 4 ? extSz : (extSz + 4);
+      }
+
+      const readStrEnd = (start, limit, isUtf16) => {
+        if (isUtf16) {
+          for (let i = start; i + 1 < limit; i += 2) {
+            if (b[i] === 0 && b[i + 1] === 0) return i + 2;
+          }
+          return limit;
+        }
+        for (let i = start; i < limit; i++) {
+          if (b[i] === 0) return i + 1;
+        }
+        return limit;
+      };
+
+      while (pos + (ver === 2 ? 6 : 10) <= end) {
+        if (b[pos] === 0) break; // Padding
+        let fid = '';
+        let fsize = 0;
+        let hdrLen = 10;
+        if (ver === 2) {
+          fid = String.fromCharCode(b[pos], b[pos + 1], b[pos + 2]);
+          fsize = (b[pos + 3] << 16) | (b[pos + 4] << 8) | b[pos + 5];
+          hdrLen = 6;
+        } else {
+          fid = String.fromCharCode(b[pos], b[pos + 1], b[pos + 2], b[pos + 3]);
+          if (ver === 4) {
+            fsize = ((b[pos + 4] & 0x7F) << 21) | ((b[pos + 5] & 0x7F) << 14) | ((b[pos + 6] & 0x7F) << 7) | (b[pos + 7] & 0x7F);
+            // Fallback falls ein v2.4-Tagger fälschlich Big-Endian statt Syncsafe schrieb
+            if (b[pos + 4] > 0x7F || b[pos + 5] > 0x7F || b[pos + 6] > 0x7F || b[pos + 7] > 0x7F) {
+              fsize = ((b[pos + 4] << 24) | (b[pos + 5] << 16) | (b[pos + 6] << 8) | b[pos + 7]) >>> 0;
+            }
+          } else {
+            fsize = ((b[pos + 4] << 24) | (b[pos + 5] << 16) | (b[pos + 6] << 8) | b[pos + 7]) >>> 0;
+          }
+        }
+        if (fsize <= 0) break;
+        const fStart = pos + hdrLen;
+        const fEnd = Math.min(end, fStart + fsize);
+
+        if ((ver === 2 && fid === 'PIC') || (ver >= 3 && fid === 'APIC')) {
+          const enc = b[fStart];
+          const isUtf16 = (enc === 1 || enc === 2);
+          let p = fStart + 1;
+          let mime = '';
+          if (ver === 2) {
+            const fmt = String.fromCharCode(b[p] || 0, b[p + 1] || 0, b[p + 2] || 0).toUpperCase();
+            mime = fmt === 'PNG' ? 'image/png' : 'image/jpeg';
+            p += 3;
+          } else {
+            const mEnd = readStrEnd(p, fEnd, false);
+            mime = String.fromCharCode(...b.slice(p, Math.max(p, mEnd - 1))).toLowerCase();
+            p = mEnd;
+          }
+          p += 1; // pictureType überspringen
+          p = readStrEnd(p, fEnd, isUtf16); // description überspringen
+
+          // Falls vor dem Bild noch wenige Füllbytes liegen, Magic-Bytes suchen
+          let imgStart = p;
+          let detected = _detectImgMime(b, imgStart);
+          if (!detected) {
+            const scanLim = Math.min(fEnd - 4, imgStart + 40);
+            for (let s = imgStart; s < scanLim; s++) {
+              const m = _detectImgMime(b, s);
+              if (m) { imgStart = s; detected = m; break; }
+            }
+          }
+          if (detected && fEnd > imgStart + 32) {
+            const finalMime = (mime && mime.startsWith('image/')) ? mime : detected;
+            return new Blob([b.subarray(imgStart, fEnd)], { type: finalMime });
+          }
+        }
+
+        pos = fStart + fsize;
+      }
+      return null;
+    }
+
+    async function _extractEmbeddedAudioCover(item) {
+      const ext = getExt(item.name);
+      if (ext !== 'mp3') return null;
+      try {
+        const readPrefix = async (maxBytes) => {
+          if (item.nativePath && helperState.available) {
+            const resp = await fetch(`${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`);
+            if (!resp.ok) return null;
+            if (resp.body && typeof resp.body.getReader === 'function') {
+              const reader = resp.body.getReader();
+              const chunks = [];
+              let total = 0;
+              let targetLimit = maxBytes;
+              let checkedHeader = false;
+              try {
+                while (total < targetLimit) {
+                  const { done, value } = await reader.read();
+                  if (done || !value) break;
+                  chunks.push(value);
+                  total += value.byteLength;
+                  if (!checkedHeader && total >= 10) {
+                    checkedHeader = true;
+                    // ID3-Kopf prüfen, um exakte Tag-Größe zu bestimmen
+                    const first = chunks[0];
+                    const hdr = new Uint8Array(10);
+                    let filled = 0;
+                    for (const ch of chunks) {
+                      const take = Math.min(10 - filled, ch.byteLength);
+                      hdr.set(ch.subarray(0, take), filled);
+                      filled += take;
+                      if (filled >= 10) break;
+                    }
+                    if (hdr[0] !== 0x49 || hdr[1] !== 0x44 || hdr[2] !== 0x33) {
+                      try { reader.cancel(); } catch (_) {}
+                      return null;
+                    }
+                    const tagSize = ((hdr[6] & 0x7F) << 21) | ((hdr[7] & 0x7F) << 14) | ((hdr[8] & 0x7F) << 7) | (hdr[9] & 0x7F);
+                    targetLimit = Math.min(12 * 1024 * 1024, Math.max(1024, tagSize + 16));
+                  }
+                }
+              } finally {
+                try { reader.cancel(); } catch (_) {}
+              }
+              const out = new Uint8Array(Math.min(total, targetLimit));
+              let off = 0;
+              for (const ch of chunks) {
+                const take = Math.min(out.byteLength - off, ch.byteLength);
+                if (take <= 0) break;
+                out.set(ch.subarray(0, take), off);
+                off += take;
+              }
+              return out.buffer;
+            }
+            return await resp.arrayBuffer();
+          }
+          const f = await getFileObject(item);
+          if (!f) return null;
+          let buf = await f.slice(0, maxBytes).arrayBuffer();
+          if (buf.byteLength >= 10) {
+            const hdr = new Uint8Array(buf, 0, 10);
+            if (hdr[0] !== 0x49 || hdr[1] !== 0x44 || hdr[2] !== 0x33) return null;
+            const tagSize = ((hdr[6] & 0x7F) << 21) | ((hdr[7] & 0x7F) << 14) | ((hdr[8] & 0x7F) << 7) | (hdr[9] & 0x7F);
+            if (tagSize + 10 > buf.byteLength && tagSize < 12 * 1024 * 1024) {
+              buf = await f.slice(0, tagSize + 16).arrayBuffer();
+            }
+          }
+          return buf;
+        };
+
+        const buf = await readPrefix(524288);
+        if (!buf || buf.byteLength < 16) return null;
+        return _parseId3Cover(buf);
+      } catch (_) {
+        return null;
+      }
+    }
+
     function _findAlbumCoverForAudio(item) {
       const targetDir = _normItemDir(item.dir);
       const imgs = (state.allFiles || []).filter(f =>
@@ -5787,20 +5966,33 @@
       }
       let coverUrl = '';
       let coverName = '';
-      const coverItem = _findAlbumCoverForAudio(item);
-      if (coverItem) {
-        coverName = coverItem.name || '';
-        if (coverItem.nativePath && helperState.available) {
-          coverUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(coverItem.nativePath)}`;
-        } else {
-          try {
-            const cf = await getFileObject(coverItem);
-            if (mySeq !== state.pdfLoadSeq) return;
-            if (cf) {
-              _activeCoverBlobUrl = URL.createObjectURL(cf);
-              coverUrl = _activeCoverBlobUrl;
-            }
-          } catch (_) {}
+
+      // 1) Zuerst eingebettetes ID3-Cover direkt aus der MP3-Datei lesen (genau wie VLC!)
+      const embeddedBlob = await _extractEmbeddedAudioCover(item);
+      if (mySeq !== state.pdfLoadSeq) return;
+      if (embeddedBlob) {
+        _activeCoverBlobUrl = URL.createObjectURL(embeddedBlob);
+        coverUrl = _activeCoverBlobUrl;
+        coverName = 'Eingebettetes MP3-Cover';
+      }
+
+      // 2) Fallback: separate Cover-/Folder-Bilddatei im selben Ordner
+      if (!coverUrl) {
+        const coverItem = _findAlbumCoverForAudio(item);
+        if (coverItem) {
+          coverName = coverItem.name || '';
+          if (coverItem.nativePath && helperState.available) {
+            coverUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(coverItem.nativePath)}`;
+          } else {
+            try {
+              const cf = await getFileObject(coverItem);
+              if (mySeq !== state.pdfLoadSeq) return;
+              if (cf) {
+                _activeCoverBlobUrl = URL.createObjectURL(cf);
+                coverUrl = _activeCoverBlobUrl;
+              }
+            } catch (_) {}
+          }
         }
       }
       if (mySeq !== state.pdfLoadSeq) return;
