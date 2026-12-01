@@ -933,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.60 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.61 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -4861,8 +4861,9 @@
           btnExpDir.type = 'button';
           btnExpDir.className = 'icon-btn';
           const fullDir = formatFullFolderPath(item.fullPath);
+          const dispFullDir = toGermanDisplayPath(fullDir);
           btnExpDir.title = hasFullWindowsPath(fullDir)
-            ? `Im Windows Explorer öffnen:\n${fullDir}`
+            ? `Im Windows Explorer öffnen:\n${dispFullDir}`
             : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)';
           btnExpDir.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
           btnExpDir.textContent = '🗂️';
@@ -4892,8 +4893,9 @@
           btnExp.type = 'button';
           btnExp.className = 'icon-btn';
           const fullDir = formatFullFolderPath(item.dir);
+          const dispFullDir = toGermanDisplayPath(fullDir);
           btnExp.title = hasFullWindowsPath(fullDir)
-            ? `Im Windows Explorer öffnen & markieren:\n${fullDir}\\${item.name}`
+            ? `Im Windows Explorer öffnen & markieren:\n${dispFullDir}\\${item.name}`
             : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)';
           btnExp.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
           btnExp.textContent = '📂';
@@ -5369,7 +5371,7 @@
       const ext = getExt(item.name);
       const body = document.getElementById('preview-body');
       document.getElementById('preview-title').textContent = item.name;
-      document.getElementById('preview-subpath').textContent = `📂 ${formatFullFolderPath(item.dir)}`;
+      document.getElementById('preview-subpath').textContent = `📂 ${toGermanDisplayPath(formatFullFolderPath(item.dir))}`;
       document.getElementById('btn-preview-copy').disabled = false;
       updatePreviewCopyButton(item);
       document.getElementById('btn-preview-tab').disabled = false;
@@ -5537,7 +5539,7 @@
         if (btnExp) { btnExp.disabled = true; btnExp.style.opacity = ''; btnExp.title = 'Keine Datei ausgewählt'; }
         return;
       }
-      const p = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
+      const p = toGermanDisplayPath(formatFullFolderPath(item.isFolder ? item.fullPath : item.dir));
       const hasFull = hasFullWindowsPath(p);
       btn.disabled = false;
       btn.style.opacity = hasFull ? '' : '0.55';

@@ -964,13 +964,13 @@ namespace DokumentenSucheHelfer
 
             if (File.Exists(target))
             {
-                Process.Start("explorer.exe", "/select,\"" + target + "\"");
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + target + "\"") { UseShellExecute = true });
                 WriteJson(res, 200, "{\"ok\":true,\"opened\":" + JsonEscape(target) + "}");
                 return;
             }
             if (Directory.Exists(target))
             {
-                Process.Start("explorer.exe", "\"" + target + "\"");
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + target + "\"") { UseShellExecute = true });
                 WriteJson(res, 200, "{\"ok\":true,\"opened\":" + JsonEscape(target) + "}");
                 return;
             }
@@ -982,7 +982,7 @@ namespace DokumentenSucheHelfer
                 parent = Path.GetDirectoryName(parent);
                 if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
                 {
-                    Process.Start("explorer.exe", "\"" + parent + "\"");
+                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + parent + "\"") { UseShellExecute = true });
                     WriteJson(res, 200, "{\"ok\":true,\"opened\":" + JsonEscape(parent) + "}");
                     return;
                 }
