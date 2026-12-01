@@ -863,6 +863,28 @@
       min-width: 42px; text-align: center; font-variant-numeric: tabular-nums;
       cursor: default;
     }
+
+    /* Audio-Vorschau-Karte (passt sich im Vollbild großzügig an!) */
+    .audio-player-card {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      margin: auto; padding: 22px 26px; background: #ffffff;
+      border: 1px solid #cbd5e1; border-radius: 14px;
+      box-shadow: 0 6px 22px rgba(15, 23, 42, 0.10);
+      max-width: 560px; width: 94%; gap: 14px;
+      transition: max-width 0.16s ease;
+    }
+    .audio-cover-art {
+      display: block; max-width: 100%; width: auto;
+      height: clamp(220px, 40vh, 380px); object-fit: contain;
+      border-radius: 10px; box-shadow: 0 6px 22px rgba(15, 23, 42, 0.18);
+      background: #f8fafc; transition: height 0.12s ease;
+    }
+    .preview-card.maximized .audio-player-card {
+      max-width: min(920px, 86vw); padding: 28px 36px; gap: 16px;
+    }
+    .preview-card.maximized .audio-cover-art {
+      height: clamp(320px, 58vh, 620px);
+    }
     .preview-side-arrow {
       position: absolute; top: 50%; transform: translateY(-50%); z-index: 12;
       width: 38px; height: 38px; border-radius: 999px;
@@ -1005,7 +1027,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.70 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.71 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5515,7 +5537,11 @@
         const sz = imgSize();
         if (sz.w <= 0 || sz.h <= 0) return 1;
         const fit = Math.min(vw / sz.w, vh / sz.h);
-        return allowUpscale ? Math.min(fit, 8.0) : Math.min(fit, 1.0);
+        const card = document.getElementById('preview-card');
+        const isMax = !!(card && (card.classList.contains('maximized') || document.fullscreenElement));
+        if (allowUpscale) return Math.min(fit, 8.0);
+        // Im Vollbild kleinere Bilder direkt großzügig einpassen (bis 2,4×), sonst bis 1,35×
+        return Math.min(fit, isMax ? 2.4 : 1.35);
       }
 
       function resetToFit(smooth = true) {
@@ -5679,13 +5705,25 @@
         _previewImgCtrl.handleWheel(e);
         return;
       }
-      if (!state.pdfDoc) return;
-      if (e.ctrlKey) {
+      // Audio-Cover mit Strg+Mausrad (oder Mausrad über dem Cover) sanft vergrößern/verkleinern – NIEMALS das Browserfenster zoomen!
+      const coverImg = document.getElementById('preview-audio-cover');
+      if (coverImg && (e.ctrlKey || e.target === coverImg)) {
         e.preventDefault();
-        pdfChangeZoom(e.deltaY < 0 ? 0.2 : -0.2);
+        const curH = coverImg.getBoundingClientRect().height || 320;
+        const card = document.getElementById('preview-card');
+        const maxH = Math.max(320, Math.floor((card ? card.clientHeight : window.innerHeight) * 0.72));
+        const nextH = Math.max(140, Math.min(maxH, Math.round(curH * (e.deltaY < 0 ? 1.12 : (1 / 1.12)))));
+        coverImg.style.height = `${nextH}px`;
         return;
       }
-      if (state.pdfDoc.numPages <= 1) return;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        if (state.pdfDoc) {
+          pdfChangeZoom(e.deltaY < 0 ? 0.2 : -0.2);
+        }
+        return;
+      }
+      if (!state.pdfDoc || state.pdfDoc.numPages <= 1) return;
       const body = document.getElementById('preview-body');
       const card = document.getElementById('preview-card');
       if (!body || !card) return;
@@ -6043,16 +6081,16 @@
       if (mySeq !== state.pdfLoadSeq) return;
 
       const artHtml = coverUrl
-        ? `<img src="${coverUrl}" alt="${escapeHtml(coverName)}" title="${escapeHtml(coverName)}" style="width:240px; max-width:100%; max-height:240px; object-fit:contain; border-radius:10px; box-shadow:0 6px 20px rgba(15,23,42,0.18); background:#f8fafc;">`
-        : `<div style="width:64px; height:64px; border-radius:14px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:30px;">🎵</div>`;
+        ? `<img id="preview-audio-cover" class="audio-cover-art" src="${coverUrl}" alt="${escapeHtml(coverName)}" title="${escapeHtml(coverName)} (Mausrad zum Zoomen)">`
+        : `<div style="width:76px; height:76px; border-radius:16px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:36px;">🎵</div>`;
 
       const shouldAutoPlay = _autoPlayNextAudio;
       _autoPlayNextAudio = false;
 
       body.innerHTML = `
-        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:24px 28px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
+        <div class="audio-player-card">
           ${artHtml}
-          <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
+          <div style="font-size:15px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
           <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
           <audio id="preview-audio-player" controls style="width:100%; outline:none;" src="${audioSrc}"></audio>
         </div>`;
@@ -6889,6 +6927,8 @@
       } else if (document.fullscreenElement === card && document.exitFullscreen) {
         try { await document.exitFullscreen(); } catch (_) {}
       }
+      const coverImg = document.getElementById('preview-audio-cover');
+      if (coverImg) coverImg.style.height = '';
       schedulePdfRerender(90);
     }
 
