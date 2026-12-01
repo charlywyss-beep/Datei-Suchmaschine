@@ -933,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.59 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.60 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1412,6 +1412,7 @@
       allFiles: [],       // { id, name, ext, cat, dir, relPath, size, mtime, fileHandle, parentHandle, fileObj }
       allDirs: new Set(), // alle gescannten Unterordner (inkl. leerer Ordner!)
       filteredFiles: [],
+      tableRenderLimit: 300,
       onlyDuplicates: false,
       duplicateKeys: new Set(),
       duplicateGroups: new Map(),
@@ -4638,6 +4639,7 @@
       }
 
       const dir = state.sortAsc ? 1 : -1;
+      const fastSort = list.length > 15000;
       list.sort((a, b) => {
         // Ordner stehen wie im Windows Explorer immer vor Dateien
         if (a.isFolder && !b.isFolder) return -1;
@@ -4646,9 +4648,19 @@
         if (state.sortCol === 'size') return ((a.size || 0) - (b.size || 0)) * dir;
         if (state.sortCol === 'mtime') return ((a.mtime || 0) - (b.mtime || 0)) * dir;
         if (state.sortCol === 'dir') {
+          if (fastSort) {
+            const da = (a.dir || '').toLowerCase();
+            const db = (b.dir || '').toLowerCase();
+            return (da < db ? -1 : (da > db ? 1 : 0)) * dir;
+          }
           return compareHierarchy(a, b) * dir;
         }
         if (state.sortCol === 'name') {
+          if (fastSort) {
+            const na = (a.name || '').toLowerCase();
+            const nb = (b.name || '').toLowerCase();
+            return (na < nb ? -1 : (na > nb ? 1 : 0)) * dir;
+          }
           const pA = a.fullPath || a.name;
           const pB = b.fullPath || b.name;
           if (a.isFolder && b.isFolder) {
@@ -4657,13 +4669,21 @@
           }
           return a.name.localeCompare(b.name, 'de', { sensitivity: 'base', numeric: true }) * dir;
         }
+        if (fastSort) {
+          const sa = String(a[state.sortCol] || '').toLowerCase();
+          const sb = String(b[state.sortCol] || '').toLowerCase();
+          return (sa < sb ? -1 : (sa > sb ? 1 : 0)) * dir;
+        }
         return String(a[state.sortCol] || '').localeCompare(String(b[state.sortCol] || ''), 'de', { sensitivity: 'base', numeric: true }) * dir;
       });
 
       state.filteredFiles = list;
+      state.tableRenderLimit = 300;
       if (state.activeId && !state.filteredFiles.some(x => x.id === state.activeId)) {
         clearActivePreview();
       }
+      const scEl = document.querySelector('.table-scroll');
+      if (scEl) scEl.scrollTop = 0;
       renderTable();
     }
 
@@ -4708,8 +4728,61 @@
         return;
       }
 
+      const maxShow = Math.max(300, state.tableRenderLimit || 300);
+      const visibleSlice = state.filteredFiles.slice(0, maxShow);
       const frag = document.createDocumentFragment();
-      state.filteredFiles.forEach(item => {
+      visibleSlice.forEach(item => {
+        frag.appendChild(_buildTableRow(item, order));
+      });
+      if (state.filteredFiles.length > visibleSlice.length) {
+        frag.appendChild(_buildLoadMoreRow(visibleSlice.length, state.filteredFiles.length));
+      }
+      tbody.innerHTML = '';
+      tbody.appendChild(frag);
+    }
+
+    function _buildLoadMoreRow(shown, total) {
+      const tr = document.createElement('tr');
+      tr.id = 'table-load-more-row';
+      tr.style.cursor = 'default';
+      tr.style.background = '#f8fafc';
+      const td = document.createElement('td');
+      td.colSpan = 8;
+      td.style.cssText = 'padding:12px 14px; text-align:center; white-space:normal; border-top:1px solid #e2e8f0;';
+      const rem = total - shown;
+      td.innerHTML = `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:#334155;">
+          <span>Zeige <strong>${shown.toLocaleString('de-DE')}</strong> von <strong>${total.toLocaleString('de-DE')}</strong> Einträgen</span>
+          <button type="button" class="btn btn-soft" style="height:29px; padding:0 11px; font-size:12px;" onclick="loadMoreTableRows(500)">+ ${Math.min(500, rem).toLocaleString('de-DE')} weitere laden</button>
+          ${rem > 500 ? `<button type="button" class="btn" style="height:29px; padding:0 11px; font-size:12px;" onclick="loadMoreTableRows(2000)">+ ${Math.min(2000, rem).toLocaleString('de-DE')} laden</button>` : ''}
+          <span style="color:#64748b; font-size:11.5px;">(Tipp: Suchbegriff oder Unterordner wählen grenzt sofort ein)</span>
+        </div>`;
+      tr.appendChild(td);
+      return tr;
+    }
+
+    function loadMoreTableRows(step = 500) {
+      const total = state.filteredFiles.length;
+      const prev = Math.max(300, state.tableRenderLimit || 300);
+      if (prev >= total) return;
+      const next = Math.min(total, prev + step);
+      state.tableRenderLimit = next;
+      const tbody = document.getElementById('file-tbody');
+      if (!tbody) return;
+      const oldMore = document.getElementById('table-load-more-row');
+      if (oldMore) oldMore.remove();
+      const { order } = _getColumnLayout();
+      const frag = document.createDocumentFragment();
+      for (let i = prev; i < next; i++) {
+        frag.appendChild(_buildTableRow(state.filteredFiles[i], order));
+      }
+      if (total > next) {
+        frag.appendChild(_buildLoadMoreRow(next, total));
+      }
+      tbody.appendChild(frag);
+    }
+
+    function _buildTableRow(item, order) {
         const isSel = state.selectedIds.has(item.id);
         const isAct = state.activeId === item.id;
         const tr = document.createElement('tr');
@@ -4870,10 +4943,7 @@
         const tdSpacer = document.createElement('td');
         tdSpacer.className = 'col-spacer';
         tr.append(tdCheck, ...order.map(k => cellMap[k]).filter(Boolean), tdSpacer);
-        frag.appendChild(tr);
-      });
-      tbody.innerHTML = '';
-      tbody.appendChild(frag);
+        return tr;
     }
 
     function updateSelectionUI() {
@@ -6497,6 +6567,16 @@
         }
       });
       const tableScrollEl = document.querySelector('.table-scroll');
+      if (tableScrollEl) {
+        tableScrollEl.addEventListener('scroll', () => {
+          const autoCap = 3000;
+          if (state.tableRenderLimit < Math.min(state.filteredFiles.length, autoCap)) {
+            if (tableScrollEl.scrollTop + tableScrollEl.clientHeight >= tableScrollEl.scrollHeight - 200) {
+              loadMoreTableRows(300);
+            }
+          }
+        }, { passive: true });
+      }
       if (tableScrollEl && 'ResizeObserver' in window) {
         let lastW = tableScrollEl.clientWidth;
         let raf = 0;
