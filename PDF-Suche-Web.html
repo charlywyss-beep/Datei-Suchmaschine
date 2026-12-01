@@ -931,7 +931,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.56 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.57 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2782,11 +2782,7 @@
       const matches = (savedFoldersList || []).filter(entry => getEntryDrive(entry) === cleanL);
       if (!matches.length) {
         if (helperState.available) {
-          if (cleanL === 'C') {
-            await addFolderForDrive('C');
-          } else {
-            await scanNativeFolderPath(`${cleanL}:\\`, cleanL, true);
-          }
+          await scanNativeFolderPath(`${cleanL}:\\`, cleanL, true);
           return;
         }
         await addFolderForDrive(cleanL);

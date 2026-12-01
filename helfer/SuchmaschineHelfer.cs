@@ -40,7 +40,13 @@ namespace DokumentenSucheHelfer
         {
             "windows", "windows.old", "program files", "program files (x86)", "programdata",
             "recovery", "perflogs", "config.msi", "msocache", "appdata", "intel", "amd",
-            "drivers", "boot", "efi", "onedrivetemp", "found.000", "found.001", "found.002"
+            "drivers", "boot", "efi", "onedrivetemp", "found.000", "found.001", "found.002",
+            "xboxgames", "swsetup", "dell", "hp", "lenovo"
+        };
+
+        static readonly HashSet<string> SKIP_UNDER_DRIVE_ROOT = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "appdata", "application data", "inetcache", "temp", "tmp", ".cache", ".npm", ".nuget", ".vscode", ".gemini"
         };
 
         static readonly Dictionary<string, string> GERMAN_TO_EN = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -714,7 +720,14 @@ namespace DokumentenSucheHelfer
                             if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                             if (name.StartsWith("$")) continue;
                             if (SKIP_ALWAYS.Contains(name)) continue;
-                            if (isDriveRoot && string.IsNullOrEmpty(curRel) && SKIP_DRIVE_ROOT.Contains(name)) continue;
+                            if (isDriveRoot)
+                            {
+                                if ((fsi.Attributes & FileAttributes.System) != 0) continue;
+                                if ((fsi.Attributes & FileAttributes.Hidden) != 0) continue;
+                                if (string.IsNullOrEmpty(curRel) && SKIP_DRIVE_ROOT.Contains(name)) continue;
+                                if (SKIP_UNDER_DRIVE_ROOT.Contains(name)) continue;
+                                if (name.StartsWith(".")) continue;
+                            }
 
                             string subRel = string.IsNullOrEmpty(curRel) ? name : (curRel + "\\" + name);
                             if (!firstDir) dirsJson.Append(',');
