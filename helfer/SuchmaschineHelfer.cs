@@ -417,6 +417,9 @@ namespace DokumentenSucheHelfer
                 case "/api/explorer":
                     HandleExplorer(req, res);
                     break;
+                case "/api/open":
+                    HandleOpenDefaultApp(req, res);
+                    break;
                 default:
                     WriteJson(res, 404, "{\"ok\":false,\"error\":\"Unbekannter Endpunkt\"}");
                     break;
@@ -989,6 +992,37 @@ namespace DokumentenSucheHelfer
             }
 
             WriteJson(res, 404, "{\"ok\":false,\"error\":\"Pfad nicht gefunden\"}");
+        }
+
+        static readonly HashSet<string> BLOCKED_EXEC_EXT = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".bat", ".cmd", ".com", ".msi", ".msp", ".ps1", ".vbs", ".vbe",
+            ".js", ".jse", ".wsf", ".wsh", ".scr", ".pif", ".reg", ".hta", ".cpl", ".msc"
+        };
+
+        static void HandleOpenDefaultApp(HttpListenerRequest req, HttpListenerResponse res)
+        {
+            Dictionary<string, object> body = ReadJsonBody(req);
+            string rawPath = GetDictString(body, "path");
+            string target = ResolveWindowsPath(rawPath);
+
+            if (string.IsNullOrEmpty(target) || !File.Exists(target))
+            {
+                WriteJson(res, 404, "{\"ok\":false,\"error\":\"Datei nicht gefunden\"}");
+                return;
+            }
+
+            string ext = Path.GetExtension(target) ?? "";
+            if (BLOCKED_EXEC_EXT.Contains(ext))
+            {
+                // Aus Sicherheitsgründen ausführbare Programme/Skripte nicht direkt starten, sondern im Explorer markieren
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + target + "\"") { UseShellExecute = true });
+                WriteJson(res, 200, "{\"ok\":true,\"opened\":" + JsonEscape(target) + ",\"fallbackExplorer\":true}");
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            WriteJson(res, 200, "{\"ok\":true,\"opened\":" + JsonEscape(target) + "}");
         }
 
         static void ServeStaticFile(string reqPath, HttpListenerResponse res)

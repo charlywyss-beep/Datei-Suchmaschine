@@ -933,7 +933,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.62 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.63 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1204,6 +1204,7 @@
             <div id="preview-subpath" class="preview-subpath">Keine Datei ausgewählt</div>
           </div>
           <div class="preview-actions">
+            <button id="btn-preview-open-app" type="button" class="btn" disabled onclick="openActiveFileInDefaultApp()" title="Datei direkt in der Windows-Standard-App öffnen (z. B. Word, Excel, Fotos, VLC)">🚀 Standard-App</button>
             <button id="btn-preview-explorer" type="button" class="btn" disabled onclick="openActiveFileInExplorer()" title="Datei direkt im Windows Explorer öffnen &amp; markieren">📂 Explorer</button>
             <button id="btn-preview-copy" type="button" class="btn" disabled onclick="copyActiveFilePath()" title="Ordnerpfad in die Zwischenablage kopieren (für Windows Explorer)">📋 Pfad kopieren</button>
             <button id="btn-preview-tab" type="button" class="btn" disabled onclick="openActiveFileInNewTab()">↗ Öffnen in Tab</button>
@@ -1465,11 +1466,11 @@
       dir: 200,
       size: 78,
       mtime: 124,
-      act: 178
+      act: 208
     };
     /* Harte Minimalbreite (per Ziehen noch erreichbar) & „Wohlfühl“-Minimum fuer die Auto-Anpassung */
-    const COLUMN_HARD_MIN = { name: 70, ext: 44, dir: 56, size: 50, mtime: 76, act: 120 };
-    const COLUMN_SOFT_MIN = { name: 150, dir: 100, ext: 54, size: 66, mtime: 104, act: 176 };
+    const COLUMN_HARD_MIN = { name: 70, ext: 44, dir: 56, size: 50, mtime: 76, act: 130 };
+    const COLUMN_SOFT_MIN = { name: 150, dir: 100, ext: 54, size: 66, mtime: 104, act: 204 };
     const COLUMN_FLEX = { name: true, dir: true };
     const COLUMN_META = {
       name: { label: 'Name', sortKey: 'name', cls: 'col-name', title: 'Nach Name sortieren' },
@@ -1504,7 +1505,7 @@
         } catch (_) {}
         state.columnOrder = loadedOrder ? [...loadedOrder] : [...DEFAULT_COLUMN_ORDER];
         state.columnWidths = Object.assign({}, DEFAULT_COLUMN_WIDTHS, loadedWidths || {});
-        if (Number(state.columnWidths.act) < 176) state.columnWidths.act = 178;
+        if (Number(state.columnWidths.act) < 204) state.columnWidths.act = 208;
         state.columnAuto = loadedAuto;
       }
       return { order: state.columnOrder, widths: state.columnWidths };
@@ -1583,7 +1584,7 @@
         dir: Math.round(clamp(Math.max(hDir, dirMax + 28), 118, 420)),
         size: Math.round(clamp(Math.max(hSize, sizeMax + 24), 84, 130)),
         mtime: Math.max(hMtime, 132),
-        act: hasFiles ? Math.max(hAct, 178) : Math.max(hAct, 114)
+        act: hasFiles ? Math.max(hAct, 208) : Math.max(hAct, 140)
       };
       state._natCache = { ref, len: ref.length, widths };
       return widths;
@@ -4907,11 +4908,23 @@
 
           tdAct.append(btnOpenDir, btnBookmark, btnExpDir, btnCopy);
         } else {
+          const fullDir = formatFullFolderPath(item.dir);
+          const dispFullDir = toGermanDisplayPath(fullDir);
+          const canOpenApp = !!(helperState.available && (item.nativePath || hasFullWindowsPath(fullDir)));
+
+          const btnApp = document.createElement('button');
+          btnApp.type = 'button';
+          btnApp.className = 'icon-btn';
+          btnApp.disabled = !canOpenApp;
+          btnApp.title = canOpenApp
+            ? `Direkt in Windows-Standard-App öffnen:\n${dispFullDir}\\${item.name}`
+            : 'Direkt in Standard-App öffnen (erfordert Windows-Helfer)';
+          btnApp.textContent = '🚀';
+          btnApp.onclick = () => openFileInDefaultApp(item);
+
           const btnExp = document.createElement('button');
           btnExp.type = 'button';
           btnExp.className = 'icon-btn';
-          const fullDir = formatFullFolderPath(item.dir);
-          const dispFullDir = toGermanDisplayPath(fullDir);
           btnExp.title = hasFullWindowsPath(fullDir)
             ? `Im Windows Explorer öffnen & markieren:\n${dispFullDir}\\${item.name}`
             : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)';
@@ -4950,7 +4963,7 @@
           btnDel.textContent = '🗑️';
           btnDel.onclick = () => openSingleDeleteModal(item);
 
-          tdAct.append(btnExp, btnCopy, btnOpen, btnRen, btnDel);
+          tdAct.append(btnApp, btnExp, btnCopy, btnOpen, btnRen, btnDel);
         }
         const cellMap = {
           name: tdName,
@@ -5555,6 +5568,8 @@
         btn.title = 'Keine Datei ausgewählt';
         const btnExp = document.getElementById('btn-preview-explorer');
         if (btnExp) { btnExp.disabled = true; btnExp.style.opacity = ''; btnExp.title = 'Keine Datei ausgewählt'; }
+        const btnApp = document.getElementById('btn-preview-open-app');
+        if (btnApp) { btnApp.disabled = true; btnApp.style.opacity = ''; btnApp.title = 'Keine Datei ausgewählt'; }
         return;
       }
       const p = toGermanDisplayPath(formatFullFolderPath(item.isFolder ? item.fullPath : item.dir));
@@ -5569,6 +5584,15 @@
         btnExp.title = hasFull
           ? (item.isFolder ? `Im Windows Explorer öffnen:\n${p}` : `Im Windows Explorer öffnen & markieren:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`)
           : 'Kein vollständiger Windows-Pfad – bitte oben rechts einmalig den Basis-Pfad eintragen';
+      }
+      const btnApp = document.getElementById('btn-preview-open-app');
+      if (btnApp) {
+        const canOpen = !!(helperState.available && !item.isFolder && (item.nativePath || hasFull));
+        btnApp.disabled = !canOpen;
+        btnApp.style.opacity = canOpen ? '' : '0.55';
+        btnApp.title = canOpen
+          ? `Direkt in Windows-Standard-App öffnen:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`
+          : 'Direkt in Standard-App öffnen (erfordert Windows-Helfer)';
       }
     }
 
@@ -5613,6 +5637,45 @@
         ? folderPart
         : `${folderPart.replace(/[\\/]+$/, '')}\\${item.name}`;
       _triggerExplorerProtocol(fullTarget);
+    }
+
+    async function openFileInDefaultApp(item) {
+      if (!item || item.isFolder) return;
+      if (!helperState.available) {
+        toast('Direkt in Standard-App öffnen erfordert den Windows-Helfer (oben rechts aktivieren).', 'err');
+        return;
+      }
+      const folderPart = formatFullFolderPath(item.dir);
+      const fullTarget = item.nativePath
+        ? item.nativePath
+        : (hasFullWindowsPath(folderPart) ? `${folderPart.replace(/[\\/]+$/, '')}\\${item.name}` : '');
+      if (!fullTarget) {
+        toast('Kein vollständiger Windows-Pfad für diese Datei vorhanden.', 'err');
+        return;
+      }
+      try {
+        const resp = await fetch(`${HELPER_BASE}/api/open`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: fullTarget })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || `HTTP ${resp.status}`);
+        }
+        if (data.fallbackExplorer) {
+          toast(`🛡️ Aus Sicherheitsgründen im Explorer markiert:\n${item.name}`, 'info');
+        } else {
+          toast(`🚀 Geöffnet in Standard-App:\n${item.name}`, 'ok');
+        }
+      } catch (err) {
+        toast(`Konnte nicht in Standard-App geöffnet werden: ${err.message}`, 'err');
+      }
+    }
+
+    function openActiveFileInDefaultApp() {
+      const item = state.filteredFiles.find(x => x.id === state.activeId) || state.allFiles.find(x => x.id === state.activeId);
+      if (item) openFileInDefaultApp(item);
     }
 
     function openActiveFileInExplorer() {
