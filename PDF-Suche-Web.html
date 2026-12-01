@@ -759,6 +759,7 @@
     .type-excel { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
     .type-ppt { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
     .type-video { background: #faf5ff; color: #7e22ce; border-color: #e9d5ff; }
+    .type-audio { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; }
     .type-image { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
     .type-text { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
     .type-folder { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
@@ -1004,7 +1005,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.66 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.67 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1132,6 +1133,7 @@
             <button type="button" class="btn" data-cat="excel" onclick="setCategory('excel')">Excel <span class="cat-count" id="cnt-excel">0</span></button>
             <button type="button" class="btn" data-cat="ppt" onclick="setCategory('ppt')">PowerPoint <span class="cat-count" id="cnt-ppt">0</span></button>
             <button type="button" class="btn" data-cat="video" onclick="setCategory('video')">🎬 Video <span class="cat-count" id="cnt-video">0</span></button>
+            <button type="button" class="btn" data-cat="audio" onclick="setCategory('audio')">🎵 Musik <span class="cat-count" id="cnt-audio">0</span></button>
             <button type="button" class="btn" data-cat="image" onclick="setCategory('image')">Bilder <span class="cat-count" id="cnt-image">0</span></button>
             <button type="button" class="btn" data-cat="text" onclick="setCategory('text')">Text <span class="cat-count" id="cnt-text">0</span></button>
             <button type="button" class="btn" data-cat="other" onclick="setCategory('other')">Sonstige <span class="cat-count" id="cnt-other">0</span></button>
@@ -1945,6 +1947,7 @@
       if (EXT_EXCEL.has(ext)) return 'excel';
       if (EXT_PPT.has(ext)) return 'ppt';
       if (EXT_VIDEO.has(ext)) return 'video';
+      if (EXT_AUDIO.has(ext)) return 'audio';
       if (EXT_IMAGE.has(ext)) return 'image';
       if (EXT_TEXT.has(ext)) return 'text';
       return 'other';
@@ -3735,7 +3738,7 @@
       const directFiles = state.allFiles.filter(it => _matchesSubfolder(it.dir, state.activeSubfolder, state.includeSublevels));
       const deepFiles = state.allFiles.filter(it => _matchesSubfolder(it.dir, state.activeSubfolder, true));
       const folderCount = _getScopedFolderItems(state.includeSublevels).length;
-      const counts = { all: directFiles.length + folderCount, folder: folderCount, pdf: 0, word: 0, excel: 0, ppt: 0, video: 0, image: 0, text: 0, other: 0 };
+      const counts = { all: directFiles.length + folderCount, folder: folderCount, pdf: 0, word: 0, excel: 0, ppt: 0, video: 0, audio: 0, image: 0, text: 0, other: 0 };
       deepFiles.forEach(it => { counts[it.cat] = (counts[it.cat] || 0) + 1; });
       Object.keys(counts).forEach(k => {
         const el = document.getElementById(`cnt-${k}`);
@@ -5743,6 +5746,57 @@
       body.innerHTML = html;
     }
 
+    let _activeCoverBlobUrl = null;
+
+    function _findAlbumCoverForAudio(item) {
+      const targetDir = _normItemDir(item.dir);
+      const imgs = (state.allFiles || []).filter(f =>
+        f && !f.isFolder && f.cat === 'image' && _normItemDir(f.dir) === targetDir
+      );
+      if (!imgs.length) return null;
+      const priorityRe = /^(folder|cover|front|album|artwork|art)(\b|\s|\(|_|-|\.)/i;
+      const preferred = imgs.find(f => priorityRe.test(f.name || ''));
+      return preferred || imgs[0];
+    }
+
+    async function _renderAudioPreview(body, item, audioSrc, mySeq) {
+      if (_activeCoverBlobUrl) {
+        try { URL.revokeObjectURL(_activeCoverBlobUrl); } catch (_) {}
+        _activeCoverBlobUrl = null;
+      }
+      let coverUrl = '';
+      let coverName = '';
+      const coverItem = _findAlbumCoverForAudio(item);
+      if (coverItem) {
+        coverName = coverItem.name || '';
+        if (coverItem.nativePath && helperState.available) {
+          coverUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(coverItem.nativePath)}`;
+        } else {
+          try {
+            const cf = await getFileObject(coverItem);
+            if (mySeq !== state.pdfLoadSeq) return;
+            if (cf) {
+              _activeCoverBlobUrl = URL.createObjectURL(cf);
+              coverUrl = _activeCoverBlobUrl;
+            }
+          } catch (_) {}
+        }
+      }
+      if (mySeq !== state.pdfLoadSeq) return;
+
+      const artHtml = coverUrl
+        ? `<img src="${coverUrl}" alt="${escapeHtml(coverName)}" title="${escapeHtml(coverName)}" style="width:240px; max-width:100%; max-height:240px; object-fit:contain; border-radius:10px; box-shadow:0 6px 20px rgba(15,23,42,0.18); background:#f8fafc;">`
+        : `<div style="width:64px; height:64px; border-radius:14px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:30px;">🎵</div>`;
+
+      body.innerHTML = `
+        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:24px 28px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
+          ${artHtml}
+          <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
+          <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
+          <audio controls style="width:100%; outline:none;" src="${audioSrc}"></audio>
+        </div>`;
+    }
+
     async function showFilePreview(item) {
       state.activeId = item.id;
       const mySeq = ++state.pdfLoadSeq;
@@ -5771,16 +5825,10 @@
       const btnPrevDel = document.getElementById('btn-preview-delete'); if (btnPrevDel) btnPrevDel.disabled = !state.canWrite;
 
       try {
-        // Direktes Audio-Streaming über Windows-Helfer
+        // Direktes Audio-Streaming über Windows-Helfer (inkl. automatischem Folder-/Cover-Bild!)
         if (EXT_AUDIO.has(ext) && item.nativePath && helperState.available) {
           const streamUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
-          body.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:28px 32px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
-              <div style="width:52px; height:52px; border-radius:12px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:26px;">🎵</div>
-              <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
-              <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
-              <audio controls style="width:100%; outline:none;" src="${streamUrl}"></audio>
-            </div>`;
+          await _renderAudioPreview(body, item, streamUrl, mySeq);
           return;
         }
 
@@ -5905,17 +5953,11 @@
           return;
         }
 
-        // 5a. Audio (HTML5 Audio Player im Browser-Modus)
+        // 5a. Audio (HTML5 Audio Player im Browser-Modus inkl. Folder-/Cover-Bild)
         if (EXT_AUDIO.has(ext)) {
           if (state.activeBlobUrl) URL.revokeObjectURL(state.activeBlobUrl);
           state.activeBlobUrl = URL.createObjectURL(file);
-          body.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; margin:auto; padding:28px 32px; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.08); max-width:480px; width:100%; gap:14px;">
-              <div style="width:52px; height:52px; border-radius:12px; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:26px;">🎵</div>
-              <div style="font-size:14px; font-weight:700; color:#0f172a; text-align:center; word-break:break-word;">${escapeHtml(item.name)}</div>
-              <div style="font-size:12px; color:#64748b;">${formatBytes(item.size)} · ${formatDate(item.mtime)}</div>
-              <audio controls style="width:100%; outline:none;" src="${state.activeBlobUrl}"></audio>
-            </div>`;
+          await _renderAudioPreview(body, item, state.activeBlobUrl, mySeq);
           return;
         }
 
