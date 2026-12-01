@@ -1005,7 +1005,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.69 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.70 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5948,15 +5948,60 @@
       }
     }
 
+    function _stripTechSuffix(stem) {
+      let s = (stem || '').trim().toLowerCase();
+      // Entfernt technische Anhängsel am Ende wie (128kbit_AAC), (BQ), (HQ), (320kbps), [Audio] usw.
+      let prev = '';
+      while (s !== prev) {
+        prev = s;
+        s = s.replace(/\s*[\(\[](?:bq|hq|mq|sq|hd|sd|maxres|thumb|cover|audio|\d+\s*kbit[^)\]]*|\d+\s*kbps[^)\]]*|\d+p[^)\]]*|aac|mp3|opus|flac)[\)\]]\s*$/i, '').trim();
+      }
+      return s.replace(/\s+/g, ' ');
+    }
+
     function _findAlbumCoverForAudio(item) {
       const targetDir = _normItemDir(item.dir);
       const imgs = (state.allFiles || []).filter(f =>
         f && !f.isFolder && f.cat === 'image' && _normItemDir(f.dir) === targetDir
       );
       if (!imgs.length) return null;
+
+      const audioStemRaw = getStem(item.name || '').trim().toLowerCase();
+      const audioClean = _stripTechSuffix(audioStemRaw);
+
+      // 1) Exakter Dateiname (z. B. Lied.mp3 -> Lied.jpg)
+      const exactMatch = imgs.find(f => getStem(f.name || '').trim().toLowerCase() === audioStemRaw);
+      if (exactMatch) return exactMatch;
+
+      // 2) Passendes Bild zum selben Lied (z. B. "Anyma, LISA - Bad Angel (128kbit_AAC).m4a" -> "Anyma, LISA - Bad Angel (BQ).jpg")
+      if (audioClean.length >= 4) {
+        const cleanMatch = imgs.find(f => _stripTechSuffix(getStem(f.name || '')) === audioClean);
+        if (cleanMatch) return cleanMatch;
+
+        // Längster gemeinsamer Namens-Anfang (falls Anhängsel leicht abweichen)
+        let bestImg = null;
+        let bestScore = 0;
+        imgs.forEach(f => {
+          const ic = _stripTechSuffix(getStem(f.name || ''));
+          if (!ic) return;
+          const minLen = Math.min(audioClean.length, ic.length);
+          let common = 0;
+          while (common < minLen && audioClean[common] === ic[common]) common++;
+          if (common >= 8 && common / minLen >= 0.72 && common > bestScore) {
+            bestScore = common;
+            bestImg = f;
+          }
+        });
+        if (bestImg) return bestImg;
+      }
+
+      // 3) Klassisches Album-Cover im Ordner (folder.jpg, cover.jpg, front.jpg, ...)
       const priorityRe = /^(folder|cover|front|album|artwork|art)(\b|\s|\(|_|-|\.)/i;
       const preferred = imgs.find(f => priorityRe.test(f.name || ''));
-      return preferred || imgs[0];
+      if (preferred) return preferred;
+
+      // 4) Nur wenn genau 1 Bild im Ordner liegt, dieses als Album-Cover verwenden (sonst kein falsches Künstlerbild zeigen!)
+      return imgs.length === 1 ? imgs[0] : null;
     }
 
     async function _renderAudioPreview(body, item, audioSrc, mySeq) {
