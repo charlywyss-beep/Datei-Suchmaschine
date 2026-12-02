@@ -650,12 +650,22 @@
     }
     .table-address-nav { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .addr-nav-btn {
-      width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--border-input);
-      background: #ffffff; color: #0f172a; cursor: pointer; display: inline-flex;
-      align-items: center; justify-content: center; transition: background 0.12s ease, border-color 0.12s ease;
+      width: 34px; height: 32px; border-radius: 8px; border: 1.5px solid #1d4ed8;
+      background: #2563eb; color: #ffffff; cursor: pointer; display: inline-flex;
+      align-items: center; justify-content: center; flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.30);
+      transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, transform 0.1s ease;
     }
-    .addr-nav-btn:hover:not(:disabled) { background: #f1f5f9; border-color: var(--accent); color: var(--accent-hover); }
-    .addr-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .addr-nav-btn:hover:not(:disabled) {
+      background: #1d4ed8; border-color: #1e40af; color: #ffffff;
+      box-shadow: 0 3px 9px rgba(37, 99, 235, 0.40);
+      transform: translateY(-0.5px);
+    }
+    .addr-nav-btn:active:not(:disabled) { transform: translateY(0); }
+    .addr-nav-btn:disabled {
+      background: #f1f5f9; border-color: #cbd5e1; color: #94a3b8;
+      box-shadow: none; opacity: 0.72; cursor: not-allowed;
+    }
     
     .table-address-field {
       flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; gap: 6px;
@@ -1027,7 +1037,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.72 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.73 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1247,7 +1257,7 @@
         <div id="table-address-bar" class="table-address-bar">
           <div class="table-address-nav">
             <button type="button" class="addr-nav-btn" id="table-btn-up" onclick="navigateOneLevelUp()" title="Eine Ebene nach oben (übergeordneter Ordner)">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>
               </svg>
             </button>
@@ -4283,20 +4293,20 @@
         return ent.allLevels ? `${nm} (alle Unterordner)` : nm;
       };
 
-      // ← Zurück / → Vorwärts
+      // ← Zurück / → Vorwärts (identisches markantes Fluent-Design wie ↑)
       const btnBack = document.createElement('button');
       btnBack.type = 'button';
-      btnBack.className = 'folder-chip back-chip nav-btn';
+      btnBack.className = 'addr-nav-btn';
       btnBack.disabled = !canBack;
-      btnBack.textContent = '←';
+      btnBack.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
       btnBack.title = backTarget ? `Zurück zu „${labelForEntry(backTarget)}“` : 'Zurück';
       btnBack.onclick = () => navBack();
 
       const btnFwd = document.createElement('button');
       btnFwd.type = 'button';
-      btnFwd.className = 'folder-chip back-chip nav-btn';
+      btnFwd.className = 'addr-nav-btn';
       btnFwd.disabled = !canFwd;
-      btnFwd.textContent = '→';
+      btnFwd.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
       btnFwd.title = fwdTarget ? `Vorwärts zu „${labelForEntry(fwdTarget)}“` : 'Vorwärts';
       btnFwd.onclick = () => navForward();
 
