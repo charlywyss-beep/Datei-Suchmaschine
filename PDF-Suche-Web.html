@@ -1037,7 +1037,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.73 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.74 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -4282,33 +4282,29 @@
       chipsBar.classList.remove('hidden');
       chipsBar.innerHTML = '';
 
-      const canBack = state.navIndex > 0 || Boolean(curDir);
-      const canFwd = state.navIndex < state.navHistory.length - 1;
-      const backTarget = state.navIndex > 0 ? state.navHistory[state.navIndex - 1] : null;
-      const fwdTarget = canFwd ? state.navHistory[state.navIndex + 1] : null;
-      const labelForEntry = ent => {
-        if (!ent) return '';
-        if (!ent.dir) return ent.allLevels ? 'Alle Ebenen' : toGermanFolderLabel(state.rootName || 'Hauptordner');
-        const nm = toGermanDisplayPath(ent.dir.split('\\').pop());
-        return ent.allLevels ? `${nm} (alle Unterordner)` : nm;
-      };
+      const kids = rootLvl.children;
+      const curIdx = kids.findIndex(c => curDir === c.fullPath || curDir.startsWith(c.fullPath + '\\'));
+      const prevChild = curIdx > 0 ? kids[curIdx - 1] : null;
+      const nextChild = (curIdx === -1 && kids.length > 0)
+        ? kids[0]
+        : ((curIdx >= 0 && curIdx < kids.length - 1) ? kids[curIdx + 1] : null);
 
-      // ← Zurück / → Vorwärts (identisches markantes Fluent-Design wie ↑)
+      // ← / → schalten direkt durch die Unterordner hin und her („Alle Ebenen“ bleibt außen vor!)
       const btnBack = document.createElement('button');
       btnBack.type = 'button';
       btnBack.className = 'addr-nav-btn';
-      btnBack.disabled = !canBack;
+      btnBack.disabled = !prevChild;
       btnBack.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
-      btnBack.title = backTarget ? `Zurück zu „${labelForEntry(backTarget)}“` : 'Zurück';
-      btnBack.onclick = () => navBack();
+      btnBack.title = prevChild ? `Vorheriger Unterordner: „${toGermanDisplayPath(prevChild.name)}“` : 'Vorheriger Unterordner';
+      btnBack.onclick = () => { if (prevChild) navigateToSubfolder(prevChild.fullPath, false, true); };
 
       const btnFwd = document.createElement('button');
       btnFwd.type = 'button';
       btnFwd.className = 'addr-nav-btn';
-      btnFwd.disabled = !canFwd;
+      btnFwd.disabled = !nextChild;
       btnFwd.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
-      btnFwd.title = fwdTarget ? `Vorwärts zu „${labelForEntry(fwdTarget)}“` : 'Vorwärts';
-      btnFwd.onclick = () => navForward();
+      btnFwd.title = nextChild ? `Nächster Unterordner: „${toGermanDisplayPath(nextChild.name)}“` : 'Nächster Unterordner';
+      btnFwd.onclick = () => { if (nextChild) navigateToSubfolder(nextChild.fullPath, false, true); };
 
       chipsBar.append(btnBack, btnFwd);
 
@@ -4319,23 +4315,10 @@
       };
       addSep();
 
-      // Button: Alle Ebenen (optional – schaltet alle Unterebenen an/aus)
-      const btnAll = document.createElement('button');
-      btnAll.type = 'button';
-      btnAll.className = 'folder-chip' + (allLevels ? ' active' : '');
-      btnAll.textContent = 'Alle Ebenen';
-      btnAll.title = allLevels
-        ? 'Zurück auf 1 Ebene (nur direkte Unterordner & Dateien anzeigen)'
-        : `Alle ${rootLvl.totalInCur} Dateien über alle Ordner & Ebenen anzeigen`;
-      btnAll.onclick = () => navigateToSubfolder(curDir, !allLevels, true);
-      chipsBar.appendChild(btnAll);
-
-      addSep();
-
-      // Die direkten Haupt-Unterordner (z. B. Bücher, Excel, Labelausdruck, PDF, Versicherungen, Word)
+      // Die direkten Haupt-Unterordner (z. B. 01, Nudes, Plex, WindowsApps)
       // Nur der Ordnername – mit Explorer-Pfeil (▾) als Split-Button, wenn Unterordner vorhanden sind!
-      const maxVisible = state.showAllSubfolderChips ? rootLvl.children.length : 18;
-      rootLvl.children.slice(0, maxVisible).forEach(c => {
+      const maxVisible = state.showAllSubfolderChips ? kids.length : 18;
+      kids.slice(0, maxVisible).forEach(c => {
         const disp = toGermanDisplayPath(c.name);
         const isActive = curDir === c.fullPath || curDir.startsWith(c.fullPath + '\\');
 
@@ -4373,19 +4356,31 @@
         }
       });
 
-      if (rootLvl.children.length > 18) {
+      if (kids.length > 18) {
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'folder-chip back-chip';
         moreBtn.textContent = state.showAllSubfolderChips
           ? 'Weniger anzeigen'
-          : `+ ${rootLvl.children.length - 18} weitere`;
+          : `+ ${kids.length - 18} weitere`;
         moreBtn.onclick = () => {
           state.showAllSubfolderChips = !state.showAllSubfolderChips;
           rebuildSubfolderDropdown();
         };
         chipsBar.appendChild(moreBtn);
       }
+
+      // Button: Alle Ebenen ganz am Ende (nur per explizitem Klick anwählbar!)
+      addSep();
+      const btnAll = document.createElement('button');
+      btnAll.type = 'button';
+      btnAll.className = 'folder-chip' + (allLevels ? ' active' : '');
+      btnAll.textContent = 'Alle Ebenen';
+      btnAll.title = allLevels
+        ? 'Zurück auf 1 Ebene (nur direkte Unterordner & Dateien anzeigen)'
+        : `Alle ${rootLvl.totalInCur} Dateien über alle Ordner & Ebenen anzeigen`;
+      btnAll.onclick = () => navigateToSubfolder(curDir, !allLevels, true);
+      chipsBar.appendChild(btnAll);
     }
 
     function _renderExplorerBreadcrumbs(containerEl, opts = {}) {
