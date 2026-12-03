@@ -886,6 +886,10 @@
       padding: 3px 7px; border-radius: 999px;
       border: 1px solid #cbd5e1; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
       z-index: 14; user-select: none;
+      opacity: 1; transition: opacity 0.35s ease, transform 0.25s ease;
+    }
+    .preview-zoom-pill.pill-hidden {
+      opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(6px);
     }
     .preview-zoom-pill button {
       height: 26px; min-width: 26px; padding: 0 6px; border: none;
@@ -1064,7 +1068,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.75 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.76 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5530,6 +5534,40 @@
       let startY = 0;
       let didMove = false;
       let initialized = false;
+      const pillEl = stage.querySelector('.preview-zoom-pill');
+      let pillTimer = 0;
+      let pillHover = false;
+
+      function showPillTemporarily(delayMs = 2200) {
+        if (!pillEl) return;
+        pillEl.classList.remove('pill-hidden');
+        clearTimeout(pillTimer);
+        if (!pillHover && delayMs > 0) {
+          pillTimer = setTimeout(() => {
+            if (!pillHover) pillEl.classList.add('pill-hidden');
+          }, delayMs);
+        }
+      }
+
+      if (pillEl) {
+        pillEl.addEventListener('mouseenter', () => {
+          pillHover = true;
+          clearTimeout(pillTimer);
+          pillEl.classList.remove('pill-hidden');
+        });
+        pillEl.addEventListener('mouseleave', () => {
+          pillHover = false;
+          showPillTemporarily(1400);
+        });
+      }
+
+      stage.addEventListener('mousemove', e => {
+        if (!pillEl || isDragging) return;
+        const rect = stage.getBoundingClientRect();
+        if (rect.bottom - e.clientY <= 84) {
+          showPillTemporarily(2000);
+        }
+      });
 
       const imgSize = () => ({
         w: img.naturalWidth || img.width || 800,
@@ -5556,6 +5594,7 @@
         img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
         if (img.style.opacity !== '1') img.style.opacity = '1';
         if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
+        showPillTemporarily(2200);
         const st = stageSize();
         const sz = imgSize();
         const fits = (sz.w * scale <= st.w + 2 && sz.h * scale <= st.h + 2);
@@ -5720,6 +5759,7 @@
         handleWheel,
         onResize,
         destroy() {
+          clearTimeout(pillTimer);
           window.removeEventListener('mousemove', onMouseMove);
           window.removeEventListener('mouseup', onMouseUp);
           if (ro) try { ro.disconnect(); } catch (_) {}
@@ -6637,8 +6677,13 @@
                 box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
                 z-index: 1000;
                 user-select: none;
-                transition: opacity 0.2s ease, background 0.15s ease;
+                transition: opacity 0.35s ease, background 0.15s ease, transform 0.25s ease;
                 opacity: 0.88;
+              }
+              .zoom-floating-pill.pill-hidden {
+                opacity: 0;
+                pointer-events: none;
+                transform: translateX(-50%) translateY(6px);
               }
               .zoom-floating-pill:hover {
                 opacity: 1;
@@ -6678,7 +6723,25 @@
                 var vp = document.getElementById('vp');
                 var img = document.getElementById('img');
                 var zfText = document.getElementById('zf-text');
+                var zfPill = document.querySelector('.zoom-floating-pill');
                 if (!vp || !img) return;
+                var zfTimer = 0;
+                var zfHover = false;
+                function showZfPill(ms) {
+                  if (!zfPill) return;
+                  zfPill.classList.remove('pill-hidden');
+                  clearTimeout(zfTimer);
+                  if (!zfHover && ms > 0) {
+                    zfTimer = setTimeout(function() { if (!zfHover) zfPill.classList.add('pill-hidden'); }, ms);
+                  }
+                }
+                if (zfPill) {
+                  zfPill.addEventListener('mouseenter', function() { zfHover = true; clearTimeout(zfTimer); zfPill.classList.remove('pill-hidden'); });
+                  zfPill.addEventListener('mouseleave', function() { zfHover = false; showZfPill(1400); });
+                }
+                window.addEventListener('mousemove', function(e) {
+                  if (window.innerHeight - e.clientY <= 84) showZfPill(2000);
+                });
 
                 var scale = 1;
                 var initialScale = 1;
@@ -6715,6 +6778,7 @@
                   img.style.transform = 'translate3d(' + posX + 'px, ' + posY + 'px, 0) scale(' + scale + ')';
                   if (img.style.opacity !== '1') img.style.opacity = '1';
                   if (zfText) zfText.textContent = Math.round(scale * 100) + '%';
+                  showZfPill(2200);
                   var sz = imgSize();
                   var fitsInView = (sz.w * scale <= window.innerWidth + 2 && sz.h * scale <= window.innerHeight + 2);
                   vp.style.cursor = fitsInView ? 'zoom-in' : 'grab';
