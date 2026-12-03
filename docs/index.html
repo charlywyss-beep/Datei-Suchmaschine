@@ -1068,7 +1068,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.77 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.78 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5125,7 +5125,7 @@
           btnBookmark.textContent = isSavedDir ? '★' : '☆';
           btnBookmark.onclick = () => toggleBookmarkFolderItem(item);
 
-          tdAct.append(btnOpenDir, btnBookmark, btnExpDir, btnCopy);
+          tdAct.append(btnOpenDir, btnExpDir, btnCopy, btnBookmark);
         } else {
           const fullDir = formatFullFolderPath(item.dir);
           const dispFullDir = toGermanDisplayPath(fullDir);
@@ -6453,10 +6453,11 @@
     function getCopyPathTooltip(item) {
       if (!item) return 'Keine Datei ausgewählt';
       const p = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
+      const disp = toGermanDisplayPath(p);
       if (hasFullWindowsPath(p)) {
-        return `Kopiert für Windows Explorer:\n${p}`;
+        return `Ordnerpfad in Zwischenablage kopieren:\n${disp}`;
       }
-      return `Kein vollständiger Windows-Pfad (nur „${p}“).\nTrage oben rechts einmalig den Basis-Pfad ein (z. B. C:\\Users\\01\\…), damit der Explorer-Pfad kopiert werden kann.`;
+      return `Kein vollständiger Windows-Pfad (nur „${disp}“).\nTrage oben rechts einmalig den Basis-Pfad ein (z. B. C:\\Benutzer\\01\\…), damit der Pfad kopiert werden kann.`;
     }
 
     function updatePreviewCopyButton(item) {
@@ -6601,12 +6602,12 @@
           bp.focus();
           bp.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        toast(`Kein vollständiger Pfad (nur „${folderPart}“) – bitte oben rechts einmalig den Basis-Pfad (z. B. C:\\Users\\01\\…) eintragen`, 'err');
+        toast(`Kein vollständiger Pfad (nur „${toGermanDisplayPath(folderPart)}“) – bitte oben rechts einmalig den Basis-Pfad (z. B. C:\\Benutzer\\01\\…) eintragen`, 'err');
         return;
       }
       try {
         await navigator.clipboard.writeText(folderPart);
-        toast(`Explorer-Pfad kopiert: ${folderPart}`, 'ok');
+        toast(`Pfad in Zwischenablage kopiert: ${toGermanDisplayPath(folderPart)}`, 'ok');
       } catch (_) {
         const ta = document.createElement('textarea');
         ta.value = folderPart;
