@@ -1068,7 +1068,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.76 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.77 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -3091,11 +3091,32 @@
       return '';
     }
 
+    function _dedupeNestedEntries(entries) {
+      if (!Array.isArray(entries) || entries.length <= 1) return entries || [];
+      const withPath = entries.map(e => ({
+        entry: e,
+        key: _normPathKey(_getEntryNativePath(e))
+      }));
+      return withPath
+        .filter(item => {
+          if (!item.key) return true;
+          // Falls ein übergeordneter Ordner (z. B. C:\) bereits in der Liste ist, untergeordnete Ordner (z. B. C:\Users\01) nicht doppelt einlesen!
+          return !withPath.some(other => {
+            if (other === item || !other.key) return false;
+            if (other.key === item.key) return false;
+            const parentPrefix = other.key.endsWith(':') ? `${other.key}\\` : `${other.key}\\`;
+            return item.key.startsWith(parentPrefix);
+          });
+        })
+        .map(x => x.entry);
+    }
+
     async function switchToDrive(letter) {
       const cleanL = (letter || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1);
       if (!cleanL) return;
 
-      const matches = (savedFoldersList || []).filter(entry => getEntryDrive(entry) === cleanL);
+      const rawMatches = (savedFoldersList || []).filter(entry => getEntryDrive(entry) === cleanL);
+      const matches = _dedupeNestedEntries(rawMatches);
       if (!matches.length) {
         if (helperState.available) {
           await scanNativeFolderPath(`${cleanL}:\\`, cleanL, true);
@@ -3222,16 +3243,30 @@
 
     async function scanMultipleEntries(entriesList, titleLabel, activeDriveLetter = 'ALL', preserveAwaitingSearch = false) {
       if (!preserveAwaitingSearch) state.awaitingSearch = false;
-      if (!entriesList || !entriesList.length) {
+      const cleanList = _dedupeNestedEntries(entriesList || []);
+      if (!cleanList.length) {
         toast('Keine Ordner zum Einlesen vorhanden.', 'err');
         return;
+      }
+      // Falls nach dem Entfernen doppelter Unterordner nur noch 1 einzelner Hauptordner übrig ist, direkt sauber einzeln öffnen!
+      if (cleanList.length === 1) {
+        const only = cleanList[0];
+        const natPath = _getEntryNativePath(only);
+        if (helperState.available && natPath) {
+          await scanNativeFolderPath(natPath, getEntryDrive(only), false, preserveAwaitingSearch);
+          return;
+        }
+        if (only.handle) {
+          await activateDirectoryHandle(only.handle, true, getEntryDrive(only));
+          return;
+        }
       }
 
       const granted = [];
       let anyWrite = false;
       let skippedCount = 0;
 
-      for (const entry of entriesList) {
+      for (const entry of cleanList) {
         if (!entry) { skippedCount += 1; continue; }
         const natPath = _getEntryNativePath(entry);
         if (helperState.available && natPath) {
@@ -4459,7 +4494,43 @@
 
       const isRootDrive = /^[a-zA-Z]:$/i.test(state.rootName);
 
-      if (!state.multiRootMode && (hasFullWin || isRootDrive)) {
+      // Multi-Ordner-Ansicht: Wenn in einen konkreten Ordner geklickt wurde, den echten sauberen Windows-Pfad zeigen!
+      if (state.multiRootMode && curSub && hasFullWin) {
+        const pcBtn = document.createElement('button');
+        pcBtn.type = 'button';
+        pcBtn.className = 'addr-crumb-btn';
+        pcBtn.textContent = 'Dieser PC';
+        pcBtn.title = 'Zurück zur Übersicht aller gemerkten Ordner';
+        pcBtn.onclick = () => navigateToSubfolder('', false, true);
+        containerEl.appendChild(pcBtn);
+        addSep();
+
+        const dispFull = toGermanDisplayPath(fullDisplay).replace(/[\\/]+$/, '');
+        const parts = dispFull.split('\\').filter(Boolean);
+        const subSegs = curSub.split('\\').filter(Boolean);
+        const rootSegName = subSegs[0] || '';
+        const rootPref = (state.multiRootPrefixes && state.multiRootPrefixes.get(rootSegName)) || '';
+        const rootPartCount = rootPref ? toGermanDisplayPath(rootPref).replace(/[\\/]+$/, '').split('\\').filter(Boolean).length : 1;
+
+        parts.forEach((seg, idx) => {
+          const isLast = idx === parts.length - 1;
+          if (idx > 0) {
+            const subDepth = idx - rootPartCount;
+            const popupTarget = subDepth >= 0 ? [rootSegName, ...subSegs.slice(1, subDepth + 1)].join('\\') : undefined;
+            addSep(popupTarget);
+          }
+          const el = document.createElement(isLast ? 'span' : 'button');
+          if (!isLast) el.type = 'button';
+          el.className = 'addr-crumb-btn' + (isLast ? ' active' : '');
+          el.textContent = seg;
+          if (!isLast) {
+            const subDepth = idx - rootPartCount + 1;
+            const clickTarget = subDepth <= 0 ? rootSegName : [rootSegName, ...subSegs.slice(1, subDepth + 1)].join('\\');
+            el.onclick = () => navigateToSubfolder(clickTarget, false, true);
+          }
+          containerEl.appendChild(el);
+        });
+      } else if (!state.multiRootMode && (hasFullWin || isRootDrive)) {
         const driveMatch = fullDisplay.match(/^([a-zA-Z]:)($|\\(.*)$)/) || [null, (state.rootName || 'D:').toUpperCase()];
         const driveLetter = (driveMatch && driveMatch[1] ? driveMatch[1] : (state.rootName || 'D:')).toUpperCase();
 
@@ -4509,44 +4580,49 @@
         addSep();
       }
 
-      // Hauptordner-Button (nur wenn rootName kein reines Laufwerk wie D: ist, da driveSpan es bereits abbildet)
-      if (!isRootDrive) {
-        const rootBtn = document.createElement('button');
-        rootBtn.type = 'button';
-        rootBtn.className = 'addr-crumb-btn' + (!curSub ? ' active' : '');
-        rootBtn.textContent = toGermanDisplayPath(toGermanFolderLabel(state.rootName));
-        rootBtn.title = `Hauptordner „${escapeHtml(state.rootName)}“ (1. Ebene anzeigen)`;
-        rootBtn.onclick = () => navigateToSubfolder('', false, true);
-        containerEl.appendChild(rootBtn);
-      }
+      // Hauptordner-Button & Subfolder-Segmente (nicht doppelt rendern, falls Multi-Ordner oben bereits als echter Windows-Pfad gerendert wurde)
+      const renderedMultiWinPath = !!(state.multiRootMode && curSub && hasFullWin);
+      if (!renderedMultiWinPath) {
+        if (!isRootDrive) {
+          const rootBtn = document.createElement('button');
+          rootBtn.type = 'button';
+          rootBtn.className = 'addr-crumb-btn' + (!curSub ? ' active' : '');
+          rootBtn.textContent = state.multiRootMode
+            ? `Alle Ordner (${(state.activeMultiEntries || []).length || state.multiRootPrefixes.size})`
+            : toGermanDisplayPath(toGermanFolderLabel(state.rootName));
+          rootBtn.title = `Hauptordner „${escapeHtml(state.rootName)}“ (1. Ebene anzeigen)`;
+          rootBtn.onclick = () => navigateToSubfolder('', false, true);
+          containerEl.appendChild(rootBtn);
+        }
 
-      // Subfolder-Segmente
-      if (curSub) {
-        const segs = curSub.split('\\').filter(Boolean);
-        let acc = '';
-        segs.forEach((seg, idx) => {
-          acc = acc ? `${acc}\\${seg}` : seg;
-          const targetDir = acc;
-          const isLast = idx === segs.length - 1;
+        // Subfolder-Segmente
+        if (curSub) {
+          const segs = curSub.split('\\').filter(Boolean);
+          let acc = '';
+          segs.forEach((seg, idx) => {
+            acc = acc ? `${acc}\\${seg}` : seg;
+            const targetDir = acc;
+            const isLast = idx === segs.length - 1;
 
-          // Der Pfeil vor diesem Segment öffnet die Unterordner der vorherigen Ebene
-          const parentDir = idx === 0 ? '' : segs.slice(0, idx).join('\\');
-          addSep(parentDir);
+            // Der Pfeil vor diesem Segment öffnet die Unterordner der vorherigen Ebene
+            const parentDir = idx === 0 ? '' : segs.slice(0, idx).join('\\');
+            addSep(parentDir);
 
-          const segBtn = document.createElement('button');
-          segBtn.type = 'button';
-          segBtn.className = 'addr-crumb-btn' + (isLast ? ' active' : '');
-          segBtn.textContent = toGermanDisplayPath(seg);
-          segBtn.title = `Ordner „${escapeHtml(seg)}“`;
-          if (!isLast) {
-            segBtn.onclick = () => navigateToSubfolder(targetDir, false, true);
+            const segBtn = document.createElement('button');
+            segBtn.type = 'button';
+            segBtn.className = 'addr-crumb-btn' + (isLast ? ' active' : '');
+            segBtn.textContent = toGermanDisplayPath(seg);
+            segBtn.title = `Ordner „${escapeHtml(seg)}“`;
+            if (!isLast) {
+              segBtn.onclick = () => navigateToSubfolder(targetDir, false, true);
+            }
+            containerEl.appendChild(segBtn);
+          });
+        } else {
+          const rootLvl = _getSubfolderLevelData('');
+          if (rootLvl && rootLvl.children && rootLvl.children.length > 0) {
+            addSep('');
           }
-          containerEl.appendChild(segBtn);
-        });
-      } else {
-        const rootLvl = _getSubfolderLevelData('');
-        if (rootLvl && rootLvl.children && rootLvl.children.length > 0) {
-          addSep('');
         }
       }
 
