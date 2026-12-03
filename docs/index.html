@@ -796,6 +796,33 @@
       position: fixed; inset: 0; width: 100vw; height: 100vh;
       border-radius: 0; z-index: 75; box-shadow: none; border: none;
     }
+    .preview-chrome {
+      display: flex; flex-direction: column; flex-shrink: 0;
+    }
+    .fs-top-trigger {
+      display: none;
+    }
+    .preview-card.maximized .fs-top-trigger {
+      display: block; position: absolute; top: 0; left: 0; right: 0; height: 18px; z-index: 29;
+    }
+    .preview-card.maximized .preview-chrome {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 30;
+      box-shadow: 0 8px 26px rgba(15, 23, 42, 0.22);
+      transition: transform 0.2s ease, opacity 0.18s ease;
+    }
+    .preview-card.maximized.fs-chrome-hidden .preview-chrome {
+      transform: translateY(-104%); opacity: 0; pointer-events: none;
+    }
+    .preview-card.maximized .preview-body {
+      padding: 2px;
+    }
+    .preview-card.maximized .docx-sheet,
+    .preview-card.maximized .text-preview {
+      max-width: min(1280px, 94vw);
+    }
+    .preview-card.maximized video {
+      max-height: calc(100vh - 48px) !important; max-width: calc(100vw - 32px) !important;
+    }
     .preview-head {
       padding: 9px 12px; background: #f8fafc; border-bottom: 1px solid var(--divider);
       display: flex; flex-direction: column; align-items: stretch; gap: 7px;
@@ -890,10 +917,10 @@
       background: #f8fafc; transition: height 0.12s ease;
     }
     .preview-card.maximized .audio-player-card {
-      max-width: min(920px, 86vw); padding: 28px 36px; gap: 16px;
+      max-width: min(1040px, 90vw); padding: 26px 36px; gap: 16px;
     }
     .preview-card.maximized .audio-cover-art {
-      height: clamp(320px, 58vh, 620px);
+      height: clamp(360px, 68vh, 760px);
     }
     .preview-side-arrow {
       position: absolute; top: 50%; transform: translateY(-50%); z-index: 12;
@@ -1037,7 +1064,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.74 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.75 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1303,6 +1330,8 @@
            title="Mit der Maus ziehen: Vorschau breiter/schmaler (Doppelklick = Standardbreite)"></div>
 
       <aside id="preview-card" class="preview-card">
+        <div id="fs-top-trigger" class="fs-top-trigger" aria-hidden="true"></div>
+        <div id="preview-chrome" class="preview-chrome">
         <div class="preview-head">
           <div class="preview-title-row">
             <div class="preview-title-wrap">
@@ -1343,6 +1372,7 @@
 
         <!-- Excel-Tabellenblatt-Leiste -->
         <div id="xlsx-toolbar" class="viewer-toolbar hidden"></div>
+        </div>
 
         <div class="preview-stage">
           <button id="btn-preview-prev-side" type="button" class="preview-side-arrow prev hidden" onclick="stepPreviewFile(-1)" title="Vorherige Datei / Bild (←)" aria-label="Vorheriges Bild">‹</button>
@@ -5431,13 +5461,16 @@
       try {
         const page = await state.pdfDoc.getPage(state.pdfPageNum);
         if (seq !== state.pdfLoadSeq || renderSeq !== state.pdfRenderSeq || !state.pdfDoc) return;
+        const card = document.getElementById('preview-card');
+        const isMax = !!(card && (card.classList.contains('maximized') || document.fullscreenElement));
+        const pad = isMax ? 4 : 24;
         const baseVp = page.getViewport({ scale: 1, rotation: state.pdfRotation });
-        const availW = Math.max(220, body.clientWidth - 24);
-        const availH = Math.max(220, body.clientHeight - 24);
+        const availW = Math.max(220, body.clientWidth - pad);
+        const availH = Math.max(220, body.clientHeight - pad);
         let scale = state.pdfScale;
         if (state.pdfFitMode === 'fit') scale = Math.min(availW / baseVp.width, availH / baseVp.height);
         else if (state.pdfFitMode === 'width') scale = availW / baseVp.width;
-        scale = Math.max(0.2, Math.min(4.0, scale));
+        scale = Math.max(0.2, Math.min(6.0, scale));
         state.pdfScale = scale;
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -5531,17 +5564,17 @@
 
       function calcFit(allowUpscale) {
         const st = stageSize();
-        const pad = 28;
+        const card = document.getElementById('preview-card');
+        const isMax = !!(card && (card.classList.contains('maximized') || document.fullscreenElement));
+        const pad = isMax ? 4 : 28;
         const vw = Math.max(80, st.w - pad);
         const vh = Math.max(80, st.h - pad);
         const sz = imgSize();
         if (sz.w <= 0 || sz.h <= 0) return 1;
         const fit = Math.min(vw / sz.w, vh / sz.h);
-        const card = document.getElementById('preview-card');
-        const isMax = !!(card && (card.classList.contains('maximized') || document.fullscreenElement));
         if (allowUpscale) return Math.min(fit, 8.0);
-        // Im Vollbild kleinere Bilder direkt großzügig einpassen (bis 2,4×), sonst bis 1,35×
-        return Math.min(fit, isMax ? 2.4 : 1.35);
+        // Im Vollbild den ganzen Bildschirm ausnutzen (bis 4×), sonst bis 1,35×
+        return Math.min(fit, isMax ? 4.0 : 1.35);
       }
 
       function resetToFit(smooth = true) {
@@ -6914,6 +6947,27 @@
     function openActiveFileInNewTab() { const item = state.allFiles.find(x => x.id === state.activeId); if (item) openFileInNewTab(item); }
     function openSingleRenameForActive() { const item = state.allFiles.find(x => x.id === state.activeId); if (item) openSingleRenameModal(item); }
 
+    let _fsChromeHideTimer = 0;
+
+    function _setFsChromeVisible(visible, autoHideDelayMs = 0) {
+      clearTimeout(_fsChromeHideTimer);
+      _fsChromeHideTimer = 0;
+      const card = document.getElementById('preview-card');
+      if (!card || !card.classList.contains('maximized')) {
+        if (card) card.classList.remove('fs-chrome-hidden');
+        return;
+      }
+      card.classList.toggle('fs-chrome-hidden', !visible);
+      if (visible && autoHideDelayMs > 0) {
+        _fsChromeHideTimer = setTimeout(() => {
+          _fsChromeHideTimer = 0;
+          if (card.classList.contains('maximized')) {
+            card.classList.add('fs-chrome-hidden');
+          }
+        }, autoHideDelayMs);
+      }
+    }
+
     async function togglePreviewMaximize(forceOff = false) {
       const card = document.getElementById('preview-card');
       const btn = document.getElementById('btn-preview-max');
@@ -6923,12 +6977,18 @@
       btn.classList.toggle('btn-active', isMax);
       document.body.style.overflow = isMax ? 'hidden' : '';
       if (isMax) {
+        _setFsChromeVisible(true, 1400);
         if (card.requestFullscreen && !document.fullscreenElement) { try { await card.requestFullscreen(); } catch (_) {} }
-      } else if (document.fullscreenElement === card && document.exitFullscreen) {
-        try { await document.exitFullscreen(); } catch (_) {}
+      } else {
+        clearTimeout(_fsChromeHideTimer);
+        card.classList.remove('fs-chrome-hidden');
+        if (document.fullscreenElement === card && document.exitFullscreen) {
+          try { await document.exitFullscreen(); } catch (_) {}
+        }
       }
       const coverImg = document.getElementById('preview-audio-cover');
       if (coverImg) coverImg.style.height = '';
+      if (_previewImgCtrl) setTimeout(() => _previewImgCtrl && _previewImgCtrl.resetToFit(false), 100);
       schedulePdfRerender(90);
     }
 
@@ -7494,6 +7554,24 @@
       const pCard = document.getElementById('preview-card');
       if (pCard) {
         pCard.addEventListener('wheel', handlePdfWheel, { passive: false });
+        // Vollbild-Kopfleiste blendet sich am oberen Bildschirmrand ein & darunter automatisch aus (100 % echte Vollbild-Fläche)
+        const fsTrigger = document.getElementById('fs-top-trigger');
+        const fsChrome = document.getElementById('preview-chrome');
+        if (fsTrigger) fsTrigger.addEventListener('mouseenter', () => _setFsChromeVisible(true, 0));
+        if (fsChrome) {
+          fsChrome.addEventListener('mouseenter', () => _setFsChromeVisible(true, 0));
+          fsChrome.addEventListener('mouseleave', () => _setFsChromeVisible(true, 550));
+        }
+        pCard.addEventListener('mousemove', e => {
+          if (!pCard.classList.contains('maximized')) return;
+          if (e.clientY <= 18) {
+            _setFsChromeVisible(true, 0);
+          } else if (fsChrome && !fsChrome.contains(e.target) && e.clientY > (fsChrome.offsetHeight + 16)) {
+            if (!pCard.classList.contains('fs-chrome-hidden') && !_fsChromeHideTimer) {
+              _setFsChromeVisible(true, 450);
+            }
+          }
+        });
       }
     });
   </script>
