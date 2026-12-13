@@ -1061,21 +1061,33 @@
     .toast.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
     .toast.err { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
 
-    /* OneDrive & Mobile/iPhone Touch-Optimierungen (Desktop bleibt 100 % unverändert) */
+    /* OneDrive, Google Drive & Mobile/iPhone Touch-Optimierungen (Desktop bleibt 100 % unverändert) */
     .btn-onedrive {
       background: #f0f9ff; border-color: #7dd3fc; color: #0369a1; font-weight: 700;
     }
     .btn-onedrive:hover { background: #e0f2fe; border-color: #0284c7; color: #075985; }
-    .od-pill.connected {
+    .btn-gdrive {
+      background: #ecfdf5; border-color: #6ee7b7; color: #047857; font-weight: 700;
+    }
+    .btn-gdrive:hover { background: #d1fae5; border-color: #10b981; color: #065f46; }
+    .btn-ios-files {
+      background: #f8fafc; border-color: #cbd5e1; color: #0f172a; font-weight: 700;
+    }
+    .btn-ios-files:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+    .od-pill.connected, .gd-pill.connected {
       background: #ecfdf5 !important; border-color: #6ee7b7 !important; color: #047857 !important; font-weight: 600;
     }
     .mobile-only-btn, .mobile-preview-back-btn { display: none; }
 
-    /* OneDrive-Modus: Windows-Explorer-spezifische Elemente dezent anpassen */
+    /* Cloud-Modus (OneDrive / Google Drive): Windows-Explorer-spezifische Elemente ausblenden */
     body.source-onedrive #drive-switch-bar,
     body.source-onedrive .basepath-wrap,
     body.source-onedrive #btn-preview-open-app,
-    body.source-onedrive #btn-addr-explorer { display: none !important; }
+    body.source-onedrive #btn-addr-explorer,
+    body.source-gdrive #drive-switch-bar,
+    body.source-gdrive .basepath-wrap,
+    body.source-gdrive #btn-preview-open-app,
+    body.source-gdrive #btn-addr-explorer { display: none !important; }
 
     /* iPhone / iPad / Mobilgeräte ohne lokale Ordner-API */
     body.is-ios-mobile .desktop-only-pill,
@@ -1137,9 +1149,9 @@
       #filter-section-card.mobile-collapsed .section-header { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
       .filter-row { flex-direction: column; align-items: stretch; gap: 6px; }
       .filter-label { width: auto; min-width: 0; }
-      .pill-group { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 3px; scrollbar-width: none; }
-      .pill-group::-webkit-scrollbar { display: none; }
-      .pill { flex-shrink: 0; height: 34px; font-size: 12.5px; }
+      .pill-group, .cat-row { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 3px; scrollbar-width: none; }
+      .pill-group::-webkit-scrollbar, .cat-row::-webkit-scrollbar { display: none; }
+      .pill, .cat-row .btn { flex-shrink: 0; height: 34px; font-size: 12.5px; }
 
       /* Ergebnisse-Toolbar & Adressleiste mobil */
       .results-toolbar { padding: 8px 10px; gap: 7px; }
@@ -1212,14 +1224,18 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.80 · Aktualisieren</button></h1>
-        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser oder aus OneDrive suchen, ansehen &amp; umbenennen</p>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.81 · Aktualisieren</button></h1>
+        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser, aus OneDrive oder Google Drive suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
     <div class="header-pills" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <button id="onedrive-status-pill" type="button" onclick="openOneDriveModal()" class="privacy-pill od-pill" style="cursor:pointer;" title="Privates OneDrive verbinden oder wechseln (funktioniert auf iPhone, iPad &amp; PC)">
         <span id="onedrive-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
         <span id="onedrive-status-text">☁️ OneDrive</span>
+      </button>
+      <button id="gdrive-status-pill" type="button" onclick="openGDriveModal()" class="privacy-pill gd-pill" style="cursor:pointer;" title="Google Drive verbinden oder wechseln (funktioniert auf iPhone, iPad &amp; PC)">
+        <span id="gdrive-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
+        <span id="gdrive-status-text">🟢 Google Drive</span>
       </button>
       <button id="helper-status-pill" type="button" onclick="checkWindowsHelper(false)" class="privacy-pill desktop-only-pill" style="cursor:pointer; background:#f8fafc; border-color:#cbd5e1; color:#475569;" title="Klicken zum Prüfen, ob Suchmaschine-Helfer.exe (ohne Python) läuft">
         <span id="helper-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
@@ -1266,6 +1282,14 @@
 
         <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveModal()" title="Privates Microsoft OneDrive direkt verbinden &amp; durchsuchen (ideal für iPhone, iPad &amp; PC)">
           <span>☁️ OneDrive</span>
+        </button>
+
+        <button id="btn-gdrive" type="button" class="btn btn-lg btn-gdrive" onclick="openGDriveModal()" title="Google Drive direkt verbinden &amp; durchsuchen (ideal für iPhone, iPad &amp; PC)">
+          <span>🟢 Google Drive</span>
+        </button>
+
+        <button id="btn-ios-files" type="button" class="btn btn-lg btn-ios-files" onclick="openIcloudFilesModal()" title="Dateien oder Ordner direkt aus der Apple Dateien-App / iCloud Drive / Auf meinem iPhone öffnen (ohne Anmeldung)">
+          <span>📱 Dateien / iCloud</span>
         </button>
 
         <button id="btn-reopen-last" type="button" class="btn btn-soft btn-lg hidden" onclick="reopenLastDirectory()" title="Zuletzt gewählten Ordner mit einem Klick wieder öffnen">
@@ -1327,6 +1351,7 @@
       <div id="subfolder-chips-bar" class="subfolder-chips-bar hidden"></div>
 
       <input id="fallback-folder-input" type="file" webkitdirectory directory multiple class="hidden" onchange="handleFallbackFiles(this.files)">
+      <input id="ios-files-input" type="file" multiple class="hidden" onchange="handleIosPickedFiles(this.files)">
       <div id="mode-notice" class="info-banner hidden"></div>
     </section>
 
@@ -1781,14 +1806,135 @@
     </div>
   </div>
 
+  <!-- Modal: Google Drive verbinden & Ordner wählen -->
+  <div id="modal-gdrive" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('modal-gdrive')">
+    <div class="modal-card" style="max-width:560px;">
+      <div class="modal-head">
+        <h2>🟢 Google Drive</h2>
+        <button type="button" class="btn" onclick="closeModal('modal-gdrive')">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Ansicht A: Noch nicht angemeldet -->
+        <div id="gd-setup-view" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="font-size:12.5px; color:#334155; line-height:1.5;">
+            Verbinde dein <strong>Google Drive</strong> direkt mit dieser App (für <strong>iPhone, iPad &amp; PC</strong>). Alle Anfragen laufen direkt zwischen deinem Gerät und Google – <strong>kein Fremdserver</strong>.
+          </div>
+
+          <div class="form-field">
+            <label for="gd-client-id-input">Google OAuth Client-ID – einmalig eintragen:</label>
+            <input id="gd-client-id-input" type="text" placeholder="z. B. 1234567890-abcdefg.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center; background:#059669; border-color:#059669;" onclick="gdStartLogin()">🟢 Mit Google Drive anmelden</button>
+          </div>
+
+          <details id="gd-setup-details" class="od-step-box" open>
+            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Kostenlose Google Client-ID in 3 Minuten erstellen (einmalig)</summary>
+            <ol>
+              <li>Öffne <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener" style="color:#2563eb; font-weight:600;">Google Cloud Console → Google Drive API ↗</a>, erstelle ein Projekt (z. B. <code>DokuSuche</code>) und klicke auf <strong>„Aktivieren“</strong>.</li>
+              <li>Unter <strong>APIs &amp; Dienste → OAuth-Zustimmungsbildschirm</strong> (Audience): Typ <strong>Extern</strong> → füge deine eigene <strong>Gmail-Adresse als Testnutzer</strong> hinzu (so ist keine Google-Prüfung nötig, bleibt 100 % privat &amp; kostenlos).</li>
+              <li>Unter <strong>Anmeldedaten → + Anmeldedaten erstellen → OAuth-Client-ID</strong> → Anwendungstyp <strong>„Webanwendung“</strong> wählen und diese beiden Adressen eintragen:
+                <div style="margin-top:6px; font-size:11.5px; font-weight:600; color:#334155;">Autorisierte JavaScript-Quellen:</div>
+                <div class="od-uri-row">
+                  <span id="gd-origin-uri-text" class="od-uri-code">https://charlywyss-beep.github.io</span>
+                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('origin')">📋 Kopieren</button>
+                </div>
+                <div style="margin-top:6px; font-size:11.5px; font-weight:600; color:#334155;">Autorisierte Weiterleitungs-URIs:</div>
+                <div class="od-uri-row">
+                  <span id="gd-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
+                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('redirect')">📋 Kopieren</button>
+                </div>
+              </li>
+              <li>Auf <strong>„Erstellen“</strong> klicken → die <strong>Client-ID</strong> (endet auf <code>.apps.googleusercontent.com</code>) oben einfügen → <strong>„Mit Google Drive anmelden“</strong>.</li>
+            </ol>
+          </details>
+        </div>
+
+        <!-- Ansicht B: Angemeldet -->
+        <div id="gd-connected-view" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:10px; padding:10px 12px; flex-wrap:wrap;">
+            <div style="min-width:0;">
+              <div style="font-size:13px; font-weight:700; color:#065f46;" id="gd-account-name">🟢 Verbunden mit Google Drive</div>
+              <div style="font-size:11.5px; color:#047857; overflow:hidden; text-overflow:ellipsis;" id="gd-account-email"></div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn" style="height:30px; font-size:12px;" onclick="gdStartLogin()">↻ Neu anmelden</button>
+              <button type="button" class="btn btn-danger-soft" style="height:30px; font-size:12px;" onclick="gdSignOut()">Abmelden</button>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center; background:#059669; border-color:#059669;" onclick="closeModal('modal-gdrive'); scanGDriveFolder('root', 'Google Drive');">🟢 Ganzes Google Drive einlesen</button>
+            <button type="button" class="btn btn-lg" onclick="copyCombinedIphoneSetupLink()" title="Kopiert einen 1-Klick-Link mit deinen gespeicherten Cloud-IDs fürs iPhone">📱 iPhone-Link kopieren</button>
+          </div>
+
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+              <span style="font-size:12px; font-weight:700; color:#334155;">Oder einzelnen Google-Drive-Ordner wählen:</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button id="gd-picker-up" type="button" class="btn" style="height:27px; padding:0 9px; font-size:12px;" disabled onclick="gdPickerGoUp()">↑ Hoch</button>
+                <button id="gd-picker-pick-cur" type="button" class="btn btn-soft" style="height:27px; padding:0 9px; font-size:12px;" onclick="gdPickerConfirmCurrent()">✓ Diesen Ordner einlesen</button>
+              </div>
+            </div>
+            <div id="gd-picker-path" style="font-size:12px; font-weight:600; color:#047857; margin-bottom:6px;">🟢 Google Drive</div>
+            <div id="gd-picker-list" class="od-folder-list">
+              <div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade Google-Drive-Ordner…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" onclick="closeModal('modal-gdrive')">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: iPhone Dateien-App & iCloud Drive -->
+  <div id="modal-icloud-files" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('modal-icloud-files')">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-head">
+        <h2>📱 iPhone „Dateien“-App &amp; iCloud Drive</h2>
+        <button type="button" class="btn" onclick="closeModal('modal-icloud-files')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="font-size:12.5px; color:#334155; line-height:1.5;">
+          Öffne Dateien direkt aus deiner <strong>Apple „Dateien“-App</strong> – dort hast du sofort Zugriff auf <strong>iCloud Drive</strong>, <strong>Auf meinem iPhone</strong>, <strong>Downloads</strong> sowie eingebundene Cloud-Ordner (ohne Anmeldung!).
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <button type="button" class="btn btn-primary btn-lg" style="justify-content:center;" onclick="closeModal('modal-icloud-files'); triggerIosFilesPicker();">
+            📄 Dateien aus iCloud / iPhone wählen…
+          </button>
+          <button type="button" class="btn btn-lg" style="justify-content:center;" onclick="closeModal('modal-icloud-files'); triggerIosFolderPicker();">
+            📁 Ganzen Ordner aus Dateien-App wählen…
+          </button>
+        </div>
+
+        <div class="od-step-box" style="font-size:12px;">
+          <strong>Gut zu wissen bei Apple iCloud &amp; iPhone-Dateien:</strong>
+          <ul style="margin:6px 0 0; padding-left:18px;">
+            <li><strong>Sofort nutzbar:</strong> Suchen, Filtern &amp; Vorschau (PDF, Bilder, Word, Excel, Musik, Video) funktionieren sofort ohne Login.</li>
+            <li><strong>Apple-Grenze:</strong> Da Apple für iCloud Drive keine offene Web-API anbietet, erlaubt Safari hier nur <strong>Lesen/Ansehen</strong> (kein direktes Umbenennen oder Löschen zurück in iCloud). Für vollen Zugriff inkl. Umbenennen &amp; Löschen am iPhone nutze <strong>☁️ OneDrive</strong> oder <strong>🟢 Google Drive</strong>.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" onclick="closeModal('modal-icloud-files')">Schließen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="explorer-folder-popup" class="explorer-popup hidden" role="menu"></div>
   <div id="toast-box"></div>
 
   <script>
     const state = {
-      sourceMode: 'local', // 'local' | 'onedrive'
+      sourceMode: 'local', // 'local' | 'onedrive' | 'gdrive'
       oneDriveRootId: '',
       oneDriveRootName: '',
+      gdriveRootId: '',
+      gdriveRootName: '',
       rootHandle: null,
       rootNativePath: '',
       rootName: '',
@@ -2638,7 +2784,9 @@
       state.sourceMode = 'local';
       state.oneDriveRootId = '';
       state.oneDriveRootName = '';
-      document.body.classList.remove('source-onedrive');
+      state.gdriveRootId = '';
+      state.gdriveRootName = '';
+      document.body.classList.remove('source-onedrive', 'source-gdrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -3042,7 +3190,9 @@
       state.sourceMode = 'local';
       state.oneDriveRootId = '';
       state.oneDriveRootName = '';
-      document.body.classList.remove('source-onedrive');
+      state.gdriveRootId = '';
+      state.gdriveRootName = '';
+      document.body.classList.remove('source-onedrive', 'source-gdrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -3178,7 +3328,9 @@
       state.sourceMode = 'local';
       state.oneDriveRootId = '';
       state.oneDriveRootName = '';
-      document.body.classList.remove('source-onedrive');
+      state.gdriveRootId = '';
+      state.gdriveRootName = '';
+      document.body.classList.remove('source-onedrive', 'source-gdrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -3255,23 +3407,35 @@
     async function initLastDirectoryOnStartup() {
       initMobileDeviceMode();
       const odHandled = await odHandleStartupAuth();
+      const gdHandled = odHandled ? false : await gdHandleStartupAuth();
       odUpdateStatusPill();
+      gdUpdateStatusPill();
 
       const hasHelper = isIosOrMobileDevice() ? false : await checkWindowsHelper(true);
       savedFoldersList = await loadSavedFoldersList();
       renderSavedFoldersRow();
       _highlightDriveButtons();
 
-      if (odHandled) return;
+      if (odHandled || gdHandled) return;
 
-      // Auf iPhone/Mobilgerät (oder wenn zuletzt OneDrive genutzt wurde): OneDrive automatisch einlesen
-      if (odIsSignedIn()) {
+      // Auf iPhone/Mobilgerät (oder wenn zuletzt eine Cloud genutzt wurde): zuletzt genutzte Cloud automatisch einlesen
+      if (odIsSignedIn() || gdIsSignedIn()) {
         let lastOd = null;
+        let lastGd = null;
         try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
-        if (isIosOrMobileDevice() || (!hasHelper && lastOd)) {
-          const rid = (lastOd && lastOd.id) || 'root';
-          const rname = (lastOd && lastOd.name) || 'OneDrive';
-          await scanOneDriveFolder(rid, rname, false);
+        try { lastGd = JSON.parse(localStorage.getItem(GD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        const lastCloud = (() => { try { return localStorage.getItem('pdf_suche_last_cloud_v1') || ''; } catch (_) { return ''; } })();
+
+        if (lastCloud === 'gdrive' && gdIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
+          await scanGDriveFolder((lastGd && lastGd.id) || 'root', (lastGd && lastGd.name) || 'Google Drive', false);
+          return;
+        }
+        if (odIsSignedIn() && (isIosOrMobileDevice() || (!hasHelper && lastOd))) {
+          await scanOneDriveFolder((lastOd && lastOd.id) || 'root', (lastOd && lastOd.name) || 'OneDrive', false);
+          return;
+        }
+        if (gdIsSignedIn() && (isIosOrMobileDevice() || (!hasHelper && lastGd))) {
+          await scanGDriveFolder((lastGd && lastGd.id) || 'root', (lastGd && lastGd.name) || 'Google Drive', false);
           return;
         }
       }
@@ -3482,6 +3646,10 @@
         await scanOneDriveFolder(state.oneDriveRootId || 'root', state.oneDriveRootName || 'OneDrive', false);
         return;
       }
+      if (state.sourceMode === 'gdrive') {
+        await scanGDriveFolder(state.gdriveRootId || 'root', state.gdriveRootName || 'Google Drive', false);
+        return;
+      }
       if (!savedFoldersList || savedFoldersList.length === 0) {
         await resetLoadedWorkspace(true);
         return;
@@ -3517,7 +3685,9 @@
       state.sourceMode = 'local';
       state.oneDriveRootId = '';
       state.oneDriveRootName = '';
-      document.body.classList.remove('source-onedrive');
+      state.gdriveRootId = '';
+      state.gdriveRootName = '';
+      document.body.classList.remove('source-onedrive', 'source-gdrive');
       if (!preserveAwaitingSearch) state.awaitingSearch = false;
       const cleanList = _dedupeNestedEntries(entriesList || []);
       if (!cleanList.length) {
@@ -4851,7 +5021,7 @@
       } else {
         const pcSpan = document.createElement('span');
         pcSpan.className = 'addr-crumb-btn active';
-        pcSpan.textContent = state.sourceMode === 'onedrive' ? '☁️ Cloud' : 'Dieser PC';
+        pcSpan.textContent = (state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive') ? '☁️ Cloud' : 'Dieser PC';
         containerEl.appendChild(pcSpan);
         addSep();
       }
@@ -5364,7 +5534,9 @@
         tdAct.onclick = e => e.stopPropagation();
 
         if (item.isFolder) {
-          const isOdMode = state.sourceMode === 'onedrive';
+          const isCloudMode = (state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive');
+          const cloudLbl = state.sourceMode === 'gdrive' ? 'Google Drive' : 'OneDrive';
+          const cloudIcon = state.sourceMode === 'gdrive' ? '🟢' : '☁️';
           const btnOpenDir = document.createElement('button');
           btnOpenDir.type = 'button';
           btnOpenDir.className = 'icon-btn';
@@ -5377,24 +5549,24 @@
           btnExpDir.className = 'icon-btn';
           const fullDir = formatFullFolderPath(item.fullPath);
           const dispFullDir = toGermanDisplayPath(fullDir);
-          btnExpDir.title = isOdMode
-            ? `In OneDrive öffnen:\n${dispFullDir}`
+          btnExpDir.title = isCloudMode
+            ? `In ${cloudLbl} öffnen:\n${dispFullDir}`
             : (hasFullWindowsPath(fullDir)
               ? `Im Windows Explorer öffnen:\n${dispFullDir}`
               : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)');
-          btnExpDir.style.opacity = (isOdMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
-          btnExpDir.textContent = isOdMode ? '☁️' : '🗂️';
+          btnExpDir.style.opacity = (isCloudMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnExpDir.textContent = isCloudMode ? cloudIcon : '🗂️';
           btnExpDir.onclick = () => openInWindowsExplorer(item);
 
           const btnCopy = document.createElement('button');
           btnCopy.type = 'button';
           btnCopy.className = 'icon-btn';
           btnCopy.title = getCopyPathTooltip(item);
-          btnCopy.style.opacity = (isOdMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnCopy.style.opacity = (isCloudMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
           btnCopy.textContent = '📋';
           btnCopy.onclick = () => copyFilePath(item);
 
-          if (isOdMode) {
+          if (isCloudMode) {
             tdAct.append(btnOpenDir, btnExpDir, btnCopy);
           } else {
             const isSavedDir = !!_findSavedEntryForFolder(item);
@@ -5410,15 +5582,17 @@
             tdAct.append(btnOpenDir, btnExpDir, btnCopy, btnBookmark);
           }
         } else {
-          const isOdItem = !!(item.oneDriveId || state.sourceMode === 'onedrive');
+          const isCloudItem = !!(item.oneDriveId || item.gdriveId || state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive');
+          const cloudLbl = (item.gdriveId || state.sourceMode === 'gdrive') ? 'Google Drive' : 'OneDrive';
+          const cloudIcon = (item.gdriveId || state.sourceMode === 'gdrive') ? '🟢' : '☁️';
           const fullDir = formatFullFolderPath(item.dir);
           const dispFullDir = toGermanDisplayPath(fullDir);
-          const canOpenApp = !isOdItem && !!(helperState.available && (item.nativePath || hasFullWindowsPath(fullDir)));
+          const canOpenApp = !isCloudItem && !!(helperState.available && (item.nativePath || hasFullWindowsPath(fullDir)));
 
           const btnApp = document.createElement('button');
           btnApp.type = 'button';
           btnApp.className = 'icon-btn';
-          if (isOdItem) btnApp.classList.add('hidden');
+          if (isCloudItem) btnApp.classList.add('hidden');
           btnApp.disabled = !canOpenApp;
           btnApp.title = canOpenApp
             ? `Direkt in Windows-Standard-App öffnen:\n${dispFullDir}\\${item.name}`
@@ -5429,20 +5603,20 @@
           const btnExp = document.createElement('button');
           btnExp.type = 'button';
           btnExp.className = 'icon-btn';
-          btnExp.title = isOdItem
-            ? `In OneDrive öffnen:\n${dispFullDir}\\${item.name}`
+          btnExp.title = isCloudItem
+            ? `In ${cloudLbl} öffnen:\n${dispFullDir}\\${item.name}`
             : (hasFullWindowsPath(fullDir)
               ? `Im Windows Explorer öffnen & markieren:\n${dispFullDir}\\${item.name}`
               : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)');
-          btnExp.style.opacity = (isOdItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
-          btnExp.textContent = isOdItem ? '☁️' : '📂';
+          btnExp.style.opacity = (isCloudItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnExp.textContent = isCloudItem ? cloudIcon : '📂';
           btnExp.onclick = () => openInWindowsExplorer(item);
 
           const btnCopy = document.createElement('button');
           btnCopy.type = 'button';
           btnCopy.className = 'icon-btn';
           btnCopy.title = getCopyPathTooltip(item);
-          btnCopy.style.opacity = (isOdItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnCopy.style.opacity = (isCloudItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
           btnCopy.textContent = '📋';
           btnCopy.onclick = () => copyFilePath(item);
 
@@ -5665,6 +5839,9 @@
     }
 
     async function getFileObject(item) {
+      if (item && item.gdriveId) {
+        return await gdGetFileObject(item);
+      }
       if (item && item.oneDriveId) {
         const dlUrl = await odGetDownloadUrl(item.oneDriveId);
         const resp = await fetch(dlUrl);
@@ -6830,9 +7007,10 @@
 
     function getCopyPathTooltip(item) {
       if (!item) return 'Keine Datei ausgewählt';
-      if (state.sourceMode === 'onedrive' || item.oneDriveId) {
-        const odPath = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
-        return `OneDrive-Pfad in Zwischenablage kopieren:\n${odPath}`;
+      if (state.sourceMode === 'onedrive' || item.oneDriveId || state.sourceMode === 'gdrive' || item.gdriveId) {
+        const lbl = (state.sourceMode === 'gdrive' || item.gdriveId) ? 'Google Drive' : 'OneDrive';
+        const cPath = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
+        return `${lbl}-Pfad in Zwischenablage kopieren:\n${cPath}`;
       }
       const p = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
       const disp = toGermanDisplayPath(p);
@@ -6857,7 +7035,9 @@
       }
       const p = toGermanDisplayPath(formatFullFolderPath(item.isFolder ? item.fullPath : item.dir));
       const isOd = !!(state.sourceMode === 'onedrive' || item.oneDriveId);
-      const hasFull = isOd || hasFullWindowsPath(p);
+      const isGd = !!(state.sourceMode === 'gdrive' || item.gdriveId);
+      const isCloud = isOd || isGd;
+      const hasFull = isCloud || hasFullWindowsPath(p);
       btn.disabled = false;
       btn.style.opacity = hasFull ? '' : '0.55';
       btn.title = getCopyPathTooltip(item);
@@ -6865,12 +7045,14 @@
       if (btnExp) {
         btnExp.disabled = false;
         btnExp.style.opacity = hasFull ? '' : '0.55';
-        btnExp.textContent = isOd ? '☁️ In OneDrive' : '📂 Explorer';
-        btnExp.title = isOd
-          ? 'In OneDrive Web / App öffnen'
-          : (hasFull
-            ? (item.isFolder ? `Im Windows Explorer öffnen:\n${p}` : `Im Windows Explorer öffnen & markieren:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`)
-            : 'Kein vollständiger Windows-Pfad – bitte oben rechts einmalig den Basis-Pfad eintragen');
+        btnExp.textContent = isGd ? '🟢 In Google Drive' : (isOd ? '☁️ In OneDrive' : '📂 Explorer');
+        btnExp.title = isGd
+          ? 'In Google Drive Web / App öffnen'
+          : (isOd
+            ? 'In OneDrive Web / App öffnen'
+            : (hasFull
+              ? (item.isFolder ? `Im Windows Explorer öffnen:\n${p}` : `Im Windows Explorer öffnen & markieren:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`)
+              : 'Kein vollständiger Windows-Pfad – bitte oben rechts einmalig den Basis-Pfad eintragen'));
       }
       const btnApp = document.getElementById('btn-preview-open-app');
       if (btnApp) {
@@ -6910,6 +7092,12 @@
 
     async function openInWindowsExplorer(item) {
       if (!item) return;
+      if (item.gdriveId || state.sourceMode === 'gdrive') {
+        const url = item.gdriveWebUrl || (item.gdriveId ? `https://drive.google.com/file/d/${encodeURIComponent(item.gdriveId)}/view` : 'https://drive.google.com/drive/my-drive');
+        window.open(url, '_blank', 'noopener');
+        toast('🟢 In Google Drive geöffnet', 'ok');
+        return;
+      }
       if (item.oneDriveId || state.sourceMode === 'onedrive') {
         try {
           let webUrl = item.oneDriveWebUrl || '';
@@ -7001,11 +7189,12 @@
 
     async function copyFilePath(item) {
       const folderPart = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
-      if (state.sourceMode === 'onedrive' || item.oneDriveId) {
+      if (state.sourceMode === 'onedrive' || item.oneDriveId || state.sourceMode === 'gdrive' || item.gdriveId) {
+        const lbl = (state.sourceMode === 'gdrive' || item.gdriveId) ? 'Google Drive' : 'OneDrive';
         const textToCopy = item.isFolder ? folderPart : `${folderPart}\\${item.name}`;
         try {
           await navigator.clipboard.writeText(textToCopy);
-          toast(`OneDrive-Pfad kopiert: ${textToCopy}`, 'ok');
+          toast(`${lbl}-Pfad kopiert: ${textToCopy}`, 'ok');
         } catch (_) {
           toast(`Pfad: ${textToCopy}`, 'info');
         }
@@ -7813,7 +8002,18 @@
 
       for (const it of toDelete) {
         try {
-          if (it.oneDriveId) {
+          if (it.gdriveId) {
+            await gdApiJson(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(it.gdriveId)}?supportsAllDrives=true`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ trashed: true })
+            });
+            successCount++;
+            const idx = state.allFiles.findIndex(f => f.id === it.id);
+            if (idx !== -1) state.allFiles.splice(idx, 1);
+            state.selectedIds.delete(it.id);
+            if (state.activeId === it.id) clearActivePreview();
+          } else if (it.oneDriveId) {
             await odGraphRequest(`/me/drive/items/${encodeURIComponent(it.oneDriveId)}`, { method: 'DELETE' });
             _odUrlCache.delete(it.oneDriveId);
             successCount++;
@@ -7881,6 +8081,17 @@
       const newName = sanitizeFileNameWithExt(newNameRaw, origExt);
       if (!newName) throw new Error('Ungültiger Dateiname.');
       if (newName === item.name) return false;
+
+      if (item.gdriveId) {
+        await gdApiJson(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.gdriveId)}?supportsAllDrives=true`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName })
+        });
+        item.name = newName;
+        item.relPath = item.dir === '(Hauptordner)' ? newName : `${item.dir}\\${newName}`;
+        return true;
+      }
 
       if (item.oneDriveId) {
         await odGraphJson(`/me/drive/items/${encodeURIComponent(item.oneDriveId)}`, {
@@ -8073,13 +8284,13 @@
       if (mob) {
         const hint = document.getElementById('folder-hint');
         if (hint && !state.rootName) {
-          hint.textContent = odIsSignedIn()
-            ? 'Tippe auf „☁️ OneDrive“, um deine Dateien einzulesen'
-            : 'Tippe auf „☁️ OneDrive“, um dein privates OneDrive zu verbinden';
+          hint.textContent = (odIsSignedIn() || gdIsSignedIn())
+            ? 'Tippe auf OneDrive, Google Drive oder „📱 Dateien / iCloud“'
+            : 'Wähle OneDrive, Google Drive oder „📱 Dateien / iCloud“';
         }
         const tbody = document.getElementById('file-tbody');
         if (tbody && state.allFiles.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Privates OneDrive verbinden</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong>, um deine PDFs, Fotos, Musik &amp; Dokumente direkt auf dem iPhone zu durchsuchen.</div></div></td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>📱 Quelle auf dem iPhone wählen</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong>, <strong>„🟢 Google Drive“</strong> oder ohne Anmeldung auf <strong>„📱 Dateien / iCloud“</strong> (Apple Dateien-App &amp; iCloud Drive).</div></div></td></tr>';
         }
       }
     }
@@ -8222,16 +8433,7 @@
     }
 
     async function odCopyIphoneSetupLink() {
-      const cid = odGetSavedClientId();
-      if (!cid) { toast('Keine Client-ID gespeichert.', 'err'); return; }
-      const base = odGetRedirectUri();
-      const link = `${base}#od_cid=${encodeURIComponent(cid)}`;
-      try {
-        await navigator.clipboard.writeText(link);
-        toast('📱 iPhone-Link kopiert! Einfach per Mail/WhatsApp/Notiz ans iPhone senden & antippen.', 'ok');
-      } catch (_) {
-        window.prompt('Diesen Link auf dem iPhone in Safari öffnen:', link);
-      }
+      return await copyCombinedIphoneSetupLink();
     }
 
     async function odStartLogin() {
@@ -8274,16 +8476,23 @@
     }
 
     async function odHandleStartupAuth() {
-      // 1) 1-Klick iPhone-Einrichtungslink (#od_cid=<GUID>) übernehmen
+      // 1) 1-Klick iPhone-Einrichtungslink (#od_cid=... und optional &gd_cid=...) übernehmen
       try {
-        const hash = location.hash || '';
-        const m = hash.match(/od_cid=([0-9a-f-]{36})/i);
-        if (m && m[1]) {
-          odSaveClientId(m[1]);
-          history.replaceState(null, '', location.pathname + location.search);
-          toast('☁️ OneDrive Client-ID übernommen! Jetzt auf „Mit OneDrive anmelden“ tippen.', 'ok');
-          if (!odIsSignedIn()) {
-            setTimeout(() => openOneDriveModal(), 150);
+        const hashStr = (location.hash || '').replace(/^#/, '');
+        if (hashStr) {
+          const hp = new URLSearchParams(hashStr);
+          const odCid = (hp.get('od_cid') || '').trim();
+          const gdCid = (hp.get('gd_cid') || '').trim();
+          if (odCid || gdCid) {
+            if (odCid) odSaveClientId(odCid);
+            if (gdCid) gdSaveClientId(gdCid);
+            history.replaceState(null, '', location.pathname + location.search);
+            const both = !!(odCid && gdCid);
+            toast(both
+              ? '☁️ OneDrive & Google Drive Client-IDs übernommen! Jetzt einfach anmelden.'
+              : (odCid ? '☁️ OneDrive Client-ID übernommen! Jetzt auf „Mit OneDrive anmelden“ tippen.' : '🟢 Google Drive Client-ID übernommen! Jetzt auf „Mit Google Drive anmelden“ tippen.'), 'ok');
+            if (odCid && !odIsSignedIn()) setTimeout(() => openOneDriveModal(), 150);
+            else if (gdCid && !gdIsSignedIn()) setTimeout(() => openGDriveModal(), 150);
           }
         }
       } catch (_) {}
@@ -8539,7 +8748,9 @@
       state.basePathPrefix = '';
       state.scanning = true;
       state.cancelRequested = false;
+      document.body.classList.remove('source-gdrive');
       document.body.classList.add('source-onedrive');
+      try { localStorage.setItem('pdf_suche_last_cloud_v1', 'onedrive'); } catch (_) {}
 
       const hint = document.getElementById('folder-hint');
       const cancelBtn = document.getElementById('btn-cancel-scan');
@@ -8679,6 +8890,611 @@
       }
     }
 
+    /* =========================================================================
+       Google Drive (OAuth 2.0 + Drive API v3) & iPhone Dateien / iCloud Picker
+       ========================================================================= */
+    const GD_STORAGE_CLIENT_ID = 'pdf_suche_gd_client_id_v1';
+    const GD_STORAGE_AUTH = 'pdf_suche_gd_auth_v1';
+    const GD_STORAGE_STATE = 'pdf_suche_gd_state_v1';
+    const GD_STORAGE_LAST_ROOT = 'pdf_suche_gd_last_root_v1';
+    const GD_SCOPES = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
+    const _gdPickerState = { trail: [{ id: 'root', name: 'Google Drive' }] };
+
+    function gdLoadAuth() {
+      try {
+        const raw = localStorage.getItem(GD_STORAGE_AUTH);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    }
+
+    function gdSaveAuth(obj) {
+      try {
+        if (!obj) localStorage.removeItem(GD_STORAGE_AUTH);
+        else localStorage.setItem(GD_STORAGE_AUTH, JSON.stringify(obj));
+      } catch (_) {}
+      gdUpdateStatusPill();
+    }
+
+    function gdIsSignedIn() {
+      const a = gdLoadAuth();
+      return !!(a && a.accessToken && (!a.expiresAt || Date.now() < a.expiresAt - 30000));
+    }
+
+    function gdGetSavedClientId() {
+      try { return (localStorage.getItem(GD_STORAGE_CLIENT_ID) || '').trim(); } catch (_) { return ''; }
+    }
+
+    function gdSaveClientId(cid) {
+      try { localStorage.setItem(GD_STORAGE_CLIENT_ID, (cid || '').trim()); } catch (_) {}
+    }
+
+    function gdUpdateStatusPill() {
+      const pill = document.getElementById('gdrive-status-pill');
+      const dot = document.getElementById('gdrive-status-dot');
+      const txt = document.getElementById('gdrive-status-text');
+      if (!pill || !dot || !txt) return;
+      const auth = gdLoadAuth();
+      if (auth && auth.accessToken && (!auth.expiresAt || Date.now() < auth.expiresAt - 30000)) {
+        pill.classList.add('connected');
+        dot.style.background = '#10b981';
+        const shortName = (auth.userName || auth.userEmail || 'Verbunden').split(/\s+/)[0];
+        txt.textContent = `🟢 Google Drive: ${shortName}`;
+      } else {
+        pill.classList.remove('connected');
+        dot.style.background = '#94a3b8';
+        txt.textContent = '🟢 Google Drive';
+      }
+    }
+
+    function openGDriveModal() {
+      const originEl = document.getElementById('gd-origin-uri-text');
+      const redirEl = document.getElementById('gd-redirect-uri-text');
+      if (originEl) originEl.textContent = (location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'https://charlywyss-beep.github.io';
+      if (redirEl) redirEl.textContent = odGetRedirectUri();
+
+      const cidInp = document.getElementById('gd-client-id-input');
+      const savedCid = gdGetSavedClientId();
+      if (cidInp && savedCid) cidInp.value = savedCid;
+
+      const setupView = document.getElementById('gd-setup-view');
+      const connView = document.getElementById('gd-connected-view');
+      const signedIn = gdIsSignedIn();
+      const auth = gdLoadAuth();
+
+      if (setupView) setupView.classList.toggle('hidden', signedIn);
+      if (connView) connView.classList.toggle('hidden', !signedIn);
+
+      if (signedIn) {
+        const nameEl = document.getElementById('gd-account-name');
+        const mailEl = document.getElementById('gd-account-email');
+        if (nameEl) nameEl.textContent = `🟢 ${(auth && auth.userName) || 'Google Drive verbunden'}`;
+        if (mailEl) mailEl.textContent = (auth && auth.userEmail) || 'Google-Konto aktiv';
+        _gdPickerState.trail = [{ id: 'root', name: 'Google Drive' }];
+        gdPickerLoad('root', 'Google Drive', false);
+      } else {
+        const det = document.getElementById('gd-setup-details');
+        if (det && savedCid) det.open = false;
+      }
+
+      document.getElementById('modal-gdrive').classList.remove('hidden');
+    }
+
+    async function gdCopyText(kind) {
+      const txt = kind === 'origin'
+        ? ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'https://charlywyss-beep.github.io')
+        : odGetRedirectUri();
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('Adresse kopiert!', 'ok');
+      } catch (_) {
+        toast(txt, 'info');
+      }
+    }
+
+    async function copyCombinedIphoneSetupLink() {
+      const odCid = odGetSavedClientId();
+      const gdCid = gdGetSavedClientId();
+      const parts = [];
+      if (odCid) parts.push(`od_cid=${encodeURIComponent(odCid)}`);
+      if (gdCid) parts.push(`gd_cid=${encodeURIComponent(gdCid)}`);
+      if (!parts.length) {
+        toast('Noch keine OneDrive- oder Google-Drive-Client-ID gespeichert.', 'err');
+        return;
+      }
+      const link = `${odGetRedirectUri()}#${parts.join('&')}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        const label = (odCid && gdCid) ? 'OneDrive & Google Drive' : (odCid ? 'OneDrive' : 'Google Drive');
+        toast(`📱 iPhone-Link (${label}) kopiert! Einfach ans iPhone senden & in Safari antippen.`, 'ok');
+      } catch (_) {
+        window.prompt('Diesen Link auf dem iPhone in Safari öffnen:', link);
+      }
+    }
+
+    function gdStartLogin() {
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        toast('Google-Drive-Login funktioniert nur über https:// (öffne https://charlywyss-beep.github.io/Datei-Suchmaschine/).', 'err');
+        return;
+      }
+      const inp = document.getElementById('gd-client-id-input');
+      const clientId = ((inp && inp.value) || gdGetSavedClientId() || '').trim();
+      if (!clientId || !clientId.includes('.apps.googleusercontent.com')) {
+        toast('Bitte zuerst eine gültige Google Client-ID eintragen (endet auf .apps.googleusercontent.com).', 'err');
+        if (inp) inp.focus();
+        return;
+      }
+      gdSaveClientId(clientId);
+
+      const stateNonce = `gd_${odRandomVerifier().slice(0, 24)}`;
+      const redirectUri = odGetRedirectUri();
+      try {
+        localStorage.setItem(GD_STORAGE_STATE, JSON.stringify({ state: stateNonce, clientId, ts: Date.now() }));
+      } catch (_) {}
+
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: 'token',
+        scope: GD_SCOPES,
+        state: stateNonce,
+        include_granted_scopes: 'true',
+        prompt: 'select_account'
+      });
+      location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+    }
+
+    async function gdHandleStartupAuth() {
+      const hashStr = (location.hash || '').replace(/^#/, '');
+      if (!hashStr) return false;
+      const hp = new URLSearchParams(hashStr);
+
+      // 1) 1-Klick iPhone-Setup-Link (#gd_cid=... oder kombiniert mit od_cid=...)
+      const gdCidParam = hp.get('gd_cid');
+      if (gdCidParam) {
+        gdSaveClientId(gdCidParam);
+        const odCidParam = hp.get('od_cid');
+        if (odCidParam) odSaveClientId(odCidParam);
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+        toast('🟢 Google Drive Client-ID übernommen! Jetzt auf „Mit Google Drive anmelden“ tippen.', 'ok');
+        if (!gdIsSignedIn()) setTimeout(() => openGDriveModal(), 180);
+        return false;
+      }
+
+      // 2) OAuth 2.0 Implicit Callback (#access_token=...&state=gd_...)
+      const token = hp.get('access_token');
+      const err = hp.get('error');
+      const retState = hp.get('state') || '';
+      if (!retState.startsWith('gd_') && !token) return false;
+      if (token && !retState.startsWith('gd_')) return false;
+
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+
+      if (err) {
+        toast(`Google-Drive-Anmeldung abgebrochen: ${err}`, 'err');
+        return false;
+      }
+
+      let savedSt = null;
+      try { savedSt = JSON.parse(localStorage.getItem(GD_STORAGE_STATE) || 'null'); } catch (_) {}
+      try { localStorage.removeItem(GD_STORAGE_STATE); } catch (_) {}
+
+      if (!savedSt || savedSt.state !== retState || !token) {
+        toast('Google-Drive-Sitzung abgelaufen – bitte erneut anmelden.', 'err');
+        return false;
+      }
+
+      const expSec = Number(hp.get('expires_in')) || 3500;
+      const auth = {
+        accessToken: token,
+        expiresAt: Date.now() + expSec * 1000,
+        clientId: savedSt.clientId || gdGetSavedClientId(),
+        userName: '',
+        userEmail: ''
+      };
+      gdSaveAuth(auth);
+
+      try {
+        const me = await gdApiJson('https://www.googleapis.com/oauth2/v2/userinfo');
+        if (me) {
+          auth.userName = me.name || me.given_name || '';
+          auth.userEmail = me.email || '';
+          gdSaveAuth(auth);
+        }
+      } catch (_) {}
+
+      toast(`✓ Mit Google Drive verbunden${auth.userName ? ': ' + auth.userName : ''}`, 'ok');
+      await scanGDriveFolder('root', 'Google Drive', true);
+      return true;
+    }
+
+    async function gdApiRequest(url, options = {}) {
+      const auth = gdLoadAuth();
+      if (!auth || !auth.accessToken || (auth.expiresAt && Date.now() >= auth.expiresAt - 10000)) {
+        gdSaveAuth(null);
+        throw new Error('Google-Drive-Anmeldung abgelaufen (1 Std.) – bitte oben auf „🟢 Google Drive“ klicken und kurz neu anmelden.');
+      }
+      const resp = await fetch(url, {
+        ...options,
+        headers: { ...(options.headers || {}), Authorization: `Bearer ${auth.accessToken}` }
+      });
+      if (resp.status === 401) {
+        gdSaveAuth(null);
+        throw new Error('Google-Drive-Sitzung abgelaufen – bitte oben auf „🟢 Google Drive“ klicken und neu anmelden.');
+      }
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const j = await resp.json();
+          if (j && j.error && j.error.message) msg = j.error.message;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      return resp;
+    }
+
+    async function gdApiJson(url, options = {}) {
+      const resp = await gdApiRequest(url, options);
+      if (resp.status === 204) return null;
+      return await resp.json();
+    }
+
+    async function gdGetFileObject(item) {
+      let url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.gdriveId)}?alt=media&supportsAllDrives=true`;
+      if (item.gdriveExportMime) {
+        url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.gdriveId)}/export?mimeType=${encodeURIComponent(item.gdriveExportMime)}`;
+      }
+      const resp = await gdApiRequest(url);
+      const blob = await resp.blob();
+      const mime = blob.type || item.gdriveExportMime || getMimeForExt(getExt(item.name)) || '';
+      return new File([blob], item.name, { type: mime, lastModified: item.mtime || Date.now() });
+    }
+
+    function gdSignOut() {
+      gdSaveAuth(null);
+      try { localStorage.removeItem(GD_STORAGE_LAST_ROOT); } catch (_) {}
+      if (state.sourceMode === 'gdrive') resetLoadedWorkspace(false);
+      closeModal('modal-gdrive');
+      toast('Von Google Drive abgemeldet.', 'info');
+    }
+
+    async function gdPickerLoad(folderId, label, pushTrail = true) {
+      const listEl = document.getElementById('gd-picker-list');
+      const pathEl = document.getElementById('gd-picker-path');
+      const btnUp = document.getElementById('gd-picker-up');
+      if (!listEl) return;
+      if (pushTrail) _gdPickerState.trail.push({ id: folderId, name: label });
+      if (pathEl) pathEl.textContent = '🟢 ' + _gdPickerState.trail.map(t => t.name).join(' › ');
+      if (btnUp) btnUp.disabled = _gdPickerState.trail.length <= 1;
+
+      listEl.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade Google-Drive-Ordner…</div>';
+      try {
+        const q = `'${folderId.replace(/'/g, "\\'")}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+        const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&pageSize=200&fields=files(id,name)&orderBy=name_natural&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+        const data = await gdApiJson(url);
+        const folders = ((data && data.files) || [])
+          .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+
+        listEl.innerHTML = '';
+        if (!folders.length) {
+          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner – tippe oben auf <strong>„✓ Diesen Ordner einlesen“</strong>.</div>';
+          return;
+        }
+        folders.forEach(f => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:7px; padding:3px 4px;';
+          row.onmouseenter = () => { row.style.background = '#ecfdf5'; };
+          row.onmouseleave = () => { row.style.background = 'transparent'; };
+
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.style.cssText = 'flex:1; min-width:0; border:none; background:transparent; text-align:left; font-family:inherit; font-size:13px; font-weight:600; color:#0f172a; padding:6px 7px; cursor:pointer; display:flex; align-items:center; gap:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+          openBtn.innerHTML = `<span>📁</span><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</span>`;
+          openBtn.onclick = () => gdPickerLoad(f.id, f.name, true);
+
+          const pickBtn = document.createElement('button');
+          pickBtn.type = 'button';
+          pickBtn.className = 'btn';
+          pickBtn.style.cssText = 'height:29px; padding:0 10px; font-size:12px; flex-shrink:0;';
+          pickBtn.textContent = '✓ Einlesen';
+          pickBtn.onclick = e => {
+            e.stopPropagation();
+            const fullLbl = [..._gdPickerState.trail.map(t => t.name), f.name].join('\\');
+            closeModal('modal-gdrive');
+            scanGDriveFolder(f.id, fullLbl, true);
+          };
+
+          row.append(openBtn, pickBtn);
+          listEl.appendChild(row);
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div style="padding:16px; text-align:center; color:#b91c1c; font-size:12.5px;">Fehler: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function gdPickerGoUp() {
+      if (_gdPickerState.trail.length <= 1) return;
+      _gdPickerState.trail.pop();
+      const cur = _gdPickerState.trail[_gdPickerState.trail.length - 1];
+      gdPickerLoad(cur.id, cur.name, false);
+    }
+
+    function gdPickerConfirmCurrent() {
+      const cur = _gdPickerState.trail[_gdPickerState.trail.length - 1] || { id: 'root', name: 'Google Drive' };
+      const fullLbl = _gdPickerState.trail.map(t => t.name).join('\\');
+      closeModal('modal-gdrive');
+      scanGDriveFolder(cur.id, fullLbl, true);
+    }
+
+    async function scanGDriveFolder(folderId = 'root', folderName = 'Google Drive', saveLast = true) {
+      if (!gdIsSignedIn()) {
+        openGDriveModal();
+        return false;
+      }
+      state.sourceMode = 'gdrive';
+      state.gdriveRootId = folderId || 'root';
+      state.gdriveRootName = folderName || 'Google Drive';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      state.rootName = state.gdriveRootName;
+      state.rootHandle = null;
+      state.rootNativePath = '';
+      state.activeDrive = '';
+      state.multiRootMode = false;
+      state.multiRootPrefixes = new Map();
+      state.activeMultiEntries = [];
+      state.awaitingSearch = false;
+      state.canWrite = true;
+      state.basePathPrefix = '';
+      state.scanning = true;
+      state.cancelRequested = false;
+      document.body.classList.remove('source-onedrive');
+      document.body.classList.add('source-gdrive');
+      try { localStorage.setItem('pdf_suche_last_cloud_v1', 'gdrive'); } catch (_) {}
+
+      const hint = document.getElementById('folder-hint');
+      const cancelBtn = document.getElementById('btn-cancel-scan');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (hint) {
+        hint.classList.remove('loaded');
+        hint.textContent = `🟢 Lese ${state.gdriveRootName} aus Google Drive ein…`;
+      }
+
+      state.allFiles = [];
+      state.allDirs = new Set();
+      state.selectedIds.clear();
+      state.lastSelectedId = null;
+      clearActivePreview();
+
+      try {
+        const rawItems = [];
+        let pageToken = '';
+        let realRootId = state.gdriveRootId;
+
+        if (realRootId === 'root') {
+          try {
+            const rootMeta = await gdApiJson('https://www.googleapis.com/drive/v3/files/root?fields=id');
+            if (rootMeta && rootMeta.id) realRootId = rootMeta.id;
+          } catch (_) {}
+        }
+
+        // Alle nicht gelöschten Elemente in großen 1000er-Seiten laden
+        do {
+          const q = 'trashed = false';
+          const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&pageSize=1000&fields=${encodeURIComponent('nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,webViewLink)')}&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`;
+          const page = await gdApiJson(url);
+          const batch = (page && page.files) || [];
+          for (const it of batch) rawItems.push(it);
+          pageToken = (page && page.nextPageToken) || '';
+          if (hint) hint.textContent = `🟢 Lese Google Drive ein… (${rawItems.length} Einträge)`;
+        } while (pageToken && !state.cancelRequested);
+
+        // Ordnerbaum rekonstruieren
+        const folderMap = new Map();
+        for (const it of rawItems) {
+          if (it && it.mimeType === 'application/vnd.google-apps.folder') {
+            folderMap.set(it.id, it);
+          }
+        }
+
+        const pathCache = new Map();
+        const resolveFolderRelPath = (fid, depth = 0) => {
+          if (!fid || depth > 40) return null;
+          if (fid === realRootId || (state.gdriveRootId === 'root' && fid === 'root')) return '';
+          if (pathCache.has(fid)) return pathCache.get(fid);
+          const f = folderMap.get(fid);
+          if (!f) {
+            // Bei Root-Scan: Elemente ohne bekannten Elternordner (z. B. geteilte Ordner) unter "Geteilt" sammeln oder ignorieren bei Subfolder-Scan
+            if (state.gdriveRootId === 'root') {
+              pathCache.set(fid, '');
+              return '';
+            }
+            pathCache.set(fid, null);
+            return null;
+          }
+          const parentId = (Array.isArray(f.parents) && f.parents[0]) || '';
+          const parentRel = parentId ? resolveFolderRelPath(parentId, depth + 1) : (state.gdriveRootId === 'root' ? '' : null);
+          if (parentRel === null) {
+            pathCache.set(fid, null);
+            return null;
+          }
+          const res = parentRel ? `${parentRel}\\${f.name}` : f.name;
+          pathCache.set(fid, res);
+          return res;
+        };
+
+        const filesOut = [];
+        const dirsSet = new Set();
+
+        const GOOGLE_EXPORTS = {
+          'application/vnd.google-apps.document': { ext: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+          'application/vnd.google-apps.spreadsheet': { ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+          'application/vnd.google-apps.presentation': { ext: 'pdf', mime: 'application/pdf' },
+          'application/vnd.google-apps.drawing': { ext: 'png', mime: 'image/png' }
+        };
+
+        for (const it of rawItems) {
+          if (!it || !it.id || !it.name) continue;
+          if (it.mimeType === 'application/vnd.google-apps.folder') {
+            const rel = resolveFolderRelPath(it.id);
+            if (rel) dirsSet.add(rel);
+            continue;
+          }
+          if (it.mimeType === 'application/vnd.google-apps.shortcut') continue;
+          const parentId = (Array.isArray(it.parents) && it.parents[0]) || '';
+          const relDir = parentId ? resolveFolderRelPath(parentId) : (state.gdriveRootId === 'root' ? '' : null);
+          if (relDir === null) continue;
+
+          const gExp = GOOGLE_EXPORTS[it.mimeType] || null;
+          let dispName = it.name;
+          let ext = getExt(dispName);
+          if (gExp && !ext) {
+            ext = gExp.ext;
+            dispName = `${dispName}.${ext}`;
+          }
+          const dirStr = relDir || '(Hauptordner)';
+          filesOut.push({
+            id: `gd_${it.id}`,
+            name: dispName,
+            ext: ext ? ext.toUpperCase() : '—',
+            cat: getCategoryForExt(ext),
+            dir: dirStr,
+            relPath: relDir ? `${relDir}\\${dispName}` : dispName,
+            size: Number(it.size) || 0,
+            mtime: it.modifiedTime ? Date.parse(it.modifiedTime) : 0,
+            fileHandle: null,
+            parentHandle: null,
+            fileObj: null,
+            nativePath: '',
+            gdriveId: it.id,
+            gdriveWebUrl: it.webViewLink || '',
+            gdriveExportMime: gExp ? gExp.mime : ''
+          });
+        }
+
+        state.allFiles = filesOut;
+        state.allDirs = dirsSet;
+
+        if (saveLast) {
+          try {
+            localStorage.setItem(GD_STORAGE_LAST_ROOT, JSON.stringify({
+              id: state.gdriveRootId,
+              name: state.gdriveRootName
+            }));
+          } catch (_) {}
+        }
+
+        document.getElementById('btn-reopen-last').classList.add('hidden');
+        document.getElementById('btn-rescan').classList.remove('hidden');
+        showModeNotice('');
+
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `🟢 Google Drive: ${state.gdriveRootName} · ${state.allFiles.length} Dateien`;
+        }
+
+        resetFolderNavigation();
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        computeDuplicates();
+        applyFilters();
+        return true;
+      } catch (err) {
+        if (hint) hint.textContent = 'Fehler beim Einlesen aus Google Drive';
+        toast(`Google-Drive-Scan fehlgeschlagen: ${err.message}`, 'err');
+        return false;
+      } finally {
+        state.scanning = false;
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
+    }
+
+    /* Apple Dateien-App / iCloud Drive / Auf meinem iPhone (ohne Login, sofort lesbar) */
+    function openIcloudFilesModal() {
+      document.getElementById('modal-icloud-files').classList.remove('hidden');
+    }
+
+    function triggerIosFilesPicker() {
+      const inp = document.getElementById('ios-files-input');
+      if (!inp) return;
+      inp.value = '';
+      inp.click();
+    }
+
+    function triggerIosFolderPicker() {
+      const inp = document.getElementById('fallback-folder-input');
+      if (!inp) return;
+      inp.value = '';
+      inp.click();
+    }
+
+    function handleIosPickedFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      state.sourceMode = 'local';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      state.gdriveRootId = '';
+      state.gdriveRootName = '';
+      document.body.classList.remove('source-onedrive', 'source-gdrive');
+      state.multiRootMode = false;
+      state.multiRootPrefixes = new Map();
+      state.activeMultiEntries = [];
+      state.rootHandle = null;
+      state.rootNativePath = '';
+      state.rootName = 'iPhone / iCloud Dateien';
+      state.activeDrive = '';
+      state.basePathPrefix = '';
+      state.canWrite = false;
+      state.awaitingSearch = false;
+
+      state.allFiles = [];
+      state.allDirs = new Set();
+      state.selectedIds.clear();
+      state.lastSelectedId = null;
+      clearActivePreview();
+
+      let idCounter = 0;
+      Array.from(fileList).forEach(file => {
+        if (!file || !file.name) return;
+        idCounter += 1;
+        const ext = getExt(file.name);
+        state.allFiles.push({
+          id: `ios_${idCounter}`,
+          name: file.name,
+          ext: ext ? ext.toUpperCase() : '—',
+          cat: getCategoryForExt(ext),
+          dir: '(Hauptordner)',
+          relPath: file.name,
+          size: file.size || 0,
+          mtime: file.lastModified || 0,
+          fileHandle: null,
+          parentHandle: null,
+          fileObj: file,
+          nativePath: ''
+        });
+      });
+
+      const hint = document.getElementById('folder-hint');
+      if (hint) {
+        hint.classList.add('loaded');
+        hint.textContent = `📱 Dateien / iCloud · ${state.allFiles.length} ${state.allFiles.length === 1 ? 'Datei' : 'Dateien'}`;
+      }
+      showModeNotice('📱 Dateien aus Apple „Dateien“ / iCloud geladen (Lese- & Vorschau-Modus – Apple erlaubt Safari kein direktes Zurückschreiben in iCloud).');
+
+      resetFolderNavigation();
+      updateCategoryCounts();
+      rebuildSubfolderDropdown();
+      updatePathBar();
+      updateModeBadge();
+      computeDuplicates();
+      applyFilters();
+
+      if (state.allFiles.length === 1) {
+        showFilePreview(state.allFiles[0]);
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       renderTableHeader();
       initPreviewSplitter();
@@ -8740,6 +9556,8 @@
           closeModal('modal-system-folders');
           closeModal('modal-native-folder-picker');
           closeModal('modal-onedrive');
+          closeModal('modal-gdrive');
+          closeModal('modal-icloud-files');
           closeMobilePreview();
           const card = document.getElementById('preview-card');
           if (card && card.classList.contains('maximized')) togglePreviewMaximize(true);
