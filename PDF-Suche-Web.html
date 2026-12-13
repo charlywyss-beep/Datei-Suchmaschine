@@ -985,6 +985,26 @@
     .audio-player-card.is-playing .mp-eq-bar {
       animation-play-state: running;
     }
+    .audio-player-card { position: relative; }
+    .mp-cover-fs-btn {
+      position: absolute; top: 10px; right: 10px; z-index: 6;
+      width: 38px; height: 38px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      color: #ffffff; display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: 0 3px 12px rgba(15, 23, 42, 0.35);
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+    .mp-cover-fs-btn:hover { background: #2563eb; }
+    .mp-cover-fs-btn:active { transform: scale(0.92); }
+    .preview-card.maximized .audio-cover-gif,
+    .preview-card.mp-immersive .audio-cover-gif { box-shadow: 0 14px 40px rgba(15, 23, 42, 0.35); }
+    .preview-card.maximized .mp-title,
+    .preview-card.mp-immersive .mp-title { font-size: 20px; }
+    .preview-card.maximized .mp-btn,
+    .preview-card.mp-immersive .mp-btn { width: 52px; height: 52px; }
+    .preview-card.maximized .mp-btn-play,
+    .preview-card.mp-immersive .mp-btn-play { width: 70px; height: 70px; }
     .mp-fs-close-btn {
       display: none; position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: 14px; z-index: 95;
       height: 36px; padding: 0 12px; border-radius: 999px;
@@ -1457,7 +1477,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.86 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.87 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7133,11 +7153,18 @@
       if (window.innerWidth <= 900) {
         const next = forceClose ? false : !pCard.classList.contains('mp-immersive');
         pCard.classList.toggle('mp-immersive', next);
-        const btn = document.getElementById('mp-btn-fs');
-        if (btn) btn.textContent = next ? '↙ Normal' : '⛶ Vollbild';
       } else {
         togglePreviewMaximize(forceClose);
       }
+      _refreshMusicFsLabels();
+    }
+
+    function _refreshMusicFsLabels() {
+      const pCard = document.getElementById('preview-card');
+      if (!pCard) return;
+      const on = pCard.classList.contains('mp-immersive') || pCard.classList.contains('maximized');
+      const btn = document.getElementById('mp-btn-fs');
+      if (btn) btn.textContent = on ? '↙ Vollbild beenden' : '⛶ Vollbild';
     }
 
     function _buildMusicFallbackArtHtml(item) {
@@ -7550,7 +7577,10 @@
       const isImm = !!(pCard && pCard.classList.contains('mp-immersive'));
       body.innerHTML = `
         <div class="audio-player-card">
-          <div id="mp-cover-slot" class="audio-cover-wrap">
+          <button type="button" class="mp-cover-fs-btn" onclick="toggleMusicFullscreen()" title="Player im Vollbild (Doppelklick/Doppeltipp aufs Bild)" aria-label="Vollbild">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+          <div id="mp-cover-slot" class="audio-cover-wrap" ondblclick="toggleMusicFullscreen()">
             ${_buildMusicFallbackArtHtml(item)}
           </div>
 
@@ -8615,6 +8645,7 @@
       }
       const coverImg = document.getElementById('preview-audio-cover');
       if (coverImg) coverImg.style.height = '';
+      if (typeof _refreshMusicFsLabels === 'function') _refreshMusicFsLabels();
       if (_previewImgCtrl) setTimeout(() => _previewImgCtrl && _previewImgCtrl.resetToFit(false), 100);
       schedulePdfRerender(90);
     }
