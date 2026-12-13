@@ -2,7 +2,14 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="DokuSuche">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <title>Dokumenten-Suche Pro (Web Standalone)</title>
   <script src="./vendor/pdfjs/pdf.min.js"></script>
   <script src="./vendor/mammoth.browser.min.js"></script>
@@ -1053,6 +1060,143 @@
     }
     .toast.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
     .toast.err { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+
+    /* OneDrive & Mobile/iPhone Touch-Optimierungen (Desktop bleibt 100 % unverändert) */
+    .btn-onedrive {
+      background: #f0f9ff; border-color: #7dd3fc; color: #0369a1; font-weight: 700;
+    }
+    .btn-onedrive:hover { background: #e0f2fe; border-color: #0284c7; color: #075985; }
+    .od-pill.connected {
+      background: #ecfdf5 !important; border-color: #6ee7b7 !important; color: #047857 !important; font-weight: 600;
+    }
+    .mobile-only-btn, .mobile-preview-back-btn { display: none; }
+
+    /* OneDrive-Modus: Windows-Explorer-spezifische Elemente dezent anpassen */
+    body.source-onedrive #drive-switch-bar,
+    body.source-onedrive .basepath-wrap,
+    body.source-onedrive #btn-preview-open-app,
+    body.source-onedrive #btn-addr-explorer { display: none !important; }
+
+    /* iPhone / iPad / Mobilgeräte ohne lokale Ordner-API */
+    body.is-ios-mobile .desktop-only-pill,
+    body.is-ios-mobile .desktop-only-ctrl,
+    body.is-ios-mobile #drive-switch-bar,
+    body.is-ios-mobile .basepath-wrap,
+    body.is-ios-mobile #btn-pick-folder,
+    body.is-ios-mobile #btn-preview-open-app,
+    body.is-ios-mobile #btn-addr-explorer,
+    body.is-ios-mobile #chk-cloud-safe-label { display: none !important; }
+    body.is-ios-mobile #btn-onedrive {
+      background: var(--accent); border-color: var(--accent); color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    }
+    body.is-ios-mobile #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+
+    /* OneDrive Setup-Schritte im Modal */
+    .od-step-box {
+      background: #f8fafc; border: 1px solid var(--divider); border-radius: 10px;
+      padding: 12px 14px; font-size: 12.5px; color: var(--text-sec); line-height: 1.5;
+    }
+    .od-step-box ol { margin: 6px 0 0; padding-left: 18px; }
+    .od-step-box li { margin-bottom: 5px; }
+    .od-uri-row {
+      display: flex; align-items: center; gap: 6px; margin-top: 6px;
+      background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
+    }
+    .od-uri-code {
+      flex: 1; min-width: 0; font-family: Consolas, ui-monospace, monospace;
+      font-size: 11.5px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .od-folder-list {
+      border: 1px solid var(--border); border-radius: 10px; background: #ffffff;
+      max-height: 260px; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* Mobil- & iPhone-Layout (<= 900px) */
+    @media (max-width: 900px) {
+      header {
+        padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+        gap: 8px;
+      }
+      .brand-sub { display: none; }
+      .brand h1 { font-size: 14.5px; gap: 6px; flex-wrap: wrap; }
+      .brand-icon { width: 32px; height: 32px; border-radius: 8px; }
+      .desktop-only-pill { display: none !important; }
+      main { padding: 10px 10px calc(20px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+      .section-card { padding: 11px 12px; border-radius: 11px; }
+      .section-header { padding-bottom: 7px; margin-bottom: 9px; }
+      .input-row { gap: 8px; }
+      .input-row .btn-lg { height: 40px; padding: 0 13px; font-size: 13.5px; }
+      .input-wrap { min-width: 100%; order: 10; }
+      .main-input, .form-field input, .form-field select, .basepath-input { font-size: 16px !important; height: 42px; }
+
+      /* Klappbarer Filter-Bereich auf dem Smartphone */
+      .mobile-only-btn { display: inline-flex; height: 30px; padding: 0 10px; font-size: 12px; }
+      #filter-section-card.mobile-collapsed .filter-grid { display: none; }
+      #filter-section-card.mobile-collapsed .section-header { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+      .filter-row { flex-direction: column; align-items: stretch; gap: 6px; }
+      .filter-label { width: auto; min-width: 0; }
+      .pill-group { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 3px; scrollbar-width: none; }
+      .pill-group::-webkit-scrollbar { display: none; }
+      .pill { flex-shrink: 0; height: 34px; font-size: 12.5px; }
+
+      /* Ergebnisse-Toolbar & Adressleiste mobil */
+      .results-toolbar { padding: 8px 10px; gap: 7px; }
+      .status-readout { font-size: 12px; padding: 5px 9px; gap: 7px; }
+      #btn-toggle-preview, #btn-reset-cols { display: none !important; }
+      .table-address-bar { padding: 6px 8px; gap: 6px; flex-wrap: nowrap; }
+      .table-address-actions { display: none; }
+      .table-scroll { max-height: none; min-height: 280px; }
+
+      /* Kompakte Touch-Tabelle auf iPhone: Name + Größe + Aktionen */
+      table { table-layout: auto !important; width: 100% !important; }
+      colgroup { display: none; }
+      th.col-check, td.col-check,
+      th.col-dir, td.col-dir,
+      th.col-date, td.col-date,
+      th.col-ext, td.col-ext,
+      th.col-spacer, td.col-spacer { display: none !important; }
+      tbody td { padding: 11px 8px; font-size: 14px; }
+      td.col-name { white-space: normal; word-break: break-word; line-height: 1.3; }
+      td.col-size { white-space: nowrap; font-size: 12px; color: var(--text-muted); padding-right: 6px; }
+      td.col-act { white-space: nowrap; width: 1%; padding-left: 4px; }
+      .icon-btn { width: 34px; height: 34px; font-size: 15px; border-radius: 8px; }
+      .col-resize-handle { display: none; }
+
+      /* Vorschau als Vollbild-Sheet auf iPhone/Smartphone */
+      .preview-card {
+        display: none !important;
+      }
+      .preview-card.mobile-open {
+        display: flex !important;
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        border-radius: 0 !important;
+        border: none !important;
+        z-index: 85 !important;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        background: var(--card);
+      }
+      .preview-card.mobile-open .mobile-preview-back-btn {
+        display: inline-flex; height: 34px; padding: 0 11px; font-size: 13px; flex-shrink: 0;
+      }
+      .preview-card.mobile-open #btn-preview-max { display: none !important; }
+      .preview-card.mobile-open .preview-head { padding: 8px 10px; gap: 6px; }
+      .preview-card.mobile-open .preview-actions {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none;
+      }
+      .preview-card.mobile-open .preview-actions::-webkit-scrollbar { display: none; }
+      .preview-card.mobile-open .preview-actions .btn { flex-shrink: 0; height: 33px; font-size: 12.5px; }
+      .preview-card.mobile-open .preview-side-arrow { width: 34px; height: 34px; font-size: 20px; opacity: 0.82; }
+      body.mobile-preview-open { overflow: hidden; }
+      #toast-box { left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+      .toast { max-width: none; }
+    }
   </style>
 </head>
 <body>
@@ -1068,21 +1212,25 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.78 · Aktualisieren</button></h1>
-        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser suchen, ansehen &amp; umbenennen</p>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.80 · Aktualisieren</button></h1>
+        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser oder aus OneDrive suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
-    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <button id="helper-status-pill" type="button" onclick="checkWindowsHelper(false)" class="privacy-pill" style="cursor:pointer; background:#f8fafc; border-color:#cbd5e1; color:#475569;" title="Klicken zum Prüfen, ob Suchmaschine-Helfer.exe (ohne Python) läuft">
+    <div class="header-pills" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button id="onedrive-status-pill" type="button" onclick="openOneDriveModal()" class="privacy-pill od-pill" style="cursor:pointer;" title="Privates OneDrive verbinden oder wechseln (funktioniert auf iPhone, iPad &amp; PC)">
+        <span id="onedrive-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
+        <span id="onedrive-status-text">☁️ OneDrive</span>
+      </button>
+      <button id="helper-status-pill" type="button" onclick="checkWindowsHelper(false)" class="privacy-pill desktop-only-pill" style="cursor:pointer; background:#f8fafc; border-color:#cbd5e1; color:#475569;" title="Klicken zum Prüfen, ob Suchmaschine-Helfer.exe (ohne Python) läuft">
         <span id="helper-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
         <span id="helper-status-text">Windows-Helfer: Browser-Modus</span>
       </button>
-      <div class="privacy-pill" title="Alle Dateien bleiben auf deinem PC und werden niemals hochgeladen">
+      <div class="privacy-pill desktop-only-pill" title="Alle Dateien bleiben auf deinem PC oder direkt zwischen deinem Browser und OneDrive – kein Fremdserver">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
           <polyline points="9 12 11 14 15 10"/>
         </svg>
-        <span>100 % lokal – kein Upload</span>
+        <span>100 % direkt – kein Fremdserver</span>
       </div>
     </div>
   </header>
@@ -1096,7 +1244,7 @@
       <div class="section-header">
         <span class="section-title">1. Ordner &amp; Dokumenten-Suche</span>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:#334155; background:#f8fafc; border:1px solid #cbd5e1; border-radius:7px; padding:3px 9px; cursor:pointer; user-select:none;" title="Verhindert automatische OneDrive-/iCloud-Downloads beim Scannen: liest nur Ordner & Dateinamen blitzschnell ein – erst beim Anklicken einer Datei wird die Vorschau geladen (für OneDrive/iCloud automatisch aktiv)">
+          <label id="chk-cloud-safe-label" style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:#334155; background:#f8fafc; border:1px solid #cbd5e1; border-radius:7px; padding:3px 9px; cursor:pointer; user-select:none;" title="Verhindert automatische OneDrive-/iCloud-Downloads beim Scannen: liest nur Ordner & Dateinamen blitzschnell ein – erst beim Anklicken einer Datei wird die Vorschau geladen (für OneDrive/iCloud automatisch aktiv)">
             <input id="chk-cloud-safe" type="checkbox" style="margin:0; cursor:pointer;" onchange="onCloudSafeToggle(this.checked)">
             <span>☁️ Cloud-Schonmodus</span>
           </label>
@@ -1112,8 +1260,12 @@
           <span>Ordner wählen…</span>
         </button>
 
-        <button id="btn-pick-readonly" type="button" class="btn btn-lg" onclick="pickDirectoryReadOnly()" title="Notfall-Öffnen für von Chrome/Edge gesperrte Windows-Systemordner (z. B. C:\Desktop, C:\Downloads, C:\Dokumente) – 100 % lokal im Browser (trotz Windows-Text ‚Hochladen‘ wird nichts gesendet). Für normale Ordner bitte ‚Ordner wählen…‘ nutzen.">
+        <button id="btn-pick-readonly" type="button" class="btn btn-lg desktop-only-ctrl" onclick="pickDirectoryReadOnly()" title="Notfall-Öffnen für von Chrome/Edge gesperrte Windows-Systemordner (z. B. C:\Desktop, C:\Downloads, C:\Dokumente) – 100 % lokal im Browser (trotz Windows-Text ‚Hochladen‘ wird nichts gesendet). Für normale Ordner bitte ‚Ordner wählen…‘ nutzen.">
           <span>🛡️ Systemordner</span>
+        </button>
+
+        <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveModal()" title="Privates Microsoft OneDrive direkt verbinden &amp; durchsuchen (ideal für iPhone, iPad &amp; PC)">
+          <span>☁️ OneDrive</span>
         </button>
 
         <button id="btn-reopen-last" type="button" class="btn btn-soft btn-lg hidden" onclick="reopenLastDirectory()" title="Zuletzt gewählten Ordner mit einem Klick wieder öffnen">
@@ -1179,10 +1331,13 @@
     </section>
 
     <!-- BEREICH 2: Dateityp-, Zeit- & Größenfilter -->
-    <section class="section-card">
+    <section id="filter-section-card" class="section-card">
       <div class="section-header">
         <span class="section-title">2. Dateityp-, Zeit- &amp; Größenfilter</span>
-        <span class="section-hint">Filtert alle eingelesenen Dateien sofort live ohne neu zu scannen</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button id="btn-mobile-filter-toggle" type="button" class="btn mobile-only-btn" onclick="toggleMobileFilters()">⚙️ Filter anzeigen</button>
+          <span class="section-hint desktop-only-pill">Filtert alle eingelesenen Dateien sofort live ohne neu zu scannen</span>
+        </div>
       </div>
 
       <div class="filter-grid">
@@ -1338,6 +1493,7 @@
         <div id="preview-chrome" class="preview-chrome">
         <div class="preview-head">
           <div class="preview-title-row">
+            <button id="btn-mobile-preview-back" type="button" class="btn btn-primary mobile-preview-back-btn" onclick="closeMobilePreview()" title="Zurück zur Dateiliste">← Zurück</button>
             <div class="preview-title-wrap">
               <div id="preview-title" class="preview-title">Dateivorschau</div>
               <div id="preview-subpath" class="preview-subpath">Keine Datei ausgewählt</div>
@@ -1546,11 +1702,93 @@
     </div>
   </div>
 
+  <!-- Modal: Privates OneDrive verbinden & Ordner wählen -->
+  <div id="modal-onedrive" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('modal-onedrive')">
+    <div class="modal-card" style="max-width:560px;">
+      <div class="modal-head">
+        <h2>☁️ Privates OneDrive</h2>
+        <button type="button" class="btn" onclick="closeModal('modal-onedrive')">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Ansicht A: Noch nicht angemeldet -->
+        <div id="od-setup-view" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="font-size:12.5px; color:#334155; line-height:1.5;">
+            Verbinde dein <strong>privates Microsoft OneDrive</strong> direkt mit dieser App (ideal für <strong>iPhone, iPad &amp; PC</strong>). Alle Anfragen laufen direkt zwischen deinem Gerät und Microsoft – <strong>kein Fremdserver</strong>.
+          </div>
+
+          <div class="form-field">
+            <label for="od-client-id-input">Microsoft App-ID (Client-ID) – einmalig eintragen:</label>
+            <input id="od-client-id-input" type="text" placeholder="z. B. 12345678-abcd-1234-ef00-1234567890ab" autocomplete="off" spellcheck="false">
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="odStartLogin()">☁️ Mit OneDrive anmelden</button>
+          </div>
+
+          <details id="od-setup-details" class="od-step-box" open>
+            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Kostenlose Microsoft Client-ID in 3 Minuten erstellen (einmalig)</summary>
+            <ol>
+              <li>Öffne das Microsoft App-Portal: <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener" style="color:#2563eb; font-weight:600;">Azure App-Registrierungen öffnen ↗</a> (mit deinem normalen privaten Microsoft-Konto anmelden – kostenlos, keine Kreditkarte nötig).</li>
+              <li>Klicke auf <strong>„Neue Registrierung“</strong> → Name z. B. <code>Dokumenten-Suche</code> → bei <em>Unterstützte Kontotypen</em> wählen: <strong>„Nur persönliche Microsoft-Konten“</strong>.</li>
+              <li>Bei <em>Umleitungs-URI (optional)</em> Plattform <strong>„Single-Page-Anwendung (SPA)“</strong> wählen und genau diese Adresse eintragen:
+                <div class="od-uri-row">
+                  <span id="od-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
+                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="odCopyRedirectUri()">📋 Kopieren</button>
+                </div>
+              </li>
+              <li>Auf <strong>„Registrieren“</strong> klicken → die angezeigte <strong>„Anwendungs-ID (Client-ID)“</strong> oben einfügen → <strong>„Mit OneDrive anmelden“</strong>.</li>
+            </ol>
+          </details>
+        </div>
+
+        <!-- Ansicht B: Angemeldet -->
+        <div id="od-connected-view" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:10px; padding:10px 12px; flex-wrap:wrap;">
+            <div style="min-width:0;">
+              <div style="font-size:13px; font-weight:700; color:#065f46;" id="od-account-name">☁️ Verbunden mit OneDrive</div>
+              <div style="font-size:11.5px; color:#047857; overflow:hidden; text-overflow:ellipsis;" id="od-account-email"></div>
+            </div>
+            <button type="button" class="btn btn-danger-soft" style="height:30px; font-size:12px;" onclick="odSignOut()">Abmelden</button>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="closeModal('modal-onedrive'); scanOneDriveFolder('root', 'OneDrive');">☁️ Ganzes OneDrive einlesen</button>
+            <button type="button" class="btn btn-lg" onclick="odCopyIphoneSetupLink()" title="Kopiert einen Link mit deiner Client-ID fürs iPhone – dort nur antippen &amp; anmelden, kein Abtippen nötig">📱 iPhone-Link kopieren</button>
+          </div>
+
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+              <span style="font-size:12px; font-weight:700; color:#334155;">Oder einzelnen OneDrive-Ordner wählen:</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button id="od-picker-up" type="button" class="btn" style="height:27px; padding:0 9px; font-size:12px;" disabled onclick="odPickerGoUp()">↑ Hoch</button>
+                <button id="od-picker-pick-cur" type="button" class="btn btn-soft" style="height:27px; padding:0 9px; font-size:12px;" onclick="odPickerConfirmCurrent()">✓ Diesen Ordner einlesen</button>
+              </div>
+            </div>
+            <div id="od-picker-path" style="font-size:12px; font-weight:600; color:#1d4ed8; margin-bottom:6px;">☁️ OneDrive</div>
+            <div id="od-picker-list" class="od-folder-list">
+              <div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade OneDrive-Ordner…</div>
+            </div>
+          </div>
+
+          <div class="od-step-box" style="font-size:11.5px;">
+            <strong>📱 Tipp fürs iPhone:</strong> Öffne die Seite in Safari → unten auf <strong>Teilen</strong> → <strong>„Zum Home-Bildschirm“</strong>. So startet Dokumenten-Suche Pro wie eine echte iPhone-App im Vollbild.
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" onclick="closeModal('modal-onedrive')">Schließen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="explorer-folder-popup" class="explorer-popup hidden" role="menu"></div>
   <div id="toast-box"></div>
 
   <script>
     const state = {
+      sourceMode: 'local', // 'local' | 'onedrive'
+      oneDriveRootId: '',
+      oneDriveRootName: '',
       rootHandle: null,
       rootNativePath: '',
       rootName: '',
@@ -2397,6 +2635,10 @@
         }
       }
       if (!preserveAwaitingSearch) state.awaitingSearch = false;
+      state.sourceMode = 'local';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      document.body.classList.remove('source-onedrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -2797,6 +3039,10 @@
       state.rootName = '';
       state.activeDrive = '';
       state.basePathPrefix = '';
+      state.sourceMode = 'local';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      document.body.classList.remove('source-onedrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -2929,6 +3175,10 @@
           if (permR !== 'granted') return false;
         }
       }
+      state.sourceMode = 'local';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      document.body.classList.remove('source-onedrive');
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -3003,10 +3253,28 @@
     }
 
     async function initLastDirectoryOnStartup() {
-      const hasHelper = await checkWindowsHelper(true);
+      initMobileDeviceMode();
+      const odHandled = await odHandleStartupAuth();
+      odUpdateStatusPill();
+
+      const hasHelper = isIosOrMobileDevice() ? false : await checkWindowsHelper(true);
       savedFoldersList = await loadSavedFoldersList();
       renderSavedFoldersRow();
       _highlightDriveButtons();
+
+      if (odHandled) return;
+
+      // Auf iPhone/Mobilgerät (oder wenn zuletzt OneDrive genutzt wurde): OneDrive automatisch einlesen
+      if (odIsSignedIn()) {
+        let lastOd = null;
+        try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        if (isIosOrMobileDevice() || (!hasHelper && lastOd)) {
+          const rid = (lastOd && lastOd.id) || 'root';
+          const rname = (lastOd && lastOd.name) || 'OneDrive';
+          await scanOneDriveFolder(rid, rname, false);
+          return;
+        }
+      }
 
       if (hasHelper) {
         let lastNat = '';
@@ -3210,6 +3478,10 @@
     }
 
     async function rescanCurrentFolder() {
+      if (state.sourceMode === 'onedrive') {
+        await scanOneDriveFolder(state.oneDriveRootId || 'root', state.oneDriveRootName || 'OneDrive', false);
+        return;
+      }
       if (!savedFoldersList || savedFoldersList.length === 0) {
         await resetLoadedWorkspace(true);
         return;
@@ -3242,6 +3514,10 @@
     }
 
     async function scanMultipleEntries(entriesList, titleLabel, activeDriveLetter = 'ALL', preserveAwaitingSearch = false) {
+      state.sourceMode = 'local';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      document.body.classList.remove('source-onedrive');
       if (!preserveAwaitingSearch) state.awaitingSearch = false;
       const cleanList = _dedupeNestedEntries(entriesList || []);
       if (!cleanList.length) {
@@ -4575,7 +4851,7 @@
       } else {
         const pcSpan = document.createElement('span');
         pcSpan.className = 'addr-crumb-btn active';
-        pcSpan.textContent = 'Dieser PC';
+        pcSpan.textContent = state.sourceMode === 'onedrive' ? '☁️ Cloud' : 'Dieser PC';
         containerEl.appendChild(pcSpan);
         addSep();
       }
@@ -5088,6 +5364,7 @@
         tdAct.onclick = e => e.stopPropagation();
 
         if (item.isFolder) {
+          const isOdMode = state.sourceMode === 'onedrive';
           const btnOpenDir = document.createElement('button');
           btnOpenDir.type = 'button';
           btnOpenDir.className = 'icon-btn';
@@ -5100,40 +5377,48 @@
           btnExpDir.className = 'icon-btn';
           const fullDir = formatFullFolderPath(item.fullPath);
           const dispFullDir = toGermanDisplayPath(fullDir);
-          btnExpDir.title = hasFullWindowsPath(fullDir)
-            ? `Im Windows Explorer öffnen:\n${dispFullDir}`
-            : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)';
-          btnExpDir.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
-          btnExpDir.textContent = '🗂️';
+          btnExpDir.title = isOdMode
+            ? `In OneDrive öffnen:\n${dispFullDir}`
+            : (hasFullWindowsPath(fullDir)
+              ? `Im Windows Explorer öffnen:\n${dispFullDir}`
+              : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)');
+          btnExpDir.style.opacity = (isOdMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnExpDir.textContent = isOdMode ? '☁️' : '🗂️';
           btnExpDir.onclick = () => openInWindowsExplorer(item);
 
           const btnCopy = document.createElement('button');
           btnCopy.type = 'button';
           btnCopy.className = 'icon-btn';
           btnCopy.title = getCopyPathTooltip(item);
-          btnCopy.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
+          btnCopy.style.opacity = (isOdMode || hasFullWindowsPath(fullDir)) ? '' : '0.45';
           btnCopy.textContent = '📋';
           btnCopy.onclick = () => copyFilePath(item);
 
-          const isSavedDir = !!_findSavedEntryForFolder(item);
-          const btnBookmark = document.createElement('button');
-          btnBookmark.type = 'button';
-          btnBookmark.className = 'icon-btn' + (isSavedDir ? ' bookmarked' : '');
-          btnBookmark.title = isSavedDir
-            ? `„${item.name}“ ist gemerkt (Klicken zum Entfernen aus Gemerkte Ordner)`
-            : `Ordner „${item.name}“ in „Gemerkte Ordner“ speichern`;
-          btnBookmark.textContent = isSavedDir ? '★' : '☆';
-          btnBookmark.onclick = () => toggleBookmarkFolderItem(item);
+          if (isOdMode) {
+            tdAct.append(btnOpenDir, btnExpDir, btnCopy);
+          } else {
+            const isSavedDir = !!_findSavedEntryForFolder(item);
+            const btnBookmark = document.createElement('button');
+            btnBookmark.type = 'button';
+            btnBookmark.className = 'icon-btn' + (isSavedDir ? ' bookmarked' : '');
+            btnBookmark.title = isSavedDir
+              ? `„${item.name}“ ist gemerkt (Klicken zum Entfernen aus Gemerkte Ordner)`
+              : `Ordner „${item.name}“ in „Gemerkte Ordner“ speichern`;
+            btnBookmark.textContent = isSavedDir ? '★' : '☆';
+            btnBookmark.onclick = () => toggleBookmarkFolderItem(item);
 
-          tdAct.append(btnOpenDir, btnExpDir, btnCopy, btnBookmark);
+            tdAct.append(btnOpenDir, btnExpDir, btnCopy, btnBookmark);
+          }
         } else {
+          const isOdItem = !!(item.oneDriveId || state.sourceMode === 'onedrive');
           const fullDir = formatFullFolderPath(item.dir);
           const dispFullDir = toGermanDisplayPath(fullDir);
-          const canOpenApp = !!(helperState.available && (item.nativePath || hasFullWindowsPath(fullDir)));
+          const canOpenApp = !isOdItem && !!(helperState.available && (item.nativePath || hasFullWindowsPath(fullDir)));
 
           const btnApp = document.createElement('button');
           btnApp.type = 'button';
           btnApp.className = 'icon-btn';
+          if (isOdItem) btnApp.classList.add('hidden');
           btnApp.disabled = !canOpenApp;
           btnApp.title = canOpenApp
             ? `Direkt in Windows-Standard-App öffnen:\n${dispFullDir}\\${item.name}`
@@ -5144,18 +5429,20 @@
           const btnExp = document.createElement('button');
           btnExp.type = 'button';
           btnExp.className = 'icon-btn';
-          btnExp.title = hasFullWindowsPath(fullDir)
-            ? `Im Windows Explorer öffnen & markieren:\n${dispFullDir}\\${item.name}`
-            : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)';
-          btnExp.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
-          btnExp.textContent = '📂';
+          btnExp.title = isOdItem
+            ? `In OneDrive öffnen:\n${dispFullDir}\\${item.name}`
+            : (hasFullWindowsPath(fullDir)
+              ? `Im Windows Explorer öffnen & markieren:\n${dispFullDir}\\${item.name}`
+              : 'Im Windows Explorer öffnen (erst Basis-Pfad eintragen)');
+          btnExp.style.opacity = (isOdItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
+          btnExp.textContent = isOdItem ? '☁️' : '📂';
           btnExp.onclick = () => openInWindowsExplorer(item);
 
           const btnCopy = document.createElement('button');
           btnCopy.type = 'button';
           btnCopy.className = 'icon-btn';
           btnCopy.title = getCopyPathTooltip(item);
-          btnCopy.style.opacity = hasFullWindowsPath(fullDir) ? '' : '0.45';
+          btnCopy.style.opacity = (isOdItem || hasFullWindowsPath(fullDir)) ? '' : '0.45';
           btnCopy.textContent = '📋';
           btnCopy.onclick = () => copyFilePath(item);
 
@@ -5240,7 +5527,11 @@
     function handleRowClick(e, item) {
       if (item.isFolder) {
         state.lastSelectedId = item.id;
-        showFolderPreview(item);
+        if (window.innerWidth <= 900) {
+          openFolderFromSearch(item.fullPath);
+        } else {
+          showFolderPreview(item);
+        }
         return;
       }
       if (e.shiftKey) {
@@ -5374,6 +5665,13 @@
     }
 
     async function getFileObject(item) {
+      if (item && item.oneDriveId) {
+        const dlUrl = await odGetDownloadUrl(item.oneDriveId);
+        const resp = await fetch(dlUrl);
+        if (!resp.ok) throw new Error(`OneDrive-Datei konnte nicht geladen werden (HTTP ${resp.status})`);
+        const blob = await resp.blob();
+        return new File([blob], item.name, { type: blob.type || getMimeForExt(getExt(item.name)) || '', lastModified: item.mtime || Date.now() });
+      }
       if (item && item.nativePath && helperState.available) {
         const url = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
         const resp = await fetch(url);
@@ -5794,6 +6092,63 @@
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
 
+      // Touch-Steuerung fürs iPhone/iPad (1-Finger-Verschieben & 2-Finger-Pinch-Zoom)
+      let touchMode = '';
+      let pinchStartDist = 0;
+      let pinchStartScale = 1;
+      let lastTapTime = 0;
+      const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+      stage.addEventListener('touchstart', e => {
+        if (e.target.closest && e.target.closest('.preview-zoom-pill')) return;
+        if (e.touches.length === 2) {
+          e.preventDefault();
+          touchMode = 'pinch';
+          pinchStartDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+          pinchStartScale = scale;
+        } else if (e.touches.length === 1) {
+          const now = Date.now();
+          if (now - lastTapTime < 280) {
+            e.preventDefault();
+            lastTapTime = 0;
+            const rect = stage.getBoundingClientRect();
+            const lx = e.touches[0].clientX - rect.left;
+            const ly = e.touches[0].clientY - rect.top;
+            if (Math.abs(scale - initialScale) < 0.06) setZoom(Math.max(initialScale * 2, 1.5), lx, ly, true);
+            else resetToFit(true);
+            return;
+          }
+          lastTapTime = now;
+          touchMode = 'pan';
+          didMove = false;
+          startX = e.touches[0].clientX - posX;
+          startY = e.touches[0].clientY - posY;
+        }
+      }, { passive: false });
+
+      stage.addEventListener('touchmove', e => {
+        if (touchMode === 'pinch' && e.touches.length === 2) {
+          e.preventDefault();
+          const d = touchDist(e.touches[0], e.touches[1]);
+          const rect = stage.getBoundingClientRect();
+          const mx = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+          const my = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+          setZoom(pinchStartScale * (d / pinchStartDist), mx, my, false);
+        } else if (touchMode === 'pan' && e.touches.length === 1) {
+          const st = stageSize();
+          const sz = imgSize();
+          if (sz.w * scale > st.w + 2 || sz.h * scale > st.h + 2) {
+            e.preventDefault();
+            didMove = true;
+            posX = e.touches[0].clientX - startX;
+            posY = e.touches[0].clientY - startY;
+            updateTransform(false);
+          }
+        }
+      }, { passive: false });
+
+      stage.addEventListener('touchend', () => { touchMode = ''; });
+
       stage.addEventListener('click', e => {
         if (e.target.closest && e.target.closest('.preview-zoom-pill')) return;
         if (didMove) return;
@@ -6063,8 +6418,11 @@
       if (ext !== 'mp3') return null;
       try {
         const readPrefix = async (maxBytes) => {
-          if (item.nativePath && helperState.available) {
-            const resp = await fetch(`${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`);
+          if (item.oneDriveId || (item.nativePath && helperState.available)) {
+            const url = item.oneDriveId
+              ? await odGetDownloadUrl(item.oneDriveId)
+              : `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
+            const resp = await fetch(url);
             if (!resp.ok) return null;
             if (resp.body && typeof resp.body.getReader === 'function') {
               const reader = resp.body.getReader();
@@ -6213,7 +6571,9 @@
         const coverItem = _findAlbumCoverForAudio(item);
         if (coverItem) {
           coverName = coverItem.name || '';
-          if (coverItem.nativePath && helperState.available) {
+          if (coverItem.oneDriveId) {
+            try { coverUrl = await odGetDownloadUrl(coverItem.oneDriveId); } catch (_) {}
+          } else if (coverItem.nativePath && helperState.available) {
             coverUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(coverItem.nativePath)}`;
           } else {
             try {
@@ -6279,8 +6639,26 @@
       document.getElementById('btn-preview-dl').disabled = false;
       document.getElementById('btn-preview-rename').disabled = !state.canWrite;
       const btnPrevDel = document.getElementById('btn-preview-delete'); if (btnPrevDel) btnPrevDel.disabled = !state.canWrite;
+      if (window.innerWidth <= 900) openMobilePreview();
 
       try {
+        // Direktes Audio- & Video-Streaming aus OneDrive (sofortiges Abspielen auf iPhone/PC ohne Komplett-Download in den RAM!)
+        if (item.oneDriveId && (EXT_AUDIO.has(ext) || EXT_VIDEO.has(ext))) {
+          body.innerHTML = '<div class="empty-box"><div>Lade OneDrive-Stream…</div></div>';
+          const streamUrl = await odGetDownloadUrl(item.oneDriveId);
+          if (mySeq !== state.pdfLoadSeq) return;
+          if (EXT_AUDIO.has(ext)) {
+            await _renderAudioPreview(body, item, streamUrl, mySeq);
+          } else {
+            body.innerHTML = `
+              <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; width:100%; padding:14px; background:#0f172a; border-radius:8px;">
+                <video controls playsinline style="max-width:100%; max-height:calc(100vh - 200px); border-radius:6px; outline:none; box-shadow:0 4px 14px rgba(0,0,0,0.4);" src="${streamUrl}"></video>
+                <div style="margin-top:10px; color:#cbd5e1; font-size:12px; font-weight:600; text-align:center;">${escapeHtml(item.name)} (${formatBytes(item.size)})</div>
+              </div>`;
+          }
+          return;
+        }
+
         // Direktes Audio-Streaming über Windows-Helfer (inkl. automatischem Folder-/Cover-Bild!)
         if (EXT_AUDIO.has(ext) && item.nativePath && helperState.available) {
           const streamUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
@@ -6452,6 +6830,10 @@
 
     function getCopyPathTooltip(item) {
       if (!item) return 'Keine Datei ausgewählt';
+      if (state.sourceMode === 'onedrive' || item.oneDriveId) {
+        const odPath = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
+        return `OneDrive-Pfad in Zwischenablage kopieren:\n${odPath}`;
+      }
       const p = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
       const disp = toGermanDisplayPath(p);
       if (hasFullWindowsPath(p)) {
@@ -6474,7 +6856,8 @@
         return;
       }
       const p = toGermanDisplayPath(formatFullFolderPath(item.isFolder ? item.fullPath : item.dir));
-      const hasFull = hasFullWindowsPath(p);
+      const isOd = !!(state.sourceMode === 'onedrive' || item.oneDriveId);
+      const hasFull = isOd || hasFullWindowsPath(p);
       btn.disabled = false;
       btn.style.opacity = hasFull ? '' : '0.55';
       btn.title = getCopyPathTooltip(item);
@@ -6482,9 +6865,12 @@
       if (btnExp) {
         btnExp.disabled = false;
         btnExp.style.opacity = hasFull ? '' : '0.55';
-        btnExp.title = hasFull
-          ? (item.isFolder ? `Im Windows Explorer öffnen:\n${p}` : `Im Windows Explorer öffnen & markieren:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`)
-          : 'Kein vollständiger Windows-Pfad – bitte oben rechts einmalig den Basis-Pfad eintragen';
+        btnExp.textContent = isOd ? '☁️ In OneDrive' : '📂 Explorer';
+        btnExp.title = isOd
+          ? 'In OneDrive Web / App öffnen'
+          : (hasFull
+            ? (item.isFolder ? `Im Windows Explorer öffnen:\n${p}` : `Im Windows Explorer öffnen & markieren:\n${p.replace(/[\\/]+$/, '')}\\${item.name}`)
+            : 'Kein vollständiger Windows-Pfad – bitte oben rechts einmalig den Basis-Pfad eintragen');
       }
       const btnApp = document.getElementById('btn-preview-open-app');
       if (btnApp) {
@@ -6522,8 +6908,27 @@
       toast(`📂 Öffne im Windows Explorer:\n${targetWinPath}`, 'ok');
     }
 
-    function openInWindowsExplorer(item) {
+    async function openInWindowsExplorer(item) {
       if (!item) return;
+      if (item.oneDriveId || state.sourceMode === 'onedrive') {
+        try {
+          let webUrl = item.oneDriveWebUrl || '';
+          if (!webUrl && item.oneDriveId) {
+            const meta = await odGraphJson(`/me/drive/items/${encodeURIComponent(item.oneDriveId)}?$select=webUrl`);
+            webUrl = (meta && meta.webUrl) || '';
+            if (webUrl) item.oneDriveWebUrl = webUrl;
+          }
+          if (webUrl) {
+            window.open(webUrl, '_blank', 'noopener');
+            toast('☁️ In OneDrive geöffnet', 'ok');
+          } else {
+            window.open('https://onedrive.live.com/', '_blank', 'noopener');
+          }
+        } catch (err) {
+          toast(`OneDrive-Link konnte nicht geöffnet werden: ${err.message}`, 'err');
+        }
+        return;
+      }
       const folderPart = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
       if (!hasFullWindowsPath(folderPart)) {
         const bp = document.getElementById('base-path-prefix');
@@ -6596,6 +7001,16 @@
 
     async function copyFilePath(item) {
       const folderPart = formatFullFolderPath(item.isFolder ? item.fullPath : item.dir);
+      if (state.sourceMode === 'onedrive' || item.oneDriveId) {
+        const textToCopy = item.isFolder ? folderPart : `${folderPart}\\${item.name}`;
+        try {
+          await navigator.clipboard.writeText(textToCopy);
+          toast(`OneDrive-Pfad kopiert: ${textToCopy}`, 'ok');
+        } catch (_) {
+          toast(`Pfad: ${textToCopy}`, 'info');
+        }
+        return;
+      }
       if (!hasFullWindowsPath(folderPart)) {
         const bp = document.getElementById('base-path-prefix');
         if (bp) {
@@ -6627,6 +7042,18 @@
       const item = state.allFiles.find(x => x.id === state.activeId);
       if (!item) return;
       try {
+        if (item.oneDriveId) {
+          const dlUrl = await odGetDownloadUrl(item.oneDriveId);
+          const a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = item.name;
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          toast(`Download gestartet: ${item.name}`, 'ok');
+          return;
+        }
         const file = await getFileObject(item);
         const url = URL.createObjectURL(file);
         const a = document.createElement('a');
@@ -6700,6 +7127,13 @@
       } catch (_) {}
 
       try {
+        // OneDrive-Dateien im neuen Tab (Video/Audio/PDF direkt per Download-URL oder Web-Link)
+        if (item.oneDriveId && (isVideo || isAudio)) {
+          const dlUrl = await odGetDownloadUrl(item.oneDriveId);
+          newWin.location.replace(dlUrl);
+          return;
+        }
+
         // Über Windows-Helfer: PDF/Video/Audio direkt per /api/view/<Dateiname_01.ext> öffnen
         // (keine Mixed-Content-Blockade von https://, echter Tab-Titel & Speichername _01/_02, sofortiges Streaming!)
         if (item.nativePath && helperState.available && (ext === 'pdf' || isVideo || isAudio)) {
@@ -7379,7 +7813,15 @@
 
       for (const it of toDelete) {
         try {
-          if (it.nativePath && helperState.available) {
+          if (it.oneDriveId) {
+            await odGraphRequest(`/me/drive/items/${encodeURIComponent(it.oneDriveId)}`, { method: 'DELETE' });
+            _odUrlCache.delete(it.oneDriveId);
+            successCount++;
+            const idx = state.allFiles.findIndex(f => f.id === it.id);
+            if (idx !== -1) state.allFiles.splice(idx, 1);
+            state.selectedIds.delete(it.id);
+            if (state.activeId === it.id) clearActivePreview();
+          } else if (it.nativePath && helperState.available) {
             const resp = await fetch(`${HELPER_BASE}/api/delete`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -7439,6 +7881,18 @@
       const newName = sanitizeFileNameWithExt(newNameRaw, origExt);
       if (!newName) throw new Error('Ungültiger Dateiname.');
       if (newName === item.name) return false;
+
+      if (item.oneDriveId) {
+        await odGraphJson(`/me/drive/items/${encodeURIComponent(item.oneDriveId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName })
+        });
+        _odUrlCache.delete(item.oneDriveId);
+        item.name = newName;
+        item.relPath = item.dir === '(Hauptordner)' ? newName : `${item.dir}\\${newName}`;
+        return true;
+      }
 
       if (item.nativePath && helperState.available) {
         const resp = await fetch(`${HELPER_BASE}/api/rename`, {
@@ -7589,6 +8043,642 @@
       location.reload();
     }
 
+    /* =========================================================================
+       iPhone / Mobil-Layout & Privates Microsoft OneDrive (OAuth 2.0 PKCE + Graph)
+       ========================================================================= */
+    const OD_STORAGE_CLIENT_ID = 'pdf_suche_od_client_id_v1';
+    const OD_STORAGE_AUTH = 'pdf_suche_od_auth_v1';
+    const OD_STORAGE_PKCE = 'pdf_suche_od_pkce_v1';
+    const OD_STORAGE_LAST_ROOT = 'pdf_suche_od_last_root_v1';
+    const OD_SCOPES = 'Files.ReadWrite offline_access User.Read';
+    const _odUrlCache = new Map();
+    const _odPickerState = { trail: [{ id: 'root', name: 'OneDrive' }] };
+
+    function isIosOrMobileDevice() {
+      const ua = navigator.userAgent || '';
+      const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isSmallTouch = window.innerWidth <= 900 && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+      return isIos || (isSmallTouch && !window.showDirectoryPicker);
+    }
+
+    function initMobileDeviceMode() {
+      const mob = isIosOrMobileDevice();
+      document.body.classList.toggle('is-ios-mobile', mob);
+      const filterCard = document.getElementById('filter-section-card');
+      const toggleBtn = document.getElementById('btn-mobile-filter-toggle');
+      if (window.innerWidth <= 900 && filterCard) {
+        filterCard.classList.add('mobile-collapsed');
+        if (toggleBtn) toggleBtn.textContent = '⚙️ Filter anzeigen';
+      }
+      if (mob) {
+        const hint = document.getElementById('folder-hint');
+        if (hint && !state.rootName) {
+          hint.textContent = odIsSignedIn()
+            ? 'Tippe auf „☁️ OneDrive“, um deine Dateien einzulesen'
+            : 'Tippe auf „☁️ OneDrive“, um dein privates OneDrive zu verbinden';
+        }
+        const tbody = document.getElementById('file-tbody');
+        if (tbody && state.allFiles.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Privates OneDrive verbinden</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong>, um deine PDFs, Fotos, Musik &amp; Dokumente direkt auf dem iPhone zu durchsuchen.</div></div></td></tr>';
+        }
+      }
+    }
+
+    function toggleMobileFilters() {
+      const card = document.getElementById('filter-section-card');
+      const btn = document.getElementById('btn-mobile-filter-toggle');
+      if (!card) return;
+      const collapsed = card.classList.toggle('mobile-collapsed');
+      if (btn) btn.textContent = collapsed ? '⚙️ Filter anzeigen' : '⚙️ Filter ausblenden';
+    }
+
+    function openMobilePreview() {
+      if (window.innerWidth > 900) return;
+      const card = document.getElementById('preview-card');
+      if (card) card.classList.add('mobile-open');
+      document.body.classList.add('mobile-preview-open');
+      if (state.pdfDoc) schedulePdfRerender(80);
+    }
+
+    function closeMobilePreview() {
+      const card = document.getElementById('preview-card');
+      if (card) card.classList.remove('mobile-open');
+      document.body.classList.remove('mobile-preview-open');
+      const audioEl = document.getElementById('preview-audio-player');
+      if (audioEl && !audioEl.paused) { try { audioEl.pause(); } catch (_) {} }
+      const vidEl = document.querySelector('#preview-body video');
+      if (vidEl && !vidEl.paused) { try { vidEl.pause(); } catch (_) {} }
+    }
+
+    function odGetRedirectUri() {
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        return `${location.origin}${location.pathname}`;
+      }
+      return 'https://charlywyss-beep.github.io/Datei-Suchmaschine/';
+    }
+
+    function odLoadAuth() {
+      try {
+        const raw = localStorage.getItem(OD_STORAGE_AUTH);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    }
+
+    function odSaveAuth(obj) {
+      try {
+        if (!obj) localStorage.removeItem(OD_STORAGE_AUTH);
+        else localStorage.setItem(OD_STORAGE_AUTH, JSON.stringify(obj));
+      } catch (_) {}
+      odUpdateStatusPill();
+    }
+
+    function odIsSignedIn() {
+      const a = odLoadAuth();
+      return !!(a && (a.accessToken || a.refreshToken));
+    }
+
+    function odGetSavedClientId() {
+      try { return (localStorage.getItem(OD_STORAGE_CLIENT_ID) || '').trim(); } catch (_) { return ''; }
+    }
+
+    function odSaveClientId(cid) {
+      try { localStorage.setItem(OD_STORAGE_CLIENT_ID, (cid || '').trim()); } catch (_) {}
+    }
+
+    function odUpdateStatusPill() {
+      const pill = document.getElementById('onedrive-status-pill');
+      const dot = document.getElementById('onedrive-status-dot');
+      const txt = document.getElementById('onedrive-status-text');
+      if (!pill || !dot || !txt) return;
+      const auth = odLoadAuth();
+      if (auth && (auth.accessToken || auth.refreshToken)) {
+        pill.classList.add('connected');
+        dot.style.background = '#10b981';
+        const shortName = (auth.userName || auth.userEmail || 'Verbunden').split(/\s+/)[0];
+        txt.textContent = `☁️ OneDrive: ${shortName}`;
+      } else {
+        pill.classList.remove('connected');
+        dot.style.background = '#94a3b8';
+        txt.textContent = '☁️ OneDrive';
+      }
+    }
+
+    function odBase64Url(bytes) {
+      let bin = '';
+      bytes.forEach(b => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function odRandomVerifier() {
+      const arr = new Uint8Array(48);
+      crypto.getRandomValues(arr);
+      return odBase64Url(arr);
+    }
+
+    async function odPkceChallenge(verifier) {
+      const data = new TextEncoder().encode(verifier);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return odBase64Url(new Uint8Array(digest));
+    }
+
+    function openOneDriveModal() {
+      const uriEl = document.getElementById('od-redirect-uri-text');
+      if (uriEl) uriEl.textContent = odGetRedirectUri();
+      const cidInp = document.getElementById('od-client-id-input');
+      const savedCid = odGetSavedClientId();
+      if (cidInp && savedCid) cidInp.value = savedCid;
+
+      const setupView = document.getElementById('od-setup-view');
+      const connView = document.getElementById('od-connected-view');
+      const auth = odLoadAuth();
+      const signedIn = !!(auth && (auth.accessToken || auth.refreshToken));
+
+      if (setupView) setupView.classList.toggle('hidden', signedIn);
+      if (connView) connView.classList.toggle('hidden', !signedIn);
+
+      if (signedIn) {
+        const nameEl = document.getElementById('od-account-name');
+        const mailEl = document.getElementById('od-account-email');
+        if (nameEl) nameEl.textContent = `☁️ ${auth.userName || 'Privates OneDrive verbunden'}`;
+        if (mailEl) mailEl.textContent = auth.userEmail || 'Microsoft-Konto aktiv';
+        _odPickerState.trail = [{ id: 'root', name: 'OneDrive' }];
+        odPickerLoad('root', 'OneDrive', false);
+      } else {
+        const det = document.getElementById('od-setup-details');
+        if (det && savedCid) det.open = false;
+      }
+
+      document.getElementById('modal-onedrive').classList.remove('hidden');
+    }
+
+    async function odCopyRedirectUri() {
+      const uri = odGetRedirectUri();
+      try {
+        await navigator.clipboard.writeText(uri);
+        toast('Redirect-URI kopiert!', 'ok');
+      } catch (_) {
+        toast(uri, 'info');
+      }
+    }
+
+    async function odCopyIphoneSetupLink() {
+      const cid = odGetSavedClientId();
+      if (!cid) { toast('Keine Client-ID gespeichert.', 'err'); return; }
+      const base = odGetRedirectUri();
+      const link = `${base}#od_cid=${encodeURIComponent(cid)}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast('📱 iPhone-Link kopiert! Einfach per Mail/WhatsApp/Notiz ans iPhone senden & antippen.', 'ok');
+      } catch (_) {
+        window.prompt('Diesen Link auf dem iPhone in Safari öffnen:', link);
+      }
+    }
+
+    async function odStartLogin() {
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        toast('OneDrive-Login funktioniert nur über https:// (öffne https://charlywyss-beep.github.io/Datei-Suchmaschine/).', 'err');
+        return;
+      }
+      const inp = document.getElementById('od-client-id-input');
+      const clientId = ((inp && inp.value) || odGetSavedClientId() || '').trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId)) {
+        toast('Bitte zuerst eine gültige Microsoft Client-ID eintragen (Format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).', 'err');
+        if (inp) inp.focus();
+        return;
+      }
+      odSaveClientId(clientId);
+
+      const verifier = odRandomVerifier();
+      const challenge = await odPkceChallenge(verifier);
+      const stateNonce = odRandomVerifier().slice(0, 24);
+      const redirectUri = odGetRedirectUri();
+
+      try {
+        localStorage.setItem(OD_STORAGE_PKCE, JSON.stringify({
+          verifier, state: stateNonce, clientId, redirectUri, ts: Date.now()
+        }));
+      } catch (_) {}
+
+      const params = new URLSearchParams({
+        client_id: clientId,
+        response_type: 'code',
+        redirect_uri: redirectUri,
+        response_mode: 'query',
+        scope: OD_SCOPES,
+        state: stateNonce,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        prompt: 'select_account'
+      });
+      location.assign(`https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?${params.toString()}`);
+    }
+
+    async function odHandleStartupAuth() {
+      // 1) 1-Klick iPhone-Einrichtungslink (#od_cid=<GUID>) übernehmen
+      try {
+        const hash = location.hash || '';
+        const m = hash.match(/od_cid=([0-9a-f-]{36})/i);
+        if (m && m[1]) {
+          odSaveClientId(m[1]);
+          history.replaceState(null, '', location.pathname + location.search);
+          toast('☁️ OneDrive Client-ID übernommen! Jetzt auf „Mit OneDrive anmelden“ tippen.', 'ok');
+          if (!odIsSignedIn()) {
+            setTimeout(() => openOneDriveModal(), 150);
+          }
+        }
+      } catch (_) {}
+
+      // 2) OAuth-Callback (?code=...&state=...) verarbeiten
+      const sp = new URLSearchParams(location.search);
+      const err = sp.get('error');
+      const code = sp.get('code');
+      const retState = sp.get('state');
+      if (!err && !code) return false;
+
+      // URL sofort sauber halten
+      try {
+        const cleanUrl = `${location.origin}${location.pathname}`;
+        history.replaceState(null, '', cleanUrl);
+      } catch (_) {}
+
+      if (err) {
+        const desc = sp.get('error_description') || err;
+        toast(`OneDrive-Anmeldung abgebrochen: ${desc}`, 'err');
+        return false;
+      }
+
+      let pkce = null;
+      try { pkce = JSON.parse(localStorage.getItem(OD_STORAGE_PKCE) || 'null'); } catch (_) {}
+      try { localStorage.removeItem(OD_STORAGE_PKCE); } catch (_) {}
+
+      if (!pkce || !pkce.verifier || pkce.state !== retState) {
+        toast('OneDrive-Sitzung abgelaufen – bitte erneut anmelden.', 'err');
+        return false;
+      }
+
+      try {
+        toast('☁️ Schließe OneDrive-Anmeldung ab…', 'info');
+        const body = new URLSearchParams({
+          client_id: pkce.clientId,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: pkce.redirectUri,
+          code_verifier: pkce.verifier,
+          scope: OD_SCOPES
+        });
+        const resp = await fetch('https://login.microsoftonline.com/consumers/oauth2/v2.0/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString()
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.access_token) {
+          throw new Error(data.error_description || data.error || `HTTP ${resp.status}`);
+        }
+
+        const auth = {
+          accessToken: data.access_token,
+          refreshToken: data.refresh_token || '',
+          expiresAt: Date.now() + ((Number(data.expires_in) || 3600) * 1000),
+          clientId: pkce.clientId,
+          userName: '',
+          userEmail: ''
+        };
+        odSaveAuth(auth);
+
+        try {
+          const me = await odGraphJson('/me?$select=displayName,userPrincipalName,mail');
+          if (me) {
+            auth.userName = me.displayName || '';
+            auth.userEmail = me.mail || me.userPrincipalName || '';
+            odSaveAuth(auth);
+          }
+        } catch (_) {}
+
+        toast(`✓ Mit OneDrive verbunden${auth.userName ? ': ' + auth.userName : ''}`, 'ok');
+        await scanOneDriveFolder('root', 'OneDrive', true);
+        return true;
+      } catch (e) {
+        toast(`OneDrive-Tokenfehler: ${e.message}`, 'err');
+        return false;
+      }
+    }
+
+    async function odEnsureAccessToken(forceRefresh = false) {
+      const auth = odLoadAuth();
+      if (!auth) throw new Error('Nicht bei OneDrive angemeldet.');
+      if (!forceRefresh && auth.accessToken && auth.expiresAt && Date.now() < auth.expiresAt - 120000) {
+        return auth.accessToken;
+      }
+      if (!auth.refreshToken) {
+        if (!forceRefresh && auth.accessToken) return auth.accessToken;
+        odSaveAuth(null);
+        throw new Error('OneDrive-Sitzung abgelaufen – bitte erneut anmelden.');
+      }
+      const clientId = auth.clientId || odGetSavedClientId();
+      const body = new URLSearchParams({
+        client_id: clientId,
+        grant_type: 'refresh_token',
+        refresh_token: auth.refreshToken,
+        scope: OD_SCOPES
+      });
+      const resp = await fetch('https://login.microsoftonline.com/consumers/oauth2/v2.0/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.access_token) {
+        odSaveAuth(null);
+        throw new Error('OneDrive-Anmeldung abgelaufen – bitte erneut anmelden.');
+      }
+      auth.accessToken = data.access_token;
+      if (data.refresh_token) auth.refreshToken = data.refresh_token;
+      auth.expiresAt = Date.now() + ((Number(data.expires_in) || 3600) * 1000);
+      odSaveAuth(auth);
+      return auth.accessToken;
+    }
+
+    async function odGraphRequest(pathOrUrl, options = {}) {
+      const url = /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `https://graph.microsoft.com/v1.0${pathOrUrl}`;
+      let token = await odEnsureAccessToken(false);
+      let resp = await fetch(url, {
+        ...options,
+        headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }
+      });
+      if (resp.status === 401) {
+        token = await odEnsureAccessToken(true);
+        resp = await fetch(url, {
+          ...options,
+          headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }
+        });
+      }
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const j = await resp.json();
+          if (j && j.error && j.error.message) msg = j.error.message;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      return resp;
+    }
+
+    async function odGraphJson(pathOrUrl, options = {}) {
+      const resp = await odGraphRequest(pathOrUrl, options);
+      if (resp.status === 204) return null;
+      return await resp.json();
+    }
+
+    async function odGetDownloadUrl(driveItemId) {
+      const cached = _odUrlCache.get(driveItemId);
+      if (cached && Date.now() < cached.exp) return cached.url;
+      const meta = await odGraphJson(`/me/drive/items/${encodeURIComponent(driveItemId)}?$select=@microsoft.graph.downloadUrl,webUrl`);
+      const dl = meta && meta['@microsoft.graph.downloadUrl'];
+      if (!dl) throw new Error('Keine Download-URL von OneDrive erhalten.');
+      _odUrlCache.set(driveItemId, { url: dl, exp: Date.now() + 25 * 60 * 1000 });
+      return dl;
+    }
+
+    function odSignOut() {
+      odSaveAuth(null);
+      _odUrlCache.clear();
+      try { localStorage.removeItem(OD_STORAGE_LAST_ROOT); } catch (_) {}
+      if (state.sourceMode === 'onedrive') resetLoadedWorkspace(false);
+      closeModal('modal-onedrive');
+      toast('Von OneDrive abgemeldet.', 'info');
+    }
+
+    async function odPickerLoad(folderId, label, pushTrail = true) {
+      const listEl = document.getElementById('od-picker-list');
+      const pathEl = document.getElementById('od-picker-path');
+      const btnUp = document.getElementById('od-picker-up');
+      if (!listEl) return;
+      if (pushTrail) _odPickerState.trail.push({ id: folderId, name: label });
+      if (pathEl) pathEl.textContent = '☁️ ' + _odPickerState.trail.map(t => t.name).join(' › ');
+      if (btnUp) btnUp.disabled = _odPickerState.trail.length <= 1;
+
+      listEl.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade OneDrive-Ordner…</div>';
+      try {
+        const ep = folderId === 'root'
+          ? '/me/drive/root/children?$top=200&$select=id,name,folder,childCount'
+          : `/me/drive/items/${encodeURIComponent(folderId)}/children?$top=200&$select=id,name,folder,childCount`;
+        const data = await odGraphJson(ep);
+        const folders = ((data && data.value) || [])
+          .filter(it => it && it.folder)
+          .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
+
+        listEl.innerHTML = '';
+        if (!folders.length) {
+          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner – tippe oben auf <strong>„✓ Diesen Ordner einlesen“</strong>.</div>';
+          return;
+        }
+        folders.forEach(f => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:7px; padding:3px 4px;';
+          row.onmouseenter = () => { row.style.background = '#eff6ff'; };
+          row.onmouseleave = () => { row.style.background = 'transparent'; };
+
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.style.cssText = 'flex:1; min-width:0; border:none; background:transparent; text-align:left; font-family:inherit; font-size:13px; font-weight:600; color:#0f172a; padding:6px 7px; cursor:pointer; display:flex; align-items:center; gap:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+          openBtn.innerHTML = `<span>📁</span><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</span>`;
+          openBtn.onclick = () => odPickerLoad(f.id, f.name, true);
+
+          const pickBtn = document.createElement('button');
+          pickBtn.type = 'button';
+          pickBtn.className = 'btn';
+          pickBtn.style.cssText = 'height:29px; padding:0 10px; font-size:12px; flex-shrink:0;';
+          pickBtn.textContent = '✓ Einlesen';
+          pickBtn.onclick = e => {
+            e.stopPropagation();
+            const fullLbl = [..._odPickerState.trail.map(t => t.name), f.name].join('\\');
+            closeModal('modal-onedrive');
+            scanOneDriveFolder(f.id, fullLbl, true);
+          };
+
+          row.append(openBtn, pickBtn);
+          listEl.appendChild(row);
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div style="padding:16px; text-align:center; color:#b91c1c; font-size:12.5px;">Fehler: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function odPickerGoUp() {
+      if (_odPickerState.trail.length <= 1) return;
+      _odPickerState.trail.pop();
+      const cur = _odPickerState.trail[_odPickerState.trail.length - 1];
+      odPickerLoad(cur.id, cur.name, false);
+    }
+
+    function odPickerConfirmCurrent() {
+      const cur = _odPickerState.trail[_odPickerState.trail.length - 1] || { id: 'root', name: 'OneDrive' };
+      const fullLbl = _odPickerState.trail.map(t => t.name).join('\\');
+      closeModal('modal-onedrive');
+      scanOneDriveFolder(cur.id, fullLbl, true);
+    }
+
+    async function scanOneDriveFolder(folderId = 'root', folderName = 'OneDrive', saveLast = true) {
+      if (!odIsSignedIn()) {
+        openOneDriveModal();
+        return false;
+      }
+      state.sourceMode = 'onedrive';
+      state.oneDriveRootId = folderId || 'root';
+      state.oneDriveRootName = folderName || 'OneDrive';
+      state.rootName = state.oneDriveRootName;
+      state.rootHandle = null;
+      state.rootNativePath = '';
+      state.activeDrive = '';
+      state.multiRootMode = false;
+      state.multiRootPrefixes = new Map();
+      state.activeMultiEntries = [];
+      state.awaitingSearch = false;
+      state.canWrite = true;
+      state.basePathPrefix = '';
+      state.scanning = true;
+      state.cancelRequested = false;
+      document.body.classList.add('source-onedrive');
+
+      const hint = document.getElementById('folder-hint');
+      const cancelBtn = document.getElementById('btn-cancel-scan');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (hint) {
+        hint.classList.remove('loaded');
+        hint.textContent = `☁️ Lese ${state.oneDriveRootName} aus OneDrive ein…`;
+      }
+
+      state.allFiles = [];
+      state.allDirs = new Set();
+      state.selectedIds.clear();
+      state.lastSelectedId = null;
+      clearActivePreview();
+      _odUrlCache.clear();
+
+      try {
+        const filesOut = [];
+        const dirsSet = new Set();
+
+        const pushItem = (it, parentRelDir) => {
+          if (!it || it.deleted || !it.name) return;
+          if (it.folder) {
+            const fullDir = parentRelDir ? `${parentRelDir}\\${it.name}` : it.name;
+            dirsSet.add(fullDir);
+            return;
+          }
+          if (!it.file) return;
+          const ext = getExt(it.name);
+          const dirStr = parentRelDir || '(Hauptordner)';
+          filesOut.push({
+            id: `od_${it.id}`,
+            name: it.name,
+            ext: ext ? ext.toUpperCase() : '—',
+            cat: getCategoryForExt(ext),
+            dir: dirStr,
+            relPath: parentRelDir ? `${parentRelDir}\\${it.name}` : it.name,
+            size: Number(it.size) || 0,
+            mtime: it.lastModifiedDateTime ? Date.parse(it.lastModifiedDateTime) : 0,
+            fileHandle: null,
+            parentHandle: null,
+            fileObj: null,
+            nativePath: '',
+            oneDriveId: it.id,
+            oneDriveWebUrl: it.webUrl || ''
+          });
+        };
+
+        if (state.oneDriveRootId === 'root') {
+          // Ultra-schneller Delta-Scan über das gesamte OneDrive (nur wenige API-Seiten!)
+          let nextUrl = '/me/drive/root/delta?$top=999&$select=id,name,size,lastModifiedDateTime,folder,file,parentReference,deleted,webUrl';
+          let seenIds = new Set();
+          while (nextUrl && !state.cancelRequested) {
+            const page = await odGraphJson(nextUrl);
+            const vals = (page && page.value) || [];
+            for (const it of vals) {
+              if (!it || !it.id || it.root || it.deleted) continue;
+              if (seenIds.has(it.id)) continue;
+              seenIds.add(it.id);
+              let rawParent = (it.parentReference && it.parentReference.path) || '';
+              // Format: "/drive/root:" oder "/drive/root:/Dokumente/2026"
+              const colonIdx = rawParent.indexOf(':');
+              let relParent = colonIdx >= 0 ? rawParent.slice(colonIdx + 1) : '';
+              try { relParent = decodeURIComponent(relParent); } catch (_) {}
+              relParent = relParent.replace(/^\/+|\/+$/g, '').replace(/\//g, '\\');
+              pushItem(it, relParent);
+            }
+            if (hint) hint.textContent = `☁️ Lese OneDrive ein… (${filesOut.length} Dateien, ${dirsSet.size} Ordner)`;
+            nextUrl = (page && page['@odata.nextLink']) || '';
+          }
+        } else {
+          // Schneller paralleler Ordner-Scan für einen gezielt gewählten OneDrive-Unterordner
+          const queue = [{ id: state.oneDriveRootId, rel: '' }];
+          const workers = 6;
+          const runWorker = async () => {
+            while (queue.length > 0 && !state.cancelRequested) {
+              const cur = queue.shift();
+              if (!cur) break;
+              let nextUrl = `/me/drive/items/${encodeURIComponent(cur.id)}/children?$top=999&$select=id,name,size,lastModifiedDateTime,folder,file,webUrl`;
+              while (nextUrl && !state.cancelRequested) {
+                const page = await odGraphJson(nextUrl);
+                const vals = (page && page.value) || [];
+                for (const it of vals) {
+                  if (!it || !it.name) continue;
+                  if (it.folder) {
+                    const subRel = cur.rel ? `${cur.rel}\\${it.name}` : it.name;
+                    dirsSet.add(subRel);
+                    queue.push({ id: it.id, rel: subRel });
+                  } else if (it.file) {
+                    pushItem(it, cur.rel);
+                  }
+                }
+                if (hint) hint.textContent = `☁️ Lese ${state.oneDriveRootName}… (${filesOut.length} Dateien, ${dirsSet.size} Ordner)`;
+                nextUrl = (page && page['@odata.nextLink']) || '';
+              }
+            }
+          };
+          await Promise.all(Array.from({ length: workers }, () => runWorker()));
+        }
+
+        state.allFiles = filesOut;
+        state.allDirs = dirsSet;
+
+        if (saveLast) {
+          try {
+            localStorage.setItem(OD_STORAGE_LAST_ROOT, JSON.stringify({
+              id: state.oneDriveRootId,
+              name: state.oneDriveRootName
+            }));
+          } catch (_) {}
+        }
+
+        document.getElementById('btn-reopen-last').classList.add('hidden');
+        document.getElementById('btn-rescan').classList.remove('hidden');
+        showModeNotice('');
+
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `☁️ OneDrive: ${state.oneDriveRootName} · ${state.allFiles.length} Dateien`;
+        }
+
+        resetFolderNavigation();
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        computeDuplicates();
+        applyFilters();
+        return true;
+      } catch (err) {
+        if (hint) hint.textContent = 'Fehler beim Einlesen aus OneDrive';
+        toast(`OneDrive-Scan fehlgeschlagen: ${err.message}`, 'err');
+        return false;
+      } finally {
+        state.scanning = false;
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       renderTableHeader();
       initPreviewSplitter();
@@ -7649,6 +8739,8 @@
           closeModal('modal-remove-saved-folder');
           closeModal('modal-system-folders');
           closeModal('modal-native-folder-picker');
+          closeModal('modal-onedrive');
+          closeMobilePreview();
           const card = document.getElementById('preview-card');
           if (card && card.classList.contains('maximized')) togglePreviewMaximize(true);
         } else if (!isEditing && state.pdfDoc && state.pdfDoc.numPages > 1 && !e.shiftKey) {

@@ -1,0 +1,26 @@
+{
+  "name": "Dokumenten-Suche Pro",
+  "short_name": "DokuSuche",
+  "description": "Dokumente, PDFs, Bilder & Musik lokal oder direkt aus deinem privaten OneDrive blitzschnell durchsuchen und ansehen.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
