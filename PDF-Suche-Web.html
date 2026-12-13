@@ -941,6 +941,17 @@
       background: linear-gradient(145deg, #eff6ff 0%, #dbeafe 52%, #bfdbfe 100%);
     }
     .audio-cover-symbol svg { width: 100%; height: 100%; display: block; }
+    .audio-cover-gif {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 46vh;
+      border-radius: 14px; overflow: hidden; background: #0b0b10;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+    }
+    .audio-cover-gif img, .audio-cover-gif canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; display: block; user-select: none; -webkit-user-drag: none;
+    }
+    .preview-card.mp-immersive .audio-cover-gif { width: min(94vw, 80dvh); max-height: none; }
+    .preview-card.maximized .audio-cover-gif { width: min(100%, 78vh); max-height: none; }
     @keyframes mpVinylSpin {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
@@ -1446,7 +1457,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.85 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.86 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7130,6 +7141,50 @@
     }
 
     function _buildMusicFallbackArtHtml(item) {
+      // Standard-Symbolbild: dein animiertes GIF (docs/default-cover.gif). Falls es fehlt/nicht lädt -> automatischer SVG-Fallback.
+      window.__mpSvgFallbackHtml = _buildMusicSvgArtHtml(item);
+      return `
+        <div class="audio-cover-gif" aria-label="Musik-Symbolbild">
+          <img id="mp-gif-img" src="./default-cover.gif" alt="Musik" draggable="false" onload="_syncMusicUi(true)" onerror="mpGifFailed()">
+          <canvas id="mp-gif-still" width="640" height="360" style="display:none;"></canvas>
+        </div>`;
+    }
+
+    function mpGifFailed() {
+      const slot = document.getElementById('mp-cover-slot');
+      if (slot && window.__mpSvgFallbackHtml) {
+        slot.innerHTML = window.__mpSvgFallbackHtml;
+        const card = slot.closest('.audio-player-card');
+        const el = document.getElementById('global-audio-engine');
+        if (card && el) card.classList.toggle('is-playing', !el.paused && !el.ended);
+      }
+    }
+
+    /* GIF läuft nur beim Abspielen; bei Pause bleibt das aktuelle Bild stehen (Standbild per Canvas) */
+    function _syncMpGif(playing, force) {
+      const img = document.getElementById('mp-gif-img');
+      const still = document.getElementById('mp-gif-still');
+      if (!img || !still) return;
+      const mode = playing ? 'live' : 'still';
+      if (!force && still.dataset.mode === mode) return;
+      still.dataset.mode = mode;
+      if (playing) {
+        still.style.display = 'none';
+        img.style.visibility = 'visible';
+      } else {
+        try {
+          if (img.naturalWidth > 0) {
+            still.width = img.naturalWidth;
+            still.height = img.naturalHeight;
+            still.getContext('2d').drawImage(img, 0, 0);
+            still.style.display = 'block';
+            img.style.visibility = 'hidden';
+          }
+        } catch (_) {}
+      }
+    }
+
+    function _buildMusicSvgArtHtml(item) {
       const extLbl = ((getExt(item && item.name) || 'AUDIO')).toUpperCase().slice(0, 6);
       const folderLbl = (item && item.dir && item.dir !== '(Hauptordner)')
         ? (item.dir.split('\\').filter(Boolean).pop() || '')
@@ -7203,7 +7258,7 @@
       return `${m}:${String(r).padStart(2, '0')}`;
     }
 
-    function _syncMusicUi() {
+    function _syncMusicUi(forceGif) {
       const el = document.getElementById('global-audio-engine');
       const playBtn = document.getElementById('mp-btn-play');
       const seek = document.getElementById('mp-seek');
@@ -7212,6 +7267,7 @@
       if (!el) return;
 
       const playing = !el.paused && !el.ended;
+      _syncMpGif(playing, forceGif === true);
       const cardEl = document.querySelector('.audio-player-card');
       if (cardEl) cardEl.classList.toggle('is-playing', playing);
       if (playBtn) {
