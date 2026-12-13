@@ -1291,6 +1291,8 @@
       background: #ecfdf5 !important; border-color: #6ee7b7 !important; color: #047857 !important; font-weight: 600;
     }
     .mobile-only-btn, .mobile-preview-back-btn { display: none; }
+    .iphone-only-btn { display: none; }
+    body.is-ios-mobile .iphone-only-btn { display: inline-flex; }
 
     /* Cloud-Modus (OneDrive / Google Drive): Windows-Explorer-spezifische Elemente ausblenden */
     body.source-onedrive #drive-switch-bar,
@@ -1317,6 +1319,9 @@
     body.is-remote-iphone .desktop-only-ctrl,
     body.is-remote-iphone .pc-only-btn,
     body.is-remote-iphone #btn-iphone-connect-pill,
+    body.is-remote-iphone #drive-switch-bar,
+    body.is-remote-iphone #saved-folders-row,
+    body.is-remote-iphone #path-bar,
     body.is-remote-iphone .basepath-wrap,
     body.is-remote-iphone #btn-preview-open-app,
     body.is-remote-iphone #btn-preview-explorer,
@@ -1537,7 +1542,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.88 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.89 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1594,6 +1599,10 @@
 
         <button id="btn-icloud-direct" type="button" class="btn btn-lg btn-ios-files" onclick="openICloudDirect()" title="Dein iCloud Drive direkt über den Windows-Helfer einlesen (oder auf dem iPhone über Apple Dateien-App)">
           <span>🍎 iCloud Drive</span>
+        </button>
+
+        <button id="btn-this-iphone" type="button" class="btn btn-lg iphone-only-btn" style="background:#ecfdf5; border-color:#6ee7b7; color:#047857; font-weight:700;" onclick="openIcloudFilesModal()" title="Dateien direkt von DIESEM iPhone öffnen: Auf meinem iPhone, Apple Dateien-App, Downloads, iCloud Drive">
+          <span>📱 Auf meinem iPhone</span>
         </button>
 
         <button id="btn-iphone-connect-main" type="button" class="btn btn-lg pc-only-btn" onclick="openIphoneConnectModal()" title="QR-Code &amp; Link anzeigen, um OneDrive, iCloud &amp; alle PC-Ordner direkt auf dem iPhone zu öffnen">
@@ -9290,6 +9299,14 @@
       const mob = isIosOrMobileDevice();
       document.body.classList.toggle('is-ios-mobile', mob);
       document.body.classList.toggle('is-remote-iphone', IS_REMOTE_HELPER_SESSION);
+      if (IS_REMOTE_HELPER_SESSION) {
+        const lblOd = document.querySelector('#btn-onedrive span');
+        if (lblOd) lblOd.textContent = '☁️ OneDrive (PC)';
+        const lblIc = document.querySelector('#btn-icloud-direct span');
+        if (lblIc) lblIc.textContent = '🍎 iCloud Drive (PC)';
+        const lblPick = document.querySelector('#btn-pick-folder span');
+        if (lblPick) lblPick.textContent = '💻 PC-Ordner…';
+      }
       const filterCard = document.getElementById('filter-section-card');
       const toggleBtn = document.getElementById('btn-mobile-filter-toggle');
       if (window.innerWidth <= 900 && filterCard) {
@@ -10454,11 +10471,13 @@
       state.activeMultiEntries = [];
       state.rootHandle = null;
       state.rootNativePath = '';
-      state.rootName = 'iPhone / iCloud Dateien';
+      state.rootName = 'Auf meinem iPhone';
       state.activeDrive = '';
       state.basePathPrefix = '';
       state.canWrite = false;
       state.awaitingSearch = false;
+      const rescanBtnIos = document.getElementById('btn-rescan');
+      if (rescanBtnIos) rescanBtnIos.classList.add('hidden');
 
       state.allFiles = [];
       state.allDirs = new Set();
@@ -10516,7 +10535,7 @@
       }
       const odPath = (helperState.specialFolders && helperState.specialFolders.oneDrive) || '';
       if (helperState.available && odPath) {
-        await scanNativeFolderPath(odPath, (odPath[0] || 'C').toUpperCase(), true);
+        await scanNativeFolderPath(odPath, (odPath[0] || 'C').toUpperCase(), !IS_REMOTE_HELPER_SESSION);
         return;
       }
       if (helperState.available) {
@@ -10537,7 +10556,7 @@
       }
       const icPath = (helperState.specialFolders && helperState.specialFolders.iCloudDrive) || '';
       if (helperState.available && icPath) {
-        await scanNativeFolderPath(icPath, (icPath[0] || 'C').toUpperCase(), true);
+        await scanNativeFolderPath(icPath, (icPath[0] || 'C').toUpperCase(), !IS_REMOTE_HELPER_SESSION);
         return;
       }
       if (isIosOrMobileDevice()) {
