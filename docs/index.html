@@ -1089,20 +1089,43 @@
     body.source-gdrive #btn-preview-open-app,
     body.source-gdrive #btn-addr-explorer { display: none !important; }
 
-    /* iPhone / iPad / Mobilgeräte ohne lokale Ordner-API */
-    body.is-ios-mobile .desktop-only-pill,
-    body.is-ios-mobile .desktop-only-ctrl,
-    body.is-ios-mobile #drive-switch-bar,
-    body.is-ios-mobile .basepath-wrap,
-    body.is-ios-mobile #btn-pick-folder,
-    body.is-ios-mobile #btn-preview-open-app,
-    body.is-ios-mobile #btn-addr-explorer,
-    body.is-ios-mobile #chk-cloud-safe-label { display: none !important; }
-    body.is-ios-mobile #btn-onedrive {
+    /* iPhone / iPad / Mobilgeräte:
+       - Ohne PC-Helfer (z. B. direkt über GitHub Pages): lokale Windows-Kontrollen ausblenden
+       - Mit PC-Helfer (http://<PC-IP>:17655): Ordner wählen, OneDrive & iCloud Drive direkt vom PC voll aktiv! */
+    body.is-ios-mobile:not(.is-remote-iphone) .desktop-only-pill,
+    body.is-ios-mobile:not(.is-remote-iphone) .desktop-only-ctrl,
+    body.is-ios-mobile:not(.is-remote-iphone) #drive-switch-bar,
+    body.is-ios-mobile:not(.is-remote-iphone) .basepath-wrap,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-pick-folder,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-preview-open-app,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-addr-explorer,
+    body.is-ios-mobile:not(.is-remote-iphone) #chk-cloud-safe-label { display: none !important; }
+
+    body.is-remote-iphone .desktop-only-ctrl,
+    body.is-remote-iphone .pc-only-btn,
+    body.is-remote-iphone #btn-iphone-connect-pill,
+    body.is-remote-iphone .basepath-wrap,
+    body.is-remote-iphone #btn-preview-open-app,
+    body.is-remote-iphone #btn-preview-explorer,
+    body.is-remote-iphone #btn-addr-explorer,
+    body.is-remote-iphone #chk-cloud-safe-label { display: none !important; }
+    body.is-remote-iphone #btn-onedrive {
       background: var(--accent); border-color: var(--accent); color: #ffffff;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
     }
-    body.is-ios-mobile #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    body.is-remote-iphone #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+
+    /* iPhone-Verbindungs-Modal (QR-Code + PIN) */
+    .qr-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 16px; background: #ffffff; border: 1px solid var(--border); border-radius: 12px; gap: 10px;
+    }
+    .pin-badge {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px;
+      border-radius: 10px; background: #eff6ff; border: 1.5px solid #93c5fd;
+      color: #1d4ed8; font-family: Consolas, ui-monospace, monospace;
+      font-size: 20px; font-weight: 800; letter-spacing: 4px;
+    }
 
     /* OneDrive Setup-Schritte im Modal */
     .od-step-box {
@@ -1224,18 +1247,13 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.81 · Aktualisieren</button></h1>
-        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder &amp; Text lokal im Browser, aus OneDrive oder Google Drive suchen, ansehen &amp; umbenennen</p>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.82 · Aktualisieren</button></h1>
+        <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
     <div class="header-pills" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <button id="onedrive-status-pill" type="button" onclick="openOneDriveModal()" class="privacy-pill od-pill" style="cursor:pointer;" title="Privates OneDrive verbinden oder wechseln (funktioniert auf iPhone, iPad &amp; PC)">
-        <span id="onedrive-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
-        <span id="onedrive-status-text">☁️ OneDrive</span>
-      </button>
-      <button id="gdrive-status-pill" type="button" onclick="openGDriveModal()" class="privacy-pill gd-pill" style="cursor:pointer;" title="Google Drive verbinden oder wechseln (funktioniert auf iPhone, iPad &amp; PC)">
-        <span id="gdrive-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
-        <span id="gdrive-status-text">🟢 Google Drive</span>
+      <button id="btn-iphone-connect-pill" type="button" onclick="openIphoneConnectModal()" class="privacy-pill" style="cursor:pointer; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" title="OneDrive, iCloud &amp; alle PC-Ordner direkt auf dem iPhone öffnen (ohne Azure / ohne Cloud-Login, per QR-Code &amp; PIN)">
+        <span>📱 iPhone verbinden</span>
       </button>
       <button id="helper-status-pill" type="button" onclick="checkWindowsHelper(false)" class="privacy-pill desktop-only-pill" style="cursor:pointer; background:#f8fafc; border-color:#cbd5e1; color:#475569;" title="Klicken zum Prüfen, ob Suchmaschine-Helfer.exe (ohne Python) läuft">
         <span id="helper-status-dot" style="width:8px; height:8px; border-radius:999px; background:#94a3b8; display:inline-block;"></span>
@@ -1280,16 +1298,16 @@
           <span>🛡️ Systemordner</span>
         </button>
 
-        <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveModal()" title="Privates Microsoft OneDrive direkt verbinden &amp; durchsuchen (ideal für iPhone, iPad &amp; PC)">
+        <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveDirect()" title="Dein OneDrive direkt über den Windows-Helfer einlesen (ohne Azure-Portal, ohne Anmeldung, blitzschnell auf PC &amp; iPhone)">
           <span>☁️ OneDrive</span>
         </button>
 
-        <button id="btn-gdrive" type="button" class="btn btn-lg btn-gdrive" onclick="openGDriveModal()" title="Google Drive direkt verbinden &amp; durchsuchen (ideal für iPhone, iPad &amp; PC)">
-          <span>🟢 Google Drive</span>
+        <button id="btn-icloud-direct" type="button" class="btn btn-lg btn-ios-files" onclick="openICloudDirect()" title="Dein iCloud Drive direkt über den Windows-Helfer einlesen (oder auf dem iPhone über Apple Dateien-App)">
+          <span>🍎 iCloud Drive</span>
         </button>
 
-        <button id="btn-ios-files" type="button" class="btn btn-lg btn-ios-files" onclick="openIcloudFilesModal()" title="Dateien oder Ordner direkt aus der Apple Dateien-App / iCloud Drive / Auf meinem iPhone öffnen (ohne Anmeldung)">
-          <span>📱 Dateien / iCloud</span>
+        <button id="btn-iphone-connect-main" type="button" class="btn btn-lg pc-only-btn" onclick="openIphoneConnectModal()" title="QR-Code &amp; Link anzeigen, um OneDrive, iCloud &amp; alle PC-Ordner direkt auf dem iPhone zu öffnen">
+          <span>📱 iPhone</span>
         </button>
 
         <button id="btn-reopen-last" type="button" class="btn btn-soft btn-lg hidden" onclick="reopenLastDirectory()" title="Zuletzt gewählten Ordner mit einem Klick wieder öffnen">
@@ -1925,6 +1943,29 @@
     </div>
   </div>
 
+  <!-- Modal: iPhone direkt mit PC verbinden (Weg B: WLAN / VPN + PIN + QR-Code, ohne Azure / ohne Cloud-Login) -->
+  <div id="modal-iphone-connect" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('modal-iphone-connect')">
+    <div class="modal-card" style="max-width:520px;">
+      <div class="modal-head">
+        <h2>📱 iPhone direkt mit PC verbinden</h2>
+        <button type="button" class="btn" onclick="closeModal('modal-iphone-connect')">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="font-size:12.5px; color:#334155; line-height:1.5;">
+          Öffne dein <strong>OneDrive, iCloud Drive &amp; alle PC-Ordner</strong> direkt auf dem iPhone – <strong>ohne Azure, ohne Google Cloud, ohne Kreditkarte</strong>. Dein PC muss dafür eingeschaltet sein.
+        </div>
+
+        <div id="iphone-conn-content" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">Lade Verbindungsdaten vom Windows-Helfer…</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" onclick="refreshIphoneConnectInfo(true)" title="Neue 6-stellige Sicherheits-PIN erzeugen">🔄 Neue PIN</button>
+        <button type="button" class="btn btn-primary" onclick="closeModal('modal-iphone-connect')">Schließen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="explorer-folder-popup" class="explorer-popup hidden" role="menu"></div>
   <div id="toast-box"></div>
 
@@ -2491,7 +2532,10 @@
       });
     }
 
-    const HELPER_BASE = 'http://127.0.0.1:17654';
+    const IS_REMOTE_HELPER_SESSION = (location.protocol === 'http:' && location.port === '17655');
+    const HELPER_BASE = (location.protocol === 'http:' && (location.port === '17654' || location.port === '17655'))
+      ? location.origin
+      : 'http://127.0.0.1:17654';
     const NATIVE_SAVED_KEY = 'pdf_suche_native_folders_v1';
     const helperState = {
       available: false,
@@ -2893,6 +2937,9 @@
         const sf = helperState.specialFolders || {};
         const quickItems = [
           { icon: '💻', label: 'Dieser PC', path: '' },
+          { icon: '☁️', label: 'OneDrive', path: sf.oneDrive },
+          { icon: '🍎', label: 'iCloud Drive', path: sf.iCloudDrive },
+          { icon: '🟢', label: 'Google Drive', path: sf.googleDrive },
           { icon: '📄', label: 'Dokumente', path: sf.documents },
           { icon: '🖥️', label: 'Desktop', path: sf.desktop },
           { icon: '⬇️', label: 'Downloads', path: sf.downloads },
@@ -2998,6 +3045,9 @@
       if (!list) return;
       const sf = helperState.specialFolders || {};
       const items = [
+        { icon: '☁️', label: 'OneDrive', path: sf.oneDrive },
+        { icon: '🍎', label: 'iCloud Drive', path: sf.iCloudDrive },
+        { icon: '🟢', label: 'Google Drive', path: sf.googleDrive },
         { icon: '📄', label: 'Dokumente', path: sf.documents },
         { icon: '🖥️', label: 'Desktop', path: sf.desktop },
         { icon: '⬇️', label: 'Downloads', path: sf.downloads },
@@ -3411,12 +3461,35 @@
       odUpdateStatusPill();
       gdUpdateStatusPill();
 
-      const hasHelper = isIosOrMobileDevice() ? false : await checkWindowsHelper(true);
+      const hasHelper = (IS_REMOTE_HELPER_SESSION || !isIosOrMobileDevice()) ? await checkWindowsHelper(true) : false;
       savedFoldersList = await loadSavedFoldersList();
       renderSavedFoldersRow();
       _highlightDriveButtons();
 
+      // Tray-Menü-Link #iphone öffnet direkt den QR-Code-Dialog
+      if ((location.hash || '').toLowerCase() === '#iphone') {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+        setTimeout(() => openIphoneConnectModal(), 180);
+      }
+
       if (odHandled || gdHandled) return;
+
+      // Auf dem iPhone über PC-Helfer (Weg B): OneDrive automatisch sofort laden!
+      if (IS_REMOTE_HELPER_SESSION && hasHelper) {
+        const sf = helperState.specialFolders || {};
+        if (sf.oneDrive) {
+          await scanNativeFolderPath(sf.oneDrive, (sf.oneDrive[0] || 'C').toUpperCase(), false);
+          return;
+        }
+        if (sf.iCloudDrive) {
+          await scanNativeFolderPath(sf.iCloudDrive, (sf.iCloudDrive[0] || 'C').toUpperCase(), false);
+          return;
+        }
+        if (sf.documents) {
+          await scanNativeFolderPath(sf.documents, (sf.documents[0] || 'C').toUpperCase(), false);
+          return;
+        }
+      }
 
       // Auf iPhone/Mobilgerät (oder wenn zuletzt eine Cloud genutzt wurde): zuletzt genutzte Cloud automatisch einlesen
       if (odIsSignedIn() || gdIsSignedIn()) {
@@ -8275,22 +8348,21 @@
     function initMobileDeviceMode() {
       const mob = isIosOrMobileDevice();
       document.body.classList.toggle('is-ios-mobile', mob);
+      document.body.classList.toggle('is-remote-iphone', IS_REMOTE_HELPER_SESSION);
       const filterCard = document.getElementById('filter-section-card');
       const toggleBtn = document.getElementById('btn-mobile-filter-toggle');
       if (window.innerWidth <= 900 && filterCard) {
         filterCard.classList.add('mobile-collapsed');
         if (toggleBtn) toggleBtn.textContent = '⚙️ Filter anzeigen';
       }
-      if (mob) {
+      if (mob && !IS_REMOTE_HELPER_SESSION) {
         const hint = document.getElementById('folder-hint');
         if (hint && !state.rootName) {
-          hint.textContent = (odIsSignedIn() || gdIsSignedIn())
-            ? 'Tippe auf OneDrive, Google Drive oder „📱 Dateien / iCloud“'
-            : 'Wähle OneDrive, Google Drive oder „📱 Dateien / iCloud“';
+          hint.textContent = 'Öffne die App über deinen PC-Link (Weg B) oder tippe auf „🍎 iCloud Drive“';
         }
         const tbody = document.getElementById('file-tbody');
         if (tbody && state.allFiles.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>📱 Quelle auf dem iPhone wählen</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong>, <strong>„🟢 Google Drive“</strong> oder ohne Anmeldung auf <strong>„📱 Dateien / iCloud“</strong> (Apple Dateien-App &amp; iCloud Drive).</div></div></td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>📱 iPhone-Modus</h3><div>Scanne am PC auf <strong>„📱 iPhone verbinden“</strong> den QR-Code, um <strong>OneDrive, iCloud Drive &amp; alle PC-Ordner</strong> direkt hier zu öffnen – oder tippe oben auf <strong>„🍎 iCloud Drive“</strong> für die Apple Dateien-App.</div></div></td></tr>';
         }
       }
     }
@@ -9495,6 +9567,344 @@
       }
     }
 
+    /* =========================================================================
+       Weg B: Direktes OneDrive / iCloud über PC-Helfer + iPhone QR-Code Modal
+       ========================================================================= */
+    async function openOneDriveDirect() {
+      if (!helperState.available) {
+        await checkWindowsHelper(false);
+      }
+      const odPath = (helperState.specialFolders && helperState.specialFolders.oneDrive) || '';
+      if (helperState.available && odPath) {
+        await scanNativeFolderPath(odPath, (odPath[0] || 'C').toUpperCase(), true);
+        return;
+      }
+      if (helperState.available) {
+        toast('Kein lokaler OneDrive-Ordner gefunden – wähle deinen OneDrive-Ordner im Fenster aus.', 'info');
+        openNativeFolderPicker('');
+        return;
+      }
+      if (isIosOrMobileDevice()) {
+        openIcloudFilesModal();
+      } else {
+        toast('Starte zuerst Suchmaschine-Helfer.exe auf dem Desktop, um OneDrive direkt einzulesen.', 'err');
+      }
+    }
+
+    async function openICloudDirect() {
+      if (!helperState.available && !isIosOrMobileDevice()) {
+        await checkWindowsHelper(true);
+      }
+      const icPath = (helperState.specialFolders && helperState.specialFolders.iCloudDrive) || '';
+      if (helperState.available && icPath) {
+        await scanNativeFolderPath(icPath, (icPath[0] || 'C').toUpperCase(), true);
+        return;
+      }
+      if (isIosOrMobileDevice()) {
+        openIcloudFilesModal();
+      } else if (helperState.available) {
+        toast('Kein lokaler iCloud-Drive-Ordner gefunden – wähle den Ordner im Fenster aus.', 'info');
+        openNativeFolderPicker('');
+      } else {
+        openIcloudFilesModal();
+      }
+    }
+
+    async function openIphoneConnectModal() {
+      document.getElementById('modal-iphone-connect').classList.remove('hidden');
+      await refreshIphoneConnectInfo(false);
+    }
+
+    async function refreshIphoneConnectInfo(regenPin = false) {
+      const box = document.getElementById('iphone-conn-content');
+      if (!box) return;
+      box.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">Verbinde mit Windows-Helfer…</div>';
+
+      if (!helperState.available) {
+        const ok = await checkWindowsHelper(false);
+        if (!ok) {
+          box.innerHTML = `
+            <div style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; border-radius:10px; padding:14px; font-size:12.5px; line-height:1.5;">
+              <strong>Windows-Helfer läuft noch nicht.</strong><br>
+              Starte <strong>Suchmaschine-Helfer.exe</strong> auf deinem Desktop per Doppelklick und klicke dann oben erneut auf <strong>„📱 iPhone verbinden“</strong>.
+            </div>`;
+          return;
+        }
+      }
+
+      try {
+        const resp = await fetch(`${HELPER_BASE}/api/remote-info${regenPin ? '?regen=1' : ''}`);
+        if (resp.status === 404) {
+          box.innerHTML = `
+            <div style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; border-radius:10px; padding:14px; font-size:12.5px; line-height:1.5;">
+              <strong>Bitte aktualisierte Suchmaschine-Helfer.exe starten:</strong><br>
+              Beende die ältere Version unten rechts in der Taskleiste (Rechtsklick → Helfer beenden) und starte die neue <strong>Suchmaschine-Helfer.exe</strong> vom Desktop.
+            </div>`;
+          return;
+        }
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
+        if (!data.running) {
+          box.innerHTML = `
+            <div style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; border-radius:10px; padding:14px; font-size:12.5px;">
+              Der iPhone-Port (${data.port || 17655}) konnte nicht gestartet werden (möglicherweise durch eine andere App belegt).
+            </div>`;
+          return;
+        }
+
+        const eps = Array.isArray(data.endpoints) ? data.endpoints : [];
+        const primary = eps.find(e => !e.isVpn) || eps[0];
+        const vpnEp = eps.find(e => e.isVpn);
+        const qrUrl = primary ? primary.quickUrl : '';
+        const qrSvg = qrUrl ? _buildQrSvg(qrUrl, 200) : '';
+
+        let epHtml = '';
+        eps.forEach(ep => {
+          const badge = ep.isVpn
+            ? '<span style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:5px;">Unterwegs / VPN</span>'
+            : '<span style="background:#ecfdf5; color:#047857; border:1px solid #6ee7b7; font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:5px;">Zuhause (WLAN)</span>';
+          epHtml += `
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:9px; padding:9px 11px; display:flex; flex-direction:column; gap:5px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <span style="font-size:12px; font-weight:700; color:#0f172a;">${escapeHtml(ep.name)}</span>
+                ${badge}
+              </div>
+              <div class="od-uri-row" style="margin-top:0;">
+                <span class="od-uri-code">${escapeHtml(ep.quickUrl)}</span>
+                <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="copyPlainText(${JSON.stringify(ep.quickUrl)}, 'iPhone-Link kopiert!')">📋 Kopieren</button>
+              </div>
+            </div>`;
+        });
+
+        box.innerHTML = `
+          <div class="qr-box">
+            <div style="font-size:12.5px; font-weight:700; color:#0f172a;">Mit iPhone-Kamera scannen (sofort angemeldet!):</div>
+            <div style="padding:8px; background:#ffffff; border-radius:10px; border:1px solid #e2e8f0; line-height:0;">${qrSvg}</div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center;">
+              <span style="font-size:12px; font-weight:600; color:#475569;">PIN:</span>
+              <span class="pin-badge">${escapeHtml(data.pin || '')}</span>
+            </div>
+            <div style="font-size:11.5px; color:#64748b; text-align:center;">
+              Nach dem Scannen in iPhone-Safari unten auf <strong>Teilen → „Zum Home-Bildschirm“</strong> tippen.
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${epHtml}
+          </div>
+          <div class="od-step-box" style="font-size:11.5px;">
+            <strong>Hinweis:</strong> Dein iPhone muss im selben WLAN sein${vpnEp ? ' (oder unterwegs per VPN/Meshnet über die lila Adresse oben)' : ''}. Falls beim ersten Mal eine Windows-Firewall-Abfrage erscheint, klicke auf <strong>„Zugriff zulassen“ (Private Netzwerke)</strong>.
+          </div>`;
+      } catch (err) {
+        box.innerHTML = `<div style="padding:14px; color:#b91c1c; background:#fef2f2; border:1px solid #fca5a5; border-radius:10px; font-size:12.5px;">Fehler: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function copyPlainText(txt, okMsg = 'Kopiert!') {
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast(okMsg, 'ok');
+      } catch (_) {
+        window.prompt('Kopieren (Strg+C):', txt);
+      }
+    }
+
+    /* Kompakter, 100 % lokaler ISO/IEC 18004 QR-Code-Generator (Byte-Modus, ECC-Level L, Version 1–6 bis 106 Bytes) */
+    function _buildQrSvg(text, pxSize = 200) {
+      const bytes = Array.from(new TextEncoder().encode(String(text || '')));
+      // Versionen 1..6 (ECC Level L: 1 Block -> super sauber & kompakt!)
+      const VER_SPEC = [
+        null,
+        { size: 21, dataCw: 19, ecCw: 7,  align: [] },
+        { size: 25, dataCw: 34, ecCw: 10, align: [6, 18] },
+        { size: 29, dataCw: 55, ecCw: 15, align: [6, 22] },
+        { size: 33, dataCw: 80, ecCw: 20, align: [6, 26] },
+        { size: 37, dataCw: 108, ecCw: 26, align: [6, 30] },
+        { size: 41, dataCw: 136, ecCw: 18, blocks: 2, align: [6, 34] }
+      ];
+      let ver = 1;
+      for (let v = 1; v <= 6; v++) {
+        const cap = VER_SPEC[v].dataCw - 2; // 4-bit mode + 8-bit len + 4-bit term = 2 bytes overhead
+        if (bytes.length <= cap) { ver = v; break; }
+        ver = v;
+      }
+      const spec = VER_SPEC[ver];
+      const N = spec.size;
+
+      // GF(256) mit Primitivpolynom 0x11d
+      const gfExp = new Uint8Array(512);
+      const gfLog = new Uint8Array(256);
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        gfExp[i] = x;
+        gfLog[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+      for (let i = 255; i < 512; i++) gfExp[i] = gfExp[i - 255];
+      const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : gfExp[gfLog[a] + gfLog[b]];
+
+      const rsGenPoly = deg => {
+        let poly = [1];
+        for (let i = 0; i < deg; i++) {
+          const next = new Array(poly.length + 1).fill(0);
+          const factor = gfExp[i];
+          for (let j = 0; j < poly.length; j++) {
+            next[j] ^= poly[j];
+            next[j + 1] ^= gfMul(poly[j], factor);
+          }
+          poly = next;
+        }
+        return poly;
+      };
+
+      const rsRemainder = (data, ecLen) => {
+        const gen = rsGenPoly(ecLen);
+        const res = new Uint8Array(ecLen);
+        for (const b of data) {
+          const factor = b ^ res[0];
+          for (let i = 0; i < ecLen - 1; i++) res[i] = res[i + 1];
+          res[ecLen - 1] = 0;
+          if (factor !== 0) {
+            for (let i = 0; i < ecLen; i++) res[i] ^= gfMul(gen[i + 1], factor);
+          }
+        }
+        return Array.from(res);
+      };
+
+      // Bitstream: Byte-Mode (0100) + Länge (8 bit) + Daten + Terminator + Padding
+      const bits = [];
+      const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+      pushBits(0x4, 4);
+      pushBits(bytes.length, 8);
+      for (const b of bytes) pushBits(b, 8);
+      const totalDataBits = spec.dataCw * 8;
+      for (let i = 0; i < 4 && bits.length < totalDataBits; i++) bits.push(0);
+      while (bits.length % 8 !== 0) bits.push(0);
+      const padBytes = [0xec, 0x11];
+      let pi = 0;
+      while (bits.length < totalDataBits) { pushBits(padBytes[pi++ % 2], 8); }
+
+      const dataCw = [];
+      for (let i = 0; i < bits.length; i += 8) {
+        let v = 0;
+        for (let b = 0; b < 8; b++) v = (v << 1) | bits[i + b];
+        dataCw.push(v);
+      }
+
+      // Interleaving (1 Block für v1–5, 2 Blöcke für v6)
+      const numBlocks = spec.blocks || 1;
+      const bLen = Math.floor(spec.dataCw / numBlocks);
+      const dataBlocks = [];
+      const ecBlocks = [];
+      for (let b = 0; b < numBlocks; b++) {
+        const slice = dataCw.slice(b * bLen, (b + 1) * bLen);
+        dataBlocks.push(slice);
+        ecBlocks.push(rsRemainder(slice, spec.ecCw));
+      }
+      const finalCw = [];
+      for (let i = 0; i < bLen; i++) for (let b = 0; b < numBlocks; b++) finalCw.push(dataBlocks[b][i]);
+      for (let i = 0; i < spec.ecCw; i++) for (let b = 0; b < numBlocks; b++) finalCw.push(ecBlocks[b][i]);
+
+      const mat = Array.from({ length: N }, () => new Int8Array(N)); // 0=leer, 1=weiß, 2=schwarz
+      const isFunc = Array.from({ length: N }, () => new Uint8Array(N));
+      const setFn = (r, c, dark) => {
+        if (r < 0 || c < 0 || r >= N || c >= N) return;
+        mat[r][c] = dark ? 2 : 1;
+        isFunc[r][c] = 1;
+      };
+
+      // Finder Patterns + Separatoren
+      const drawFinder = (r0, c0) => {
+        for (let dr = -1; dr <= 7; dr++) {
+          for (let dc = -1; dc <= 7; dc++) {
+            const r = r0 + dr, c = c0 + dc;
+            if (r < 0 || c < 0 || r >= N || c >= N) continue;
+            const inBox = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+            const dark = inBox && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+            setFn(r, c, dark);
+          }
+        }
+      };
+      drawFinder(0, 0);
+      drawFinder(0, N - 7);
+      drawFinder(N - 7, 0);
+
+      // Alignment Pattern
+      if (spec.align.length >= 2) {
+        const centers = spec.align;
+        for (const r0 of centers) {
+          for (const c0 of centers) {
+            if (isFunc[r0][c0]) continue;
+            for (let dr = -2; dr <= 2; dr++) {
+              for (let dc = -2; dc <= 2; dc++) {
+                const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+                setFn(r0 + dr, c0 + dc, dark);
+              }
+            }
+          }
+        }
+      }
+
+      // Timing Patterns
+      for (let i = 8; i < N - 8; i++) {
+        if (!isFunc[6][i]) setFn(6, i, i % 2 === 0);
+        if (!isFunc[i][6]) setFn(i, 6, i % 2 === 0);
+      }
+
+      // Dark module & Format-Info-Reserve
+      setFn(N - 8, 8, true);
+      for (let i = 0; i <= 8; i++) {
+        if (!isFunc[8][i]) isFunc[8][i] = 1;
+        if (!isFunc[i][8]) isFunc[i][8] = 1;
+      }
+      for (let i = N - 8; i < N; i++) {
+        if (!isFunc[8][i]) isFunc[8][i] = 1;
+        if (!isFunc[i][8]) isFunc[i][8] = 1;
+      }
+
+      // Datenbits im Zickzack eintragen + Maske 0 ((r + c) % 2 === 0)
+      const allBits = [];
+      for (const cw of finalCw) for (let b = 7; b >= 0; b--) allBits.push((cw >>> b) & 1);
+      let bitIdx = 0;
+      let upward = true;
+      for (let col = N - 1; col >= 1; col -= 2) {
+        if (col === 6) col = 5;
+        for (let step = 0; step < N; step++) {
+          const r = upward ? (N - 1 - step) : step;
+          for (let dx = 0; dx < 2; dx++) {
+            const c = col - dx;
+            if (isFunc[r][c]) continue;
+            let bit = bitIdx < allBits.length ? allBits[bitIdx++] : 0;
+            if ((r + c) % 2 === 0) bit ^= 1; // Maske 0
+            mat[r][c] = bit ? 2 : 1;
+          }
+        }
+        upward = !upward;
+      }
+
+      // Format-Info für ECC Level L (01) + Maske 0 (000) -> 15-Bit BCH + XOR 0x5412 = 0x77C4
+      const fmtBits = 0x77c4;
+      const fmtVal = i => ((fmtBits >>> i) & 1) === 1;
+      for (let i = 0; i <= 5; i++) mat[8][i] = fmtVal(14 - i) ? 2 : 1;
+      mat[8][7] = fmtVal(8) ? 2 : 1;
+      mat[8][8] = fmtVal(7) ? 2 : 1;
+      mat[7][8] = fmtVal(6) ? 2 : 1;
+      for (let i = 0; i <= 5; i++) mat[5 - i][8] = fmtVal(5 - i) ? 2 : 1;
+
+      for (let i = 0; i <= 7; i++) mat[8][N - 1 - i] = fmtVal(i) ? 2 : 1;
+      for (let i = 0; i <= 6; i++) mat[N - 1 - i][8] = fmtVal(14 - i) ? 2 : 1;
+
+      const quiet = 4;
+      const total = N + quiet * 2;
+      let rects = '';
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (mat[r][c] === 2) rects += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1"/>`;
+        }
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/><g fill="#0f172a">${rects}</g></svg>`;
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       renderTableHeader();
       initPreviewSplitter();
@@ -9558,6 +9968,7 @@
           closeModal('modal-onedrive');
           closeModal('modal-gdrive');
           closeModal('modal-icloud-files');
+          closeModal('modal-iphone-connect');
           closeMobilePreview();
           const card = document.getElementById('preview-card');
           if (card && card.classList.contains('maximized')) togglePreviewMaximize(true);

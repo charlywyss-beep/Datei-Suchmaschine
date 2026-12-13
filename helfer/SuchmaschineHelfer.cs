@@ -5,7 +5,10 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -18,14 +21,19 @@ namespace DokumentenSucheHelfer
     static class Program
     {
         const int PORT = 17654;
+        const int REMOTE_PORT = 17655;
         const string HOST_URL = "http://127.0.0.1:17654/";
         const string GITHUB_APP_URL = "https://charlywyss-beep.github.io/Datei-Suchmaschine/";
         const string AUTOSTART_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string AUTOSTART_NAME = "DokumentenSucheProHelfer";
-        const string VERSION = "1.0.0";
+        const string APP_REG_KEY = @"Software\DokumentenSuchePro";
+        const string VERSION = "1.5.0";
 
         static HttpListener _listener;
+        static TcpListener _remoteListener;
         static volatile bool _running = true;
+        static volatile bool _remoteRunning = false;
+        static string _remotePin = "";
         static NotifyIcon _trayIcon;
         static string _webRoot;
         static readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -63,6 +71,139 @@ namespace DokumentenSucheHelfer
             }
             catch { }
             return false;
+        }
+
+        static bool IsSystemJunction(FileAttributes attr)
+        {
+            // Echte Windows-Legacy-Junctions (Anwendungsdaten, Eigene Dateien, Lokale Einstellungen, ...) sind Hidden/System + ReparsePoint.
+            // OneDrive & iCloudDrive Files-On-Demand Ordner sind normale ReparsePoints OHNE Hidden/System -> unbedingt erlauben!
+            if ((attr & FileAttributes.ReparsePoint) == 0) return false;
+            return ((attr & FileAttributes.System) != 0 || (attr & FileAttributes.Hidden) != 0);
+        }
+
+        static string DetectOneDriveFolder()
+        {
+            try
+            {
+                string[] envVars = new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" };
+                foreach (string v in envVars)
+                {
+                    string p = Environment.GetEnvironmentVariable(v);
+                    if (!string.IsNullOrWhiteSpace(p) && Directory.Exists(p)) return p.TrimEnd('\\');
+                }
+                string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string fallback = Path.Combine(prof, "OneDrive");
+                if (Directory.Exists(fallback)) return fallback;
+            }
+            catch { }
+            return "";
+        }
+
+        static string DetectICloudFolder()
+        {
+            try
+            {
+                string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string[] cands = new[]
+                {
+                    Path.Combine(prof, "iCloudDrive"),
+                    Path.Combine(prof, "iCloud Drive")
+                };
+                foreach (string p in cands)
+                {
+                    if (Directory.Exists(p)) return p;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        static string DetectGoogleDriveFolder()
+        {
+            try
+            {
+                string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string[] cands = new[]
+                {
+                    Path.Combine(prof, "Google Drive"),
+                    Path.Combine(prof, "Meine Ablage"),
+                    @"G:\Meine Ablage",
+                    @"G:\My Drive"
+                };
+                foreach (string p in cands)
+                {
+                    if (Directory.Exists(p)) return p;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        static string LoadOrCreateRemotePin(bool regenerate)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(APP_REG_KEY))
+                {
+                    if (key != null)
+                    {
+                        if (!regenerate)
+                        {
+                            object existing = key.GetValue("RemotePin");
+                            string s = existing != null ? existing.ToString().Trim() : "";
+                            if (s.Length == 6)
+                            {
+                                bool allDigits = true;
+                                foreach (char c in s) if (c < '0' || c > '9') allDigits = false;
+                                if (allDigits) return s;
+                            }
+                        }
+                        byte[] rnd = new byte[4];
+                        using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider())
+                        {
+                            rng.GetBytes(rnd);
+                        }
+                        uint val = BitConverter.ToUInt32(rnd, 0) % 900000u + 100000u;
+                        string pin = val.ToString();
+                        key.SetValue("RemotePin", pin);
+                        return pin;
+                    }
+                }
+            }
+            catch { }
+            return "482917";
+        }
+
+        static List<KeyValuePair<string, string>> GetLocalNetworkIps()
+        {
+            List<KeyValuePair<string, string>> lanList = new List<KeyValuePair<string, string>>();
+            List<KeyValuePair<string, string>> vpnList = new List<KeyValuePair<string, string>>();
+            try
+            {
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    IPInterfaceProperties props = ni.GetIPProperties();
+                    foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string ip = ua.Address.ToString();
+                        if (ip.StartsWith("127.") || ip.StartsWith("169.254.")) continue;
+                        string name = ni.Name ?? "Netzwerk";
+                        bool isVpn = name.IndexOf("Nord", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     name.IndexOf("Tailscale", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     name.IndexOf("WireGuard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     name.IndexOf("VPN", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     ip.StartsWith("100.");
+                        if (isVpn) vpnList.Add(new KeyValuePair<string, string>(name, ip));
+                        else lanList.Add(new KeyValuePair<string, string>(name, ip));
+                    }
+                }
+            }
+            catch { }
+            lanList.AddRange(vpnList);
+            return lanList;
         }
 
         static readonly Dictionary<string, string> GERMAN_TO_EN = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -104,6 +245,7 @@ namespace DokumentenSucheHelfer
                 Application.SetCompatibleTextRenderingDefault(false);
 
                 _webRoot = ResolveWebRoot();
+                _remotePin = LoadOrCreateRemotePin(false);
 
                 if (!StartHttpServer())
                 {
@@ -115,6 +257,7 @@ namespace DokumentenSucheHelfer
                     return;
                 }
 
+                StartRemoteProxy();
                 SetupTrayIcon();
 
                 if (!isAutostart && !noBrowser)
@@ -132,13 +275,25 @@ namespace DokumentenSucheHelfer
             try
             {
                 string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                string prof = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                 string[] candidates = new[]
                 {
                     Path.Combine(exeDir, "docs"),
-                    exeDir,
                     Path.GetFullPath(Path.Combine(exeDir, "..", "docs")),
+                    Path.Combine(prof, @".gemini\antigravity\scratch\Datei-Suchmaschine\docs"),
+                    exeDir,
                     Path.GetFullPath(Path.Combine(exeDir, ".."))
                 };
+                // Bevorzuge Verzeichnisse, die index.html + vendor (PDF.js / Word / Excel) enthalten
+                foreach (string dir in candidates)
+                {
+                    if (Directory.Exists(dir) &&
+                        File.Exists(Path.Combine(dir, "index.html")) &&
+                        Directory.Exists(Path.Combine(dir, "vendor")))
+                    {
+                        return dir;
+                    }
+                }
                 foreach (string dir in candidates)
                 {
                     if (Directory.Exists(dir) &&
@@ -242,6 +397,18 @@ namespace DokumentenSucheHelfer
             openItem.Click += (s, e) => OpenAppInBrowser();
             menu.Items.Add(openItem);
 
+            ToolStripMenuItem iphoneItem = new ToolStripMenuItem("📱 iPhone-Verbindung (WLAN & PIN)");
+            iphoneItem.Click += (s, e) =>
+            {
+                try
+                {
+                    string url = (!string.IsNullOrEmpty(_webRoot) ? HOST_URL : GITHUB_APP_URL) + "#iphone";
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
+                catch { }
+            };
+            menu.Items.Add(iphoneItem);
+
             ToolStripMenuItem autoItem = new ToolStripMenuItem("Mit Windows starten");
             autoItem.CheckOnClick = true;
             autoItem.Checked = IsAutostartEnabled();
@@ -286,9 +453,284 @@ namespace DokumentenSucheHelfer
             }
         }
 
+        static void StartRemoteProxy()
+        {
+            try
+            {
+                _remoteListener = new TcpListener(IPAddress.Any, REMOTE_PORT);
+                _remoteListener.Start();
+                _remoteRunning = true;
+                Thread t = new Thread(RemoteListenLoop) { IsBackground = true };
+                t.Start();
+            }
+            catch
+            {
+                _remoteRunning = false;
+            }
+        }
+
+        static void RemoteListenLoop()
+        {
+            while (_running && _remoteListener != null)
+            {
+                try
+                {
+                    TcpClient client = _remoteListener.AcceptTcpClient();
+                    ThreadPool.QueueUserWorkItem(_ => HandleRemoteClient(client));
+                }
+                catch
+                {
+                    if (!_running) break;
+                }
+            }
+        }
+
+        static string ExtractCookieValue(string cookieHeader, string name)
+        {
+            if (string.IsNullOrEmpty(cookieHeader)) return "";
+            foreach (string part in cookieHeader.Split(';'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq < 0) continue;
+                string k = part.Substring(0, eq).Trim();
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return part.Substring(eq + 1).Trim();
+            }
+            return "";
+        }
+
+        static void WriteRawHttpResponse(NetworkStream ns, string statusLine, string contentType, byte[] body, string extraHeaders)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("HTTP/1.1 ").Append(statusLine).Append("\r\n");
+            sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            sb.Append("Content-Length: ").Append(body != null ? body.Length : 0).Append("\r\n");
+            sb.Append("Cache-Control: no-store\r\n");
+            if (!string.IsNullOrEmpty(extraHeaders)) sb.Append(extraHeaders);
+            sb.Append("Connection: close\r\n\r\n");
+            byte[] head = Encoding.ASCII.GetBytes(sb.ToString());
+            ns.Write(head, 0, head.Length);
+            if (body != null && body.Length > 0) ns.Write(body, 0, body.Length);
+            ns.Flush();
+        }
+
+        static byte[] BuildPinLoginHtml(string errorMsg)
+        {
+            string errBlock = string.IsNullOrEmpty(errorMsg)
+                ? ""
+                : "<div style=\"background:#fef2f2;border:1px solid #fca5a5;color:#b91c1c;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px;\">" + errorMsg + "</div>";
+            string html = "<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"UTF-8\">" +
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">" +
+                "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">" +
+                "<meta name=\"apple-mobile-web-app-title\" content=\"DokuSuche\">" +
+                "<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png\">" +
+                "<title>Dokumenten-Suche Pro – iPhone Anmeldung</title>" +
+                "<style>body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;background:#f8fafc;font-family:-apple-system,'Segoe UI',system-ui,sans-serif;color:#0f172a;box-sizing:border-box}" +
+                ".card{width:100%;max-width:360px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;padding:24px 22px;box-shadow:0 10px 28px rgba(15,23,42,.08)}" +
+                ".logo{width:46px;height:46px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto 12px}" +
+                "h1{margin:0 0 6px;font-size:18px;text-align:center}p{margin:0 0 18px;font-size:13px;color:#475569;text-align:center;line-height:1.45}" +
+                "input{width:100%;box-sizing:border-box;height:48px;font-size:24px;letter-spacing:6px;text-align:center;font-weight:700;border:1.5px solid #94a3b8;border-radius:10px;outline:none;margin-bottom:14px}" +
+                "input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.16)}" +
+                "button{width:100%;height:46px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:700;cursor:pointer}" +
+                "button:active{background:#1d4ed8}</style></head><body><div class=\"card\">" +
+                "<div class=\"logo\">🔒</div><h1>Dokumenten-Suche Pro</h1>" +
+                "<p>Gib die 6-stellige PIN von deinem Windows-PC ein, um OneDrive, iCloud &amp; deine PC-Ordner zu öffnen.</p>" +
+                errBlock +
+                "<form method=\"POST\" action=\"/helfer-login\">" +
+                "<input name=\"pin\" type=\"tel\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" autocomplete=\"one-time-code\" placeholder=\"••••••\" autofocus required>" +
+                "<button type=\"submit\">✓ Entsperren (30 Tage merken)</button></form></div></body></html>";
+            return Encoding.UTF8.GetBytes(html);
+        }
+
+        static void HandleRemoteClient(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 15000;
+                    client.SendTimeout = 60000;
+                    NetworkStream ns = client.GetStream();
+
+                    // HTTP-Header bis \r\n\r\n lesen
+                    MemoryStream headerBuf = new MemoryStream(4096);
+                    byte[] tmp = new byte[4096];
+                    int headerEnd = -1;
+                    while (headerBuf.Length < 65536)
+                    {
+                        int n = ns.Read(tmp, 0, tmp.Length);
+                        if (n <= 0) break;
+                        headerBuf.Write(tmp, 0, n);
+                        byte[] arr = headerBuf.GetBuffer();
+                        int len = (int)headerBuf.Length;
+                        for (int i = Math.Max(0, len - n - 3); i <= len - 4; i++)
+                        {
+                            if (arr[i] == 13 && arr[i + 1] == 10 && arr[i + 2] == 13 && arr[i + 3] == 10)
+                            {
+                                headerEnd = i + 4;
+                                break;
+                            }
+                        }
+                        if (headerEnd >= 0) break;
+                    }
+                    if (headerEnd < 0) return;
+
+                    byte[] allRead = headerBuf.ToArray();
+                    string headerText = Encoding.ASCII.GetString(allRead, 0, headerEnd);
+                    int bodyAlreadyLen = allRead.Length - headerEnd;
+                    string[] lines = headerText.Split(new[] { "\r\n" }, StringSplitOptions.None);
+                    if (lines.Length == 0) return;
+
+                    string[] reqParts = lines[0].Split(' ');
+                    if (reqParts.Length < 2) return;
+                    string method = reqParts[0].ToUpperInvariant();
+                    string rawTarget = reqParts[1];
+                    string httpVer = reqParts.Length >= 3 ? reqParts[2] : "HTTP/1.1";
+
+                    string pathOnly = rawTarget;
+                    string queryOnly = "";
+                    int qIdx = rawTarget.IndexOf('?');
+                    if (qIdx >= 0)
+                    {
+                        pathOnly = rawTarget.Substring(0, qIdx);
+                        queryOnly = rawTarget.Substring(qIdx + 1);
+                    }
+
+                    string cookieHdr = "";
+                    string pinHdr = "";
+                    long contentLength = 0;
+                    List<string> forwardHeaders = new List<string>();
+                    for (int i = 1; i < lines.Length; i++)
+                    {
+                        string ln = lines[i];
+                        if (string.IsNullOrEmpty(ln)) continue;
+                        int colon = ln.IndexOf(':');
+                        if (colon <= 0) continue;
+                        string hk = ln.Substring(0, colon).Trim();
+                        string hv = ln.Substring(colon + 1).Trim();
+                        if (hk.Equals("Cookie", StringComparison.OrdinalIgnoreCase)) cookieHdr = hv;
+                        else if (hk.Equals("X-Helfer-Pin", StringComparison.OrdinalIgnoreCase)) pinHdr = hv;
+                        else if (hk.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) long.TryParse(hv, out contentLength);
+
+                        if (hk.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
+                            hk.Equals("Connection", StringComparison.OrdinalIgnoreCase) ||
+                            hk.Equals("Proxy-Connection", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        forwardHeaders.Add(hk + ": " + hv);
+                    }
+
+                    // 1) POST /helfer-login (PIN-Formular)
+                    if (method == "POST" && pathOnly.Equals("/helfer-login", StringComparison.OrdinalIgnoreCase))
+                    {
+                        MemoryStream postBody = new MemoryStream();
+                        if (bodyAlreadyLen > 0) postBody.Write(allRead, headerEnd, bodyAlreadyLen);
+                        while (postBody.Length < contentLength && postBody.Length < 4096)
+                        {
+                            int n = ns.Read(tmp, 0, (int)Math.Min(tmp.Length, contentLength - postBody.Length));
+                            if (n <= 0) break;
+                            postBody.Write(tmp, 0, n);
+                        }
+                        string formText = Encoding.UTF8.GetString(postBody.ToArray());
+                        string submittedPin = (GetQueryParam(formText, "pin") ?? "").Trim();
+                        if (string.Equals(submittedPin, _remotePin, StringComparison.Ordinal))
+                        {
+                            string setCookie = "Set-Cookie: helfer_pin=" + _remotePin + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000\r\nLocation: /\r\n";
+                            WriteRawHttpResponse(ns, "302 Found", "text/plain; charset=utf-8", new byte[0], setCookie);
+                        }
+                        else
+                        {
+                            WriteRawHttpResponse(ns, "200 OK", "text/html; charset=utf-8", BuildPinLoginHtml("Falsche PIN – bitte erneut versuchen."), "");
+                        }
+                        return;
+                    }
+
+                    // 2) QR-Code / Direktlink mit ?pin=XXXXXX -> Cookie setzen & sauber auf / weiterleiten
+                    string queryPin = (GetQueryParam(queryOnly, "pin") ?? "").Trim();
+                    if (!string.IsNullOrEmpty(queryPin) && string.Equals(queryPin, _remotePin, StringComparison.Ordinal))
+                    {
+                        string setCookie = "Set-Cookie: helfer_pin=" + _remotePin + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000\r\nLocation: " + (string.IsNullOrEmpty(pathOnly) ? "/" : pathOnly) + "\r\n";
+                        WriteRawHttpResponse(ns, "302 Found", "text/plain; charset=utf-8", new byte[0], setCookie);
+                        return;
+                    }
+
+                    // 3) Authentifizierung prüfen (PWA-Icons/Manifest bleiben frei für iOS Home-Screen)
+                    bool isPublicAsset = pathOnly.Equals("/manifest.json", StringComparison.OrdinalIgnoreCase) ||
+                                         pathOnly.Equals("/apple-touch-icon.png", StringComparison.OrdinalIgnoreCase) ||
+                                         pathOnly.Equals("/icon-192.png", StringComparison.OrdinalIgnoreCase) ||
+                                         pathOnly.Equals("/icon-512.png", StringComparison.OrdinalIgnoreCase) ||
+                                         pathOnly.Equals("/favicon.ico", StringComparison.OrdinalIgnoreCase);
+
+                    string cookiePin = ExtractCookieValue(cookieHdr, "helfer_pin");
+                    bool authed = isPublicAsset ||
+                                  string.Equals(cookiePin, _remotePin, StringComparison.Ordinal) ||
+                                  string.Equals(pinHdr, _remotePin, StringComparison.Ordinal);
+
+                    if (!authed)
+                    {
+                        if (pathOnly.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            WriteRawHttpResponse(ns, "401 Unauthorized", "application/json; charset=utf-8",
+                                Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"PIN erforderlich\"}"), "");
+                        }
+                        else
+                        {
+                            WriteRawHttpResponse(ns, "200 OK", "text/html; charset=utf-8", BuildPinLoginHtml(""), "");
+                        }
+                        return;
+                    }
+
+                    // 4) Authentifizierte Anfrage 1:1 an lokalen HttpListener (127.0.0.1:17654) weiterleiten (inkl. HTTP 206 Range-Streaming!)
+                    using (TcpClient upstream = new TcpClient())
+                    {
+                        upstream.Connect(IPAddress.Loopback, PORT);
+                        upstream.ReceiveTimeout = 60000;
+                        upstream.SendTimeout = 60000;
+                        NetworkStream upNs = upstream.GetStream();
+
+                        StringBuilder upReq = new StringBuilder();
+                        upReq.Append(method).Append(' ').Append(rawTarget).Append(' ').Append(httpVer).Append("\r\n");
+                        upReq.Append("Host: 127.0.0.1:").Append(PORT).Append("\r\n");
+                        upReq.Append("Connection: close\r\n");
+                        foreach (string h in forwardHeaders) upReq.Append(h).Append("\r\n");
+                        upReq.Append("\r\n");
+                        byte[] upHead = Encoding.ASCII.GetBytes(upReq.ToString());
+                        upNs.Write(upHead, 0, upHead.Length);
+
+                        long remainingBody = contentLength;
+                        if (bodyAlreadyLen > 0)
+                        {
+                            int toWrite = remainingBody > 0 ? (int)Math.Min(bodyAlreadyLen, remainingBody) : bodyAlreadyLen;
+                            upNs.Write(allRead, headerEnd, toWrite);
+                            remainingBody -= toWrite;
+                        }
+                        while (remainingBody > 0)
+                        {
+                            int n = ns.Read(tmp, 0, (int)Math.Min(tmp.Length, remainingBody));
+                            if (n <= 0) break;
+                            upNs.Write(tmp, 0, n);
+                            remainingBody -= n;
+                        }
+                        upNs.Flush();
+
+                        // Antwort vom lokalen Server direkt zum iPhone streamen
+                        byte[] respBuf = new byte[65536];
+                        int r;
+                        while ((r = upNs.Read(respBuf, 0, respBuf.Length)) > 0)
+                        {
+                            ns.Write(respBuf, 0, r);
+                        }
+                        ns.Flush();
+                    }
+                }
+                catch { }
+            }
+        }
+
         static void StopHttpServer()
         {
             _running = false;
+            _remoteRunning = false;
+            try { if (_remoteListener != null) _remoteListener.Stop(); } catch { }
             try { if (_listener != null) _listener.Stop(); } catch { }
             try { if (_listener != null) _listener.Close(); } catch { }
             try { if (_trayIcon != null) _trayIcon.Dispose(); } catch { }
@@ -317,6 +759,16 @@ namespace DokumentenSucheHelfer
             if (origin.Equals("https://charlywyss-beep.github.io", StringComparison.OrdinalIgnoreCase)) return true;
             if (origin.Equals("http://127.0.0.1:" + PORT, StringComparison.OrdinalIgnoreCase)) return true;
             if (origin.Equals("http://localhost:" + PORT, StringComparison.OrdinalIgnoreCase)) return true;
+            // Eigene LAN-/VPN-Origin über Remote-Port 17655 (z. B. http://192.168.0.27:17655) zulassen
+            if (origin.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                origin.EndsWith(":" + REMOTE_PORT, StringComparison.OrdinalIgnoreCase))
+            {
+                string hostPart = origin.Substring(7, origin.Length - 7 - (":" + REMOTE_PORT).Length);
+                if (hostPart == "127.0.0.1" || hostPart == "localhost" ||
+                    hostPart.StartsWith("192.168.") || hostPart.StartsWith("10.") ||
+                    hostPart.StartsWith("100.") || hostPart.StartsWith("172."))
+                    return true;
+            }
             return false;
         }
 
@@ -396,6 +848,9 @@ namespace DokumentenSucheHelfer
                 case "/api/ping":
                     HandlePing(res);
                     break;
+                case "/api/remote-info":
+                    HandleRemoteInfo(req, res);
+                    break;
                 case "/api/list-dirs":
                     HandleListDirs(req, res);
                     break;
@@ -446,10 +901,15 @@ namespace DokumentenSucheHelfer
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             string downloads = Path.Combine(userProfile, "Downloads");
             string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            string oneDrive = DetectOneDriveFolder();
+            string iCloud = DetectICloudFolder();
+            string googleDrive = DetectGoogleDriveFolder();
 
-            StringBuilder sb = new StringBuilder(512);
+            StringBuilder sb = new StringBuilder(768);
             sb.Append("{\"ok\":true,\"version\":").Append(JsonEscape(VERSION));
             sb.Append(",\"hasLocalWeb\":").Append(!string.IsNullOrEmpty(_webRoot) ? "true" : "false");
+            sb.Append(",\"remoteRunning\":").Append(_remoteRunning ? "true" : "false");
+            sb.Append(",\"remotePort\":").Append(REMOTE_PORT);
             sb.Append(",\"drives\":[");
             for (int i = 0; i < drives.Count; i++)
             {
@@ -457,12 +917,51 @@ namespace DokumentenSucheHelfer
                 sb.Append(JsonEscape(drives[i]));
             }
             sb.Append("],\"specialFolders\":{");
-            sb.Append("\"documents\":").Append(JsonEscape(docs));
+            sb.Append("\"oneDrive\":").Append(JsonEscape(oneDrive));
+            sb.Append(",\"iCloudDrive\":").Append(JsonEscape(iCloud));
+            sb.Append(",\"googleDrive\":").Append(JsonEscape(googleDrive));
+            sb.Append(",\"documents\":").Append(JsonEscape(docs));
             sb.Append(",\"desktop\":").Append(JsonEscape(desktop));
             sb.Append(",\"downloads\":").Append(JsonEscape(Directory.Exists(downloads) ? downloads : ""));
             sb.Append(",\"pictures\":").Append(JsonEscape(pictures));
             sb.Append("}}");
 
+            WriteJson(res, 200, sb.ToString());
+        }
+
+        static void HandleRemoteInfo(HttpListenerRequest req, HttpListenerResponse res)
+        {
+            string regen = GetQueryParam(req.Url.Query, "regen");
+            if (regen == "1" || string.Equals(regen, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                _remotePin = LoadOrCreateRemotePin(true);
+            }
+            List<KeyValuePair<string, string>> ips = GetLocalNetworkIps();
+            StringBuilder sb = new StringBuilder(1024);
+            sb.Append("{\"ok\":true,\"running\":").Append(_remoteRunning ? "true" : "false");
+            sb.Append(",\"port\":").Append(REMOTE_PORT);
+            sb.Append(",\"pin\":").Append(JsonEscape(_remotePin));
+            sb.Append(",\"pcName\":").Append(JsonEscape(Environment.MachineName));
+            sb.Append(",\"endpoints\":[");
+            for (int i = 0; i < ips.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                string iface = ips[i].Key;
+                string ip = ips[i].Value;
+                bool isVpn = iface.IndexOf("Nord", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             iface.IndexOf("Tailscale", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             iface.IndexOf("VPN", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             ip.StartsWith("100.");
+                string baseUrl = "http://" + ip + ":" + REMOTE_PORT + "/";
+                string quickUrl = baseUrl + "?pin=" + _remotePin;
+                sb.Append("{\"name\":").Append(JsonEscape(iface))
+                  .Append(",\"ip\":").Append(JsonEscape(ip))
+                  .Append(",\"isVpn\":").Append(isVpn ? "true" : "false")
+                  .Append(",\"url\":").Append(JsonEscape(baseUrl))
+                  .Append(",\"quickUrl\":").Append(JsonEscape(quickUrl))
+                  .Append('}');
+            }
+            sb.Append("]}");
             WriteJson(res, 200, sb.ToString());
         }
 
@@ -527,7 +1026,7 @@ namespace DokumentenSucheHelfer
                 {
                     try
                     {
-                        if ((sub.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        if (IsSystemJunction(sub.Attributes)) continue;
                         if (sub.Name.StartsWith("$")) continue;
                         if (SKIP_ALWAYS.Contains(sub.Name)) continue;
                         subdirs.Add(sub);
@@ -736,8 +1235,8 @@ namespace DokumentenSucheHelfer
 
                         if ((fsi.Attributes & FileAttributes.Directory) != 0)
                         {
-                            // Skip junctions / symlinks to avoid infinite loops in C:\Users
-                            if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                            // Legacy Windows junctions überspringen, aber OneDrive & iCloudDrive Files-On-Demand Ordner erlauben!
+                            if (IsSystemJunction(fsi.Attributes)) continue;
                             if (name.StartsWith("$")) continue;
                             if (SKIP_ALWAYS.Contains(name)) continue;
                             if (skipNoiseDirs)
@@ -750,6 +1249,7 @@ namespace DokumentenSucheHelfer
                             }
 
                             string subRel = string.IsNullOrEmpty(curRel) ? name : (curRel + "\\" + name);
+                            if (subRel.Split('\\').Length > 28) continue;
                             if (!firstDir) dirsJson.Append(',');
                             firstDir = false;
                             dirsJson.Append(JsonEscape(subRel));
