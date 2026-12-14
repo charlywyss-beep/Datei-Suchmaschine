@@ -712,6 +712,35 @@
     }
     .addr-action-btn:hover { background: #f1f5f9; border-color: var(--accent); color: var(--accent-hover); }
 
+    /* Album-Cover-Banner über der Musikliste & kleine Cover-Vorschaubilder bei Musikordnern */
+    .album-cover-banner {
+      display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+      background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+      border-bottom: 1.5px solid var(--border);
+    }
+    .album-banner-img {
+      width: 76px; height: 76px; border-radius: 10px; object-fit: cover; flex-shrink: 0;
+      background: #e2e8f0; border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14); cursor: pointer;
+    }
+    .album-banner-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .album-banner-title {
+      font-size: 15px; font-weight: 800; color: #0f172a;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .album-banner-sub { font-size: 12.5px; font-weight: 600; color: #475569; }
+    .folder-name-wrap { display: inline-flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; vertical-align: middle; }
+    .folder-cover-thumb {
+      width: 36px; height: 36px; border-radius: 7px; object-fit: cover; flex-shrink: 0;
+      background: #e2e8f0; border: 1px solid #cbd5e1;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    }
+    @media (max-width: 900px) {
+      .album-cover-banner { padding: 10px 12px; gap: 11px; }
+      .album-banner-img { width: 64px; height: 64px; }
+      .album-banner-title { font-size: 14.5px; white-space: normal; line-height: 1.25; }
+    }
+
     .table-scroll { max-height: calc(100vh - 140px); min-height: 460px; overflow-y: auto; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .col-spacer {
@@ -1563,7 +1592,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.95 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.96 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1828,6 +1857,8 @@
             </button>
           </div>
         </div>
+
+        <div id="album-cover-banner" class="album-cover-banner hidden"></div>
 
         <div class="table-scroll">
           <table>
@@ -5813,6 +5844,18 @@
         return String(a[state.sortCol] || '').localeCompare(String(b[state.sortCol] || ''), 'de', { sensitivity: 'base', numeric: true }) * dir;
       });
 
+      // In Musik-Alben automatisch Begleitdateien (.jpg, .nfo, .m3u, .sfv, .cue, .log, ...) ausblenden -> nur Musik anzeigen!
+      // (Über den Filter „Bilder“ oder „Text“ bleiben sie bei Bedarf trotzdem jederzeit anzeigbar.)
+      if (state.category === 'all' && !state.onlyDuplicates) {
+        const ALBUM_SIDECAR_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'nfo', 'm3u', 'm3u8', 'sfv', 'cue', 'log', 'txt', 'md5', 'pls', 'db', 'url', 'accurip']);
+        const fileItems = list.filter(x => !x.isFolder);
+        const audioItems = fileItems.filter(x => x.cat === 'audio' || EXT_AUDIO.has(getExt(x.name)));
+        const nonAudioItems = fileItems.filter(x => !(x.cat === 'audio' || EXT_AUDIO.has(getExt(x.name))));
+        if (audioItems.length > 0 && nonAudioItems.length > 0 && nonAudioItems.every(x => ALBUM_SIDECAR_EXT.has(getExt(x.name)))) {
+          list = list.filter(x => x.isFolder || x.cat === 'audio' || EXT_AUDIO.has(getExt(x.name)));
+        }
+      }
+
       state.filteredFiles = list;
       state.tableRenderLimit = 300;
       if (state.activeId && !state.filteredFiles.some(x => x.id === state.activeId)) {
@@ -5824,9 +5867,150 @@
       updatePreviewNavControls();
     }
 
+    /* Album-Cover-Erkennung & Lazy-Loading für Musikordner und Album-Kopfzeile */
+    const _coverThumbUrlCache = new Map();
+    let _coverThumbObserver = null;
+    let _albumBannerSeq = 0;
+
+    function _findCoverImageForFolder(folderPath) {
+      const target = _normItemDir(folderPath);
+      if (!target) return null;
+      const prefix = target + '\\';
+      let hasAudio = false;
+      const directImgs = [];
+      const subImgs = [];
+      for (const f of (state.allFiles || [])) {
+        if (!f || f.isFolder) continue;
+        const d = _normItemDir(f.dir);
+        if (d === target) {
+          if (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name))) hasAudio = true;
+          else if (f.cat === 'image') directImgs.push(f);
+        } else if (d.startsWith(prefix)) {
+          if (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name))) hasAudio = true;
+          else if (f.cat === 'image' && subImgs.length < 6) subImgs.push(f);
+        }
+      }
+      if (!hasAudio) return null;
+      const pool = directImgs.length ? directImgs : subImgs;
+      if (!pool.length) return null;
+      const prio = /(^|[\s_\-.])(cover|folder|front|album|artwork|scan)/i;
+      return pool.find(f => prio.test(f.name || '')) || pool[0];
+    }
+
+    async function _resolveCoverImgUrl(imgItem) {
+      if (!imgItem) return '';
+      const key = imgItem.id || imgItem.oneDriveId || imgItem.nativePath || imgItem.relPath;
+      const cached = _coverThumbUrlCache.get(key);
+      if (cached && (!cached.exp || Date.now() < cached.exp)) return cached.url;
+      let url = '';
+      try {
+        if (imgItem.oneDriveId) {
+          url = await odGetDownloadUrl(imgItem.oneDriveId);
+          if (url) _coverThumbUrlCache.set(key, { url, exp: Date.now() + 25 * 60 * 1000 });
+        } else if (imgItem.nativePath && helperState.available) {
+          url = `${HELPER_BASE}/api/file?path=${encodeURIComponent(imgItem.nativePath)}`;
+          _coverThumbUrlCache.set(key, { url, exp: 0 });
+        } else {
+          const file = await getFileObject(imgItem);
+          if (file) {
+            url = URL.createObjectURL(file);
+            _coverThumbUrlCache.set(key, { url, exp: 0 });
+          }
+        }
+      } catch (_) {}
+      return url;
+    }
+
+    function _attachLazyCoverImg(imgEl, imgItem) {
+      if (!imgEl || !imgItem) return;
+      const key = imgItem.id || imgItem.oneDriveId || imgItem.nativePath || imgItem.relPath;
+      const cached = _coverThumbUrlCache.get(key);
+      if (cached && (!cached.exp || Date.now() < cached.exp)) {
+        imgEl.src = cached.url;
+        return;
+      }
+      imgEl._coverItem = imgItem;
+      if ('IntersectionObserver' in window) {
+        if (!_coverThumbObserver) {
+          _coverThumbObserver = new IntersectionObserver(entries => {
+            entries.forEach(en => {
+              if (!en.isIntersecting) return;
+              const el = en.target;
+              _coverThumbObserver.unobserve(el);
+              if (el._coverItem) {
+                _resolveCoverImgUrl(el._coverItem).then(u => { if (u) el.src = u; });
+              }
+            });
+          }, { rootMargin: '120px' });
+        }
+        _coverThumbObserver.observe(imgEl);
+      } else {
+        _resolveCoverImgUrl(imgItem).then(u => { if (u) imgEl.src = u; });
+      }
+    }
+
+    function renderAlbumCoverBanner() {
+      const banner = document.getElementById('album-cover-banner');
+      if (!banner) return;
+      const list = state.filteredFiles || [];
+      const hasFolders = list.some(x => x.isFolder);
+      const audioFiles = list.filter(x => !x.isFolder && (x.cat === 'audio' || EXT_AUDIO.has(getExt(x.name))));
+      const isPureAudioAlbum = !hasFolders && audioFiles.length > 0 && audioFiles.length === list.length;
+
+      if (!isPureAudioAlbum) {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        return;
+      }
+
+      const mySeq = ++_albumBannerSeq;
+      const curSub = _normItemDir(state.activeSubfolder);
+      const albumTitle = curSub
+        ? (curSub.split('\\').filter(Boolean).pop() || curSub)
+        : (state.rootName || 'Musik');
+      const totalSize = audioFiles.reduce((s, f) => s + (f.size || 0), 0);
+
+      banner.classList.remove('hidden');
+      banner.innerHTML = `
+        <img id="album-banner-img" class="album-banner-img" src="./default-cover.gif" alt="Album-Cover" title="Ersten Titel abspielen">
+        <div class="album-banner-info">
+          <div class="album-banner-title">${escapeHtml(albumTitle)}</div>
+          <div class="album-banner-sub">${audioFiles.length} ${audioFiles.length === 1 ? 'Titel' : 'Titel'} · ${formatBytes(totalSize)}</div>
+        </div>
+        <button id="album-banner-play" type="button" class="btn btn-primary" style="height:36px; padding:0 13px; font-size:13px; flex-shrink:0;">▶ Abspielen</button>`;
+
+      const startFirst = () => {
+        const first = audioFiles[0];
+        if (!first) return;
+        _autoPlayNextAudio = true;
+        handleRowClick({}, first);
+      };
+      const imgEl = document.getElementById('album-banner-img');
+      const playBtn = document.getElementById('album-banner-play');
+      if (imgEl) imgEl.onclick = startFirst;
+      if (playBtn) playBtn.onclick = startFirst;
+
+      // Passendes Album-Cover asynchron laden (1. Ordner-JPG/PNG, 2. eingebettetes MP3/FLAC-Cover)
+      (async () => {
+        const coverFile = _findCoverImageForFolder(curSub) || _findAlbumCoverForAudio(audioFiles[0]);
+        if (coverFile) {
+          const url = await _resolveCoverImgUrl(coverFile);
+          if (mySeq === _albumBannerSeq && url && imgEl) {
+            imgEl.src = url;
+            return;
+          }
+        }
+        const emb = await _extractEmbeddedAudioCover(audioFiles[0]);
+        if (mySeq === _albumBannerSeq && emb && imgEl) {
+          imgEl.src = URL.createObjectURL(emb);
+        }
+      })();
+    }
+
     function renderTable() {
       renderTableHeader();
       renderTableAddressBar();
+      renderAlbumCoverBanner();
       const tbody = document.getElementById('file-tbody');
       const { order } = _getColumnLayout();
       const knownSizes = state.filteredFiles.filter(it => it.size !== null && it.size !== undefined);
@@ -5942,7 +6126,26 @@
         const tdName = document.createElement('td');
         tdName.className = 'col-name';
         tdName.title = item.isFolder ? toGermanDisplayPath(item.fullPath) : item.name;
-        tdName.textContent = item.isFolder ? `📁 ${item.name}` : item.name;
+        if (item.isFolder) {
+          const covFile = _findCoverImageForFolder(item.fullPath);
+          if (covFile) {
+            const wrap = document.createElement('span');
+            wrap.className = 'folder-name-wrap';
+            const img = document.createElement('img');
+            img.className = 'folder-cover-thumb';
+            img.alt = '';
+            img.loading = 'lazy';
+            _attachLazyCoverImg(img, covFile);
+            const txt = document.createElement('span');
+            txt.textContent = item.name;
+            wrap.append(img, txt);
+            tdName.appendChild(wrap);
+          } else {
+            tdName.textContent = `📁 ${item.name}`;
+          }
+        } else {
+          tdName.textContent = item.name;
+        }
         const dupeKey = getDuplicateKey(item);
         if (dupeKey && state.duplicateKeys.has(dupeKey)) {
           tr.classList.add('is-duplicate');
