@@ -1314,7 +1314,16 @@
     body.is-ios-mobile:not(.is-remote-iphone) #btn-pick-folder,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-preview-open-app,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-addr-explorer,
-    body.is-ios-mobile:not(.is-remote-iphone) #chk-cloud-safe-label { display: none !important; }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive {
+      background: var(--accent); border-color: var(--accent); color: #ffffff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-icloud-direct,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-pill,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-main,
+    body.is-ios-mobile:not(.is-remote-iphone) #saved-folders-row,
+    body.is-ios-mobile:not(.is-remote-iphone) #path-bar { display: none !important; }
 
     body.is-remote-iphone .desktop-only-ctrl,
     body.is-remote-iphone .pc-only-btn,
@@ -1543,7 +1552,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.90 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.91 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7499,11 +7508,17 @@
 
       // WICHTIG FÜR iPHONE SAFARI (auch bei gesperrtem Bildschirm!):
       // Audio-Quelle SYNCHRON auf dem persistenten <audio>-Element umschalten, BEVOR irgendein await läuft!
-      if (el && nextItem.nativePath && helperState.available) {
-        const nextUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(nextItem.nativePath)}`;
+      let syncNextUrl = '';
+      if (nextItem.nativePath && helperState.available) {
+        syncNextUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(nextItem.nativePath)}`;
+      } else if (nextItem.oneDriveId) {
+        const cached = _odUrlCache.get(nextItem.oneDriveId);
+        if (cached && cached.url && Date.now() < cached.exp) syncNextUrl = cached.url;
+      }
+      if (el && syncNextUrl) {
         musicState.currentItemId = nextItem.id;
-        musicState.currentSrc = nextUrl;
-        el.src = nextUrl;
+        musicState.currentSrc = syncNextUrl;
+        el.src = syncNextUrl;
         el.load();
         if (shouldPlay) el.play().catch(() => {});
       }
@@ -7722,6 +7737,14 @@
       _refreshMusicModeButtons();
       _syncMusicUi();
       _updateMediaSession(item, '');
+
+      // Nächsten OneDrive-Titel im Hintergrund vor-cachen, damit Auto-Weiter auf iPhone Safari 100 % synchron läuft!
+      try {
+        const upcoming = _pickNextAudioItem(1);
+        if (upcoming && upcoming.oneDriveId && upcoming.id !== item.id) {
+          odGetDownloadUrl(upcoming.oneDriveId).catch(() => {});
+        }
+      } catch (_) {}
 
       // 3) Cover-Bild parallel im Hintergrund nachladen (blockiert NIEMALS das Abspielen auf dem iPhone!)
       let coverUrl = '';
@@ -9330,11 +9353,13 @@
       if (mob && !IS_REMOTE_HELPER_SESSION) {
         const hint = document.getElementById('folder-hint');
         if (hint && !state.rootName) {
-          hint.textContent = 'Öffne die App über deinen PC-Link (Weg B) oder tippe auf „🍎 iCloud Drive“';
+          hint.textContent = odIsSignedIn()
+            ? 'Tippe auf „☁️ OneDrive“, um dein OneDrive zu laden'
+            : 'Tippe auf „☁️ OneDrive“, um dich direkt mit deinem OneDrive zu verbinden (ohne PC)';
         }
         const tbody = document.getElementById('file-tbody');
         if (tbody && state.allFiles.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>📱 iPhone-Modus</h3><div>Scanne am PC auf <strong>„📱 iPhone verbinden“</strong> den QR-Code, um <strong>OneDrive, iCloud Drive &amp; alle PC-Ordner</strong> direkt hier zu öffnen – oder tippe oben auf <strong>„🍎 iCloud Drive“</strong> für die Apple Dateien-App.</div></div></td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Direkt mit OneDrive verbinden</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong> – funktioniert direkt auf dem iPhone, komplett <strong>ohne PC</strong>.</div></div></td></tr>';
         }
       }
     }
@@ -10544,24 +10569,20 @@
        Weg B: Direktes OneDrive / iCloud über PC-Helfer + iPhone QR-Code Modal
        ========================================================================= */
     async function openOneDriveDirect() {
-      if (!helperState.available) {
-        await checkWindowsHelper(false);
-      }
-      const odPath = (helperState.specialFolders && helperState.specialFolders.oneDrive) || '';
-      if (helperState.available && odPath) {
-        await scanNativeFolderPath(odPath, (odPath[0] || 'C').toUpperCase(), !IS_REMOTE_HELPER_SESSION);
+      // Direkt auf dem iPhone (GitHub Pages, OHNE PC) -> immer direktes OneDrive-Cloud-Login!
+      if (!IS_REMOTE_HELPER_SESSION && isIosOrMobileDevice()) {
+        openOneDriveModal();
         return;
       }
-      if (helperState.available) {
-        toast('Kein lokaler OneDrive-Ordner gefunden – wähle deinen OneDrive-Ordner im Fenster aus.', 'info');
-        openNativeFolderPicker('');
-        return;
+      if (IS_REMOTE_HELPER_SESSION || helperState.available) {
+        const odPath = (helperState.specialFolders && helperState.specialFolders.oneDrive) || '';
+        if (helperState.available && odPath) {
+          await scanNativeFolderPath(odPath, (odPath[0] || 'C').toUpperCase(), !IS_REMOTE_HELPER_SESSION);
+          return;
+        }
       }
-      if (isIosOrMobileDevice()) {
-        openIcloudFilesModal();
-      } else {
-        toast('Starte zuerst Suchmaschine-Helfer.exe auf dem Desktop, um OneDrive direkt einzulesen.', 'err');
-      }
+      // Ohne PC-Helfer: direkt OneDrive-Cloud-Dialog öffnen
+      openOneDriveModal();
     }
 
     async function openICloudDirect() {
