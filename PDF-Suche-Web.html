@@ -1596,7 +1596,7 @@
       .preview-card.mp-immersive .audio-cover-wrap,
       .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
-      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 42px; }
+      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.mp-immersive .mp-progress-wrap,
       .preview-card.maximized.audio-active .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.mp-immersive .mp-controls,
@@ -1635,15 +1635,15 @@
         max-width: 100% !important; max-height: 100% !important;
         aspect-ratio: auto !important; object-fit: contain; border-radius: 10px !important;
       }
-      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 44px 0 4px; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-controls { grid-column: 2; grid-row: 4; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-extras { grid-column: 2; grid-row: 5; }
       .preview-card.audio-active .mp-cover-fs-btn {
         top: 6px; right: 6px; width: 34px; height: 34px;
       }
-      .preview-card.audio-active .mp-title { font-size: 15.5px !important; line-height: 1.25; }
-      .preview-card.audio-active .mp-sub { font-size: 11.5px !important; gap: 4px !important; }
+      .preview-card.audio-active .mp-title { font-size: 16px !important; line-height: 1.25; text-wrap: balance; }
+      .preview-card.audio-active .mp-sub { font-size: 12px !important; gap: 6px !important; text-wrap: balance; }
       .preview-card.audio-active .mp-controls { gap: 10px !important; }
       .preview-card.audio-active .mp-btn { width: 40px !important; height: 40px !important; }
       .preview-card.audio-active .mp-btn-play { width: 54px !important; height: 54px !important; }
@@ -1809,7 +1809,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.07 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.08 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -8211,11 +8211,10 @@
           </div>
 
           <div class="mp-meta">
-            <div class="mp-title">${escapeHtml(cleanTitle)}</div>
-            <div class="mp-sub">
+            <div class="mp-title" style="text-wrap:balance;">${escapeHtml(cleanTitle)}</div>
+            <div class="mp-sub" style="text-wrap:balance;">
               ${trackBadge}
-              ${folderLbl ? `<span>📁 ${escapeHtml(folderLbl)}</span><span>·</span>` : ''}
-              <span>${escapeHtml(extLbl)} · ${formatBytes(item.size)}</span>
+              ${folderLbl ? `<span>📁 ${escapeHtml(folderLbl)}</span>` : ''}
             </div>
           </div>
 
@@ -9293,7 +9292,7 @@
       .preview-card.mp-immersive .audio-cover-wrap,
       .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
-      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 42px; }
+      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.mp-immersive .mp-progress-wrap,
       .preview-card.maximized.audio-active .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.mp-immersive .mp-controls,
@@ -9332,15 +9331,15 @@
         max-width: 100% !important; max-height: 100% !important;
         aspect-ratio: auto !important; object-fit: contain; border-radius: 10px !important;
       }
-      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 44px 0 4px; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-controls { grid-column: 2; grid-row: 4; }
       .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-extras { grid-column: 2; grid-row: 5; }
       .preview-card.audio-active .mp-cover-fs-btn {
         top: 6px; right: 6px; width: 34px; height: 34px;
       }
-      .preview-card.audio-active .mp-title { font-size: 15.5px !important; line-height: 1.25; }
-      .preview-card.audio-active .mp-sub { font-size: 11.5px !important; gap: 4px !important; }
+      .preview-card.audio-active .mp-title { font-size: 16px !important; line-height: 1.25; text-wrap: balance; }
+      .preview-card.audio-active .mp-sub { font-size: 12px !important; gap: 6px !important; text-wrap: balance; }
       .preview-card.audio-active .mp-controls { gap: 10px !important; }
       .preview-card.audio-active .mp-btn { width: 40px !important; height: 40px !important; }
       .preview-card.audio-active .mp-btn-play { width: 54px !important; height: 54px !important; }
