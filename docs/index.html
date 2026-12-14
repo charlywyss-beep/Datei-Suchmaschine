@@ -1552,7 +1552,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.91 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.92 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2066,6 +2066,36 @@
       <div class="modal-body">
         <!-- Ansicht A: Noch nicht angemeldet -->
         <div id="od-setup-view" style="display:flex; flex-direction:column; gap:12px;">
+          <!-- WEG OHNE AZURE: Freigabe-Link (nur lesen, keine App-ID nötig) -->
+          <div class="od-step-box" style="background:#eff6ff; border-color:#93c5fd;">
+            <div style="font-size:13.5px; font-weight:800; color:#1e3a8a; margin-bottom:4px;">✅ Ohne Azure, ohne App-ID: Freigabe-Link einfügen</div>
+            <div style="font-size:12px; color:#334155; line-height:1.5; margin-bottom:8px;">
+              Dein OneDrive-Ordner (z. B. <strong>Musik</strong>) wird per Link gelesen: Suchen, Ansehen &amp; Musik abspielen – <strong>nur lesend</strong>.
+            </div>
+            <div class="form-field">
+              <input id="od-share-input" type="url" inputmode="url" placeholder="https://1drv.ms/f/…  (Link hier einfügen)" autocomplete="off" spellcheck="false" autocapitalize="off" onkeydown="if(event.key==='Enter') odLoadShareFromInput()">
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+              <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="odLoadShareFromInput()">📂 Link laden</button>
+              <button type="button" class="btn btn-lg" onclick="odPasteShareFromClipboard()" title="Kopierten Link aus der Zwischenablage einfügen">📋 Einfügen</button>
+            </div>
+            <details style="margin-top:9px;">
+              <summary style="cursor:pointer; font-weight:700; color:#0f172a; font-size:12.5px;">So erzeugst du den Link (30 Sekunden)</summary>
+              <ol>
+                <li><strong>Am iPhone (OneDrive-App):</strong> Ordner lange antippen bzw. <strong>⋯</strong> → <strong>Teilen</strong> → <strong>„Link kopieren“</strong> → Linkeinstellungen: <strong>„Jeder mit dem Link“</strong>, <strong>Bearbeitung zulassen: aus</strong>.</li>
+                <li><strong>Am PC (Explorer):</strong> Rechtsklick auf den Ordner → <strong>OneDrive → Link teilen</strong> → gleiche Einstellung → <strong>Link kopieren</strong>.</li>
+                <li>Link hier einfügen → <strong>Link laden</strong>. Er wird auf diesem Gerät gemerkt.</li>
+              </ol>
+              <div style="font-size:11.5px; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:7px; padding:6px 9px; margin-top:6px;">
+                ⚠️ Jeder, der diesen Link kennt, kann den Ordner sehen. Teile ihn nicht weiter und lösche die Freigabe in OneDrive, wenn du sie nicht mehr brauchst.
+              </div>
+            </details>
+            <div id="od-share-saved-row" class="hidden" style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"></div>
+          </div>
+
+          <details class="od-step-box" id="od-client-details-wrap">
+            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Alternative (komplett mit Umbenennen/Löschen): Microsoft App-ID verwenden</summary>
+            <div style="display:flex; flex-direction:column; gap:12px; margin-top:10px;">
           <div style="font-size:12.5px; color:#334155; line-height:1.5;">
             Verbinde dein <strong>privates Microsoft OneDrive</strong> direkt mit dieser App (ideal für <strong>iPhone, iPad &amp; PC</strong>). Alle Anfragen laufen direkt zwischen deinem Gerät und Microsoft – <strong>kein Fremdserver</strong>.
           </div>
@@ -2092,6 +2122,8 @@
               </li>
               <li>Auf <strong>„Registrieren“</strong> klicken → die angezeigte <strong>„Anwendungs-ID (Client-ID)“</strong> oben einfügen → <strong>„Mit OneDrive anmelden“</strong>.</li>
             </ol>
+          </details>
+            </div>
           </details>
         </div>
 
@@ -3816,6 +3848,16 @@
         }
       }
 
+      // Gemerkter OneDrive-Freigabe-Link (ohne Azure) -> auf iPhone/ohne PC-Helfer automatisch wieder laden
+      if (!odIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
+        let savedShare = '';
+        try { savedShare = (localStorage.getItem(OD_STORAGE_SHARE) || '').trim(); } catch (_) {}
+        if (savedShare) {
+          await scanOneDriveShare(savedShare, false);
+          return;
+        }
+      }
+
       // Auf iPhone/Mobilgerät (oder wenn zuletzt eine Cloud genutzt wurde): zuletzt genutzte Cloud automatisch einlesen
       if (odIsSignedIn() || gdIsSignedIn()) {
         let lastOd = null;
@@ -4040,6 +4082,10 @@
     }
 
     async function rescanCurrentFolder() {
+      if (state.sourceMode === 'onedrive' && state.odShareUrl) {
+        await scanOneDriveShare(state.odShareUrl, false);
+        return;
+      }
       if (state.sourceMode === 'onedrive') {
         await scanOneDriveFolder(state.oneDriveRootId || 'root', state.oneDriveRootName || 'OneDrive', false);
         return;
@@ -9323,6 +9369,10 @@
     const OD_STORAGE_LAST_ROOT = 'pdf_suche_od_last_root_v1';
     const OD_SCOPES = 'Files.ReadWrite offline_access User.Read';
     const _odUrlCache = new Map();
+    const OD_STORAGE_SHARE = 'pdf_suche_od_share_v1';
+    const OD_SHARE_BASE = 'https://api.onedrive.com/v1.0';
+    const _odShareMeta = new Map(); // fileId -> { token, rel, url, exp }
+    const _odShareFolderMode = { idx: 0 };
     const _odPickerState = { trail: [{ id: 'root', name: 'OneDrive' }] };
 
     function isIosOrMobileDevice() {
@@ -9461,6 +9511,11 @@
     }
 
     function openOneDriveModal() {
+      odRefreshShareSavedRow();
+      const shareInp = document.getElementById('od-share-input');
+      if (shareInp && !shareInp.value) {
+        try { shareInp.value = localStorage.getItem(OD_STORAGE_SHARE) || ''; } catch (_) {}
+      }
       const uriEl = document.getElementById('od-redirect-uri-text');
       if (uriEl) uriEl.textContent = odGetRedirectUri();
       const cidInp = document.getElementById('od-client-id-input');
@@ -9485,6 +9540,8 @@
       } else {
         const det = document.getElementById('od-setup-details');
         if (det && savedCid) det.open = false;
+        const wrap = document.getElementById('od-client-details-wrap');
+        if (wrap && savedCid) wrap.open = true;
       }
 
       document.getElementById('modal-onedrive').classList.remove('hidden');
@@ -9708,6 +9765,8 @@
     }
 
     async function odGetDownloadUrl(driveItemId) {
+      const shareMeta = _odShareMeta.get(driveItemId);
+      if (shareMeta) return await odShareGetDownloadUrl(driveItemId, shareMeta);
       const cached = _odUrlCache.get(driveItemId);
       if (cached && Date.now() < cached.exp) return cached.url;
       const meta = await odGraphJson(`/me/drive/items/${encodeURIComponent(driveItemId)}?$select=@microsoft.graph.downloadUrl,webUrl`);
@@ -9796,7 +9855,283 @@
       scanOneDriveFolder(cur.id, fullLbl, true);
     }
 
+    /* =========================================================================
+       OneDrive über Freigabe-Link (ohne Azure / ohne App-ID, nur lesend)
+       Nutzt die öffentliche OneDrive-Shares-API: api.onedrive.com/v1.0/shares/{u!base64(Link)}
+       ========================================================================= */
+    function odEncodeShareToken(url) {
+      const b64 = btoa(unescape(encodeURIComponent(String(url || '').trim())));
+      return 'u!' + b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function _odShareEncPath(rel) {
+      return String(rel || '').split('\\').filter(Boolean).map(s => encodeURIComponent(s)).join('/');
+    }
+
+    async function odShareFetchJson(pathOrUrl) {
+      const url = /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : (OD_SHARE_BASE + pathOrUrl);
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const j = await resp.json();
+          if (j && j.error && (j.error.message || j.error.code)) msg = j.error.message || j.error.code;
+        } catch (_) {}
+        const e = new Error(msg);
+        e.status = resp.status;
+        throw e;
+      }
+      return await resp.json();
+    }
+
+    async function odShareListChildren(token, folder) {
+      const enc = encodeURIComponent;
+      const candidates = folder.isRoot
+        ? [`/shares/${token}/driveItem/children`, `/shares/${token}/root/children`]
+        : [
+            `/shares/${token}/driveItem/items/${enc(folder.id)}/children`,
+            `/shares/${token}/root:/${_odShareEncPath(folder.rel)}:/children`,
+            `/shares/${token}/items/${enc(folder.id)}/children`
+          ];
+      // zuletzt erfolgreiche Variante zuerst probieren (spart Anfragen)
+      const order = candidates.map((_, i) => i);
+      if (!folder.isRoot && _odShareFolderMode.idx > 0 && _odShareFolderMode.idx < order.length) {
+        order.splice(order.indexOf(_odShareFolderMode.idx), 1);
+        order.unshift(_odShareFolderMode.idx);
+      }
+      let lastErr = null;
+      for (const ci of order) {
+        try {
+          const out = [];
+          let next = `${candidates[ci]}?$top=200`;
+          while (next) {
+            const page = await odShareFetchJson(next);
+            (page.value || []).forEach(v => out.push(v));
+            next = page['@odata.nextLink'] || '';
+          }
+          if (!folder.isRoot) _odShareFolderMode.idx = ci;
+          return out;
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('Ordnerinhalt konnte nicht gelesen werden.');
+    }
+
+    async function odShareGetDownloadUrl(fileId, meta) {
+      if (meta.url && Date.now() < meta.exp) return meta.url;
+      const enc = encodeURIComponent;
+      const tries = [
+        `/shares/${meta.token}/driveItem/items/${enc(fileId)}`,
+        `/shares/${meta.token}/root:/${_odShareEncPath(meta.rel)}`,
+        `/shares/${meta.token}/items/${enc(fileId)}`,
+        `/shares/${meta.token}/driveItem`
+      ];
+      let lastErr = null;
+      for (const p of tries) {
+        try {
+          const it = await odShareFetchJson(p);
+          const dl = it && (it['@content.downloadUrl'] || it['@microsoft.graph.downloadUrl']);
+          if (dl) {
+            meta.url = dl;
+            meta.exp = Date.now() + 40 * 60 * 1000;
+            return dl;
+          }
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('Keine Download-URL für diese Datei erhalten (Freigabe abgelaufen?).');
+    }
+
+    function odRefreshShareSavedRow() {
+      const row = document.getElementById('od-share-saved-row');
+      if (!row) return;
+      let saved = '';
+      try { saved = (localStorage.getItem(OD_STORAGE_SHARE) || '').trim(); } catch (_) {}
+      if (!saved) { row.classList.add('hidden'); row.innerHTML = ''; return; }
+      row.classList.remove('hidden');
+      row.innerHTML = '';
+      const lbl = document.createElement('span');
+      lbl.style.cssText = 'font-size:11.5px; font-weight:700; color:#047857;';
+      lbl.textContent = '✓ Link auf diesem Gerät gemerkt';
+      const forget = document.createElement('button');
+      forget.type = 'button';
+      forget.className = 'btn btn-danger-soft';
+      forget.style.cssText = 'height:26px; padding:0 9px; font-size:11.5px;';
+      forget.textContent = 'Link vergessen';
+      forget.onclick = () => {
+        try { localStorage.removeItem(OD_STORAGE_SHARE); } catch (_) {}
+        const inp = document.getElementById('od-share-input');
+        if (inp) inp.value = '';
+        odRefreshShareSavedRow();
+        toast('Gemerkter OneDrive-Link wurde auf diesem Gerät gelöscht.', 'info');
+      };
+      row.append(lbl, forget);
+    }
+
+    async function odPasteShareFromClipboard() {
+      try {
+        const txt = ((await navigator.clipboard.readText()) || '').trim();
+        if (!/^https?:\/\//i.test(txt)) { toast('In der Zwischenablage liegt kein Link.', 'err'); return; }
+        const inp = document.getElementById('od-share-input');
+        if (inp) inp.value = txt;
+        odLoadShareFromInput();
+      } catch (_) {
+        toast('Zugriff auf die Zwischenablage nicht erlaubt – bitte den Link ins Feld einfügen (lange tippen → Einfügen).', 'info');
+        const inp = document.getElementById('od-share-input');
+        if (inp) inp.focus();
+      }
+    }
+
+    async function odLoadShareFromInput() {
+      const inp = document.getElementById('od-share-input');
+      const link = ((inp && inp.value) || '').trim();
+      if (!/^https?:\/\/(1drv\.ms|onedrive\.live\.com|[a-z0-9-]+\.sharepoint\.com|[a-z0-9-]+-my\.sharepoint\.com)\b/i.test(link)) {
+        toast('Bitte einen OneDrive-Freigabe-Link einfügen (beginnt mit https://1drv.ms/ oder https://onedrive.live.com/).', 'err');
+        if (inp) inp.focus();
+        return;
+      }
+      closeModal('modal-onedrive');
+      await scanOneDriveShare(link, true);
+    }
+
+    async function scanOneDriveShare(shareUrl, saveLink = true) {
+      const token = odEncodeShareToken(shareUrl);
+      const hint = document.getElementById('folder-hint');
+      const cancelBtn = document.getElementById('btn-cancel-scan');
+      state.scanning = true;
+      state.cancelRequested = false;
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (hint) { hint.classList.remove('loaded'); hint.textContent = '☁️ Lese OneDrive-Freigabe…'; }
+
+      try {
+        let root;
+        try { root = await odShareFetchJson(`/shares/${token}/driveItem`); }
+        catch (e1) { root = await odShareFetchJson(`/shares/${token}/root`); }
+        if (!root) throw new Error('Freigabe nicht gefunden.');
+
+        state.sourceMode = 'onedrive';
+        state.odShareToken = token;
+        state.odShareUrl = shareUrl;
+        state.oneDriveRootId = '';
+        state.oneDriveRootName = root.name || 'OneDrive';
+        state.gdriveRootId = '';
+        state.rootName = root.name || 'OneDrive-Freigabe';
+        state.rootHandle = null;
+        state.rootNativePath = '';
+        state.activeDrive = '';
+        state.multiRootMode = false;
+        state.multiRootPrefixes = new Map();
+        state.activeMultiEntries = [];
+        state.awaitingSearch = false;
+        state.canWrite = false;
+        state.basePathPrefix = '';
+        document.body.classList.remove('source-gdrive');
+        document.body.classList.add('source-onedrive');
+        try { localStorage.setItem('pdf_suche_last_cloud_v1', 'odshare'); } catch (_) {}
+
+        state.allFiles = [];
+        state.allDirs = new Set();
+        state.selectedIds.clear();
+        state.lastSelectedId = null;
+        clearActivePreview();
+        _odShareMeta.clear();
+        _odShareFolderMode.idx = 0;
+
+        const filesOut = [];
+        const dirsSet = new Set();
+
+        const pushFile = (it, relDir) => {
+          const ext = getExt(it.name);
+          const meta = {
+            token,
+            rel: relDir ? `${relDir}\\${it.name}` : it.name,
+            url: it['@content.downloadUrl'] || it['@microsoft.graph.downloadUrl'] || '',
+            exp: Date.now() + 40 * 60 * 1000
+          };
+          _odShareMeta.set(it.id, meta);
+          filesOut.push({
+            id: `od_${it.id}`,
+            name: it.name,
+            ext: ext ? ext.toUpperCase() : '—',
+            cat: getCategoryForExt(ext),
+            dir: relDir || '(Hauptordner)',
+            relPath: meta.rel,
+            size: Number(it.size) || 0,
+            mtime: it.lastModifiedDateTime ? Date.parse(it.lastModifiedDateTime) : 0,
+            fileHandle: null, parentHandle: null, fileObj: null, nativePath: '',
+            oneDriveId: it.id,
+            oneDriveWebUrl: it.webUrl || ''
+          });
+        };
+
+        if (root.file && !root.folder) {
+          pushFile(root, '');
+        } else {
+          const queue = [{ id: root.id, rel: '', isRoot: true }];
+          const workers = 4;
+          let firstErr = null;
+          const run = async () => {
+            while (queue.length && !state.cancelRequested) {
+              const cur = queue.shift();
+              if (!cur) break;
+              let kids = [];
+              try { kids = await odShareListChildren(token, cur); }
+              catch (e) { if (cur.isRoot) throw e; if (!firstErr) firstErr = e; continue; }
+              for (const it of kids) {
+                if (!it || !it.name) continue;
+                if (it.folder) {
+                  const subRel = cur.rel ? `${cur.rel}\\${it.name}` : it.name;
+                  dirsSet.add(subRel);
+                  queue.push({ id: it.id, rel: subRel, isRoot: false });
+                } else if (it.file) {
+                  pushFile(it, cur.rel);
+                }
+              }
+              if (hint) hint.textContent = `☁️ Lese ${state.rootName}… (${filesOut.length} Dateien)`;
+            }
+          };
+          await Promise.all(Array.from({ length: workers }, () => run()));
+          if (!filesOut.length && firstErr) throw firstErr;
+        }
+
+        state.allFiles = filesOut;
+        state.allDirs = dirsSet;
+        if (saveLink) { try { localStorage.setItem(OD_STORAGE_SHARE, shareUrl); } catch (_) {} }
+
+        const reopenBtn = document.getElementById('btn-reopen-last');
+        if (reopenBtn) reopenBtn.classList.add('hidden');
+        const rescanBtn = document.getElementById('btn-rescan');
+        if (rescanBtn) rescanBtn.classList.remove('hidden');
+        showModeNotice('☁️ OneDrive-Freigabe: Lese- & Wiedergabemodus (Umbenennen/Löschen nur mit App-ID).');
+
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `☁️ ${state.rootName} · ${filesOut.length} Dateien`;
+        }
+        resetFolderNavigation();
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        computeDuplicates();
+        applyFilters();
+        toast(`✓ OneDrive-Freigabe geladen: ${filesOut.length} Dateien`, 'ok');
+        return true;
+      } catch (err) {
+        if (hint) hint.textContent = 'Fehler beim Lesen der OneDrive-Freigabe';
+        const msg = (err && err.message) ? err.message : String(err);
+        const hintTxt = (err && (err.status === 404 || err.status === 403 || /not found|accessDenied/i.test(msg)))
+          ? ' – Link prüfen: Freigabe muss „Jeder mit dem Link“ sein.'
+          : (/Failed to fetch|NetworkError|Load failed/i.test(msg) ? ' – Verbindung oder Browser-Sperre (CORS).' : '');
+        toast(`OneDrive-Freigabe konnte nicht gelesen werden: ${msg}${hintTxt}`, 'err');
+        return false;
+      } finally {
+        state.scanning = false;
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
+    }
+
     async function scanOneDriveFolder(folderId = 'root', folderName = 'OneDrive', saveLast = true) {
+      state.odShareToken = '';
+      state.odShareUrl = '';
       if (!odIsSignedIn()) {
         openOneDriveModal();
         return false;
