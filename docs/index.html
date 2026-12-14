@@ -1666,9 +1666,37 @@
     body.dark-mode .btn-primary,
     body.dark-mode .btn-active,
     body.dark-mode .mp-btn-play,
-    body.dark-mode .addr-nav-btn:not(:disabled) {
+    body.dark-mode .addr-nav-btn:not(:disabled),
+    body.dark-mode .subnav-btn:not(:disabled),
+    body.dark-mode #btn-onedrive.source-active,
+    body.dark-mode.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive {
       background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important;
     }
+    body.dark-mode .addr-nav-btn:disabled,
+    body.dark-mode .subnav-btn:disabled {
+      background: #0f172a !important; border-color: #334155 !important; color: #475569 !important;
+    }
+    body.dark-mode .subfolder-chips-bar,
+    body.dark-mode .path-bar { background: #0f172a !important; border-color: #334155 !important; }
+    body.dark-mode .folder-split,
+    body.dark-mode .folder-split-main,
+    body.dark-mode .folder-split-drop,
+    body.dark-mode .folder-chip {
+      background: #1e293b !important; border-color: #475569 !important; color: #f8fafc !important;
+    }
+    body.dark-mode .folder-split.active .folder-split-main,
+    body.dark-mode .folder-split.active .folder-split-drop,
+    body.dark-mode .folder-chip.active {
+      background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important;
+    }
+    body.dark-mode #od-connected-view > div:first-child { background: #064e3b !important; border-color: #059669 !important; }
+    body.dark-mode #od-account-name { color: #6ee7b7 !important; }
+    body.dark-mode #od-account-email { color: #a7f3d0 !important; }
+    body.dark-mode #od-picker-list > div { border-bottom-color: #334155 !important; }
+    body.dark-mode #od-picker-list label,
+    body.dark-mode #od-connected-view label,
+    body.dark-mode #od-connected-view div[style*="color:#0f172a"] { color: #f8fafc !important; }
+    body.dark-mode #od-picker-path { color: #60a5fa !important; }
     body.dark-mode .btn-danger-soft { background: #450a0a !important; border-color: #991b1b !important; color: #fca5a5 !important; }
     body.dark-mode .mp-mini-btn.on { background: #064e3b !important; border-color: #059669 !important; color: #6ee7b7 !important; }
     body.dark-mode .mp-btn.active { background: #1e3a8a !important; border-color: #60a5fa !important; color: #93c5fd !important; }
@@ -1725,7 +1753,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.04 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.05 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
