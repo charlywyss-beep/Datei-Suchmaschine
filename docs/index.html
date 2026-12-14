@@ -1809,7 +1809,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.08 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.09 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -6095,24 +6095,30 @@
       if (!target) return null;
       const prefix = target + '\\';
       let hasAudio = false;
+      let firstDirectAudio = null;
+      let firstSubAudio = null;
       const directImgs = [];
       const subImgs = [];
       for (const f of (state.allFiles || [])) {
         if (!f || f.isFolder) continue;
         const d = _normItemDir(f.dir);
+        const isAud = (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name)));
         if (d === target) {
-          if (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name))) hasAudio = true;
+          if (isAud) { hasAudio = true; if (!firstDirectAudio) firstDirectAudio = f; }
           else if (f.cat === 'image') directImgs.push(f);
         } else if (d.startsWith(prefix)) {
-          if (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name))) hasAudio = true;
+          if (isAud) { hasAudio = true; if (!firstSubAudio) firstSubAudio = f; }
           else if (f.cat === 'image' && subImgs.length < 6) subImgs.push(f);
         }
       }
       if (!hasAudio) return null;
       const pool = directImgs.length ? directImgs : subImgs;
-      if (!pool.length) return null;
-      const prio = /(^|[\s_\-.])(cover|folder|front|album|artwork|scan)/i;
-      return pool.find(f => prio.test(f.name || '')) || pool[0];
+      if (pool.length) {
+        const prio = /(^|[\s_\-.])(cover|folder|front|album|artwork|scan)/i;
+        return pool.find(f => prio.test(f.name || '')) || pool[0];
+      }
+      // Keine separate JPG/PNG-Datei im Ordner -> erste MP3/FLAC als Quelle für eingebettetes ID3/FLAC-Cover nutzen!
+      return firstDirectAudio || firstSubAudio || null;
     }
 
     async function _resolveCoverImgUrl(imgItem, preferThumb = false) {
@@ -6121,8 +6127,19 @@
       const cached = _coverThumbUrlCache.get(key);
       if (cached && (!cached.exp || Date.now() < cached.exp)) return cached.url;
       let url = '';
+      const isAudioSrc = (imgItem.cat === 'audio' || EXT_AUDIO.has(getExt(imgItem.name)));
       try {
-        if (imgItem.oneDriveId) {
+        if (isAudioSrc) {
+          // Eingebettetes Cover aus der ersten Audio-Datei des Ordners auslesen (ID3 / FLAC)
+          if (imgItem.oneDriveId && preferThumb) {
+            try { url = await odGetThumbUrl(imgItem.oneDriveId, 'medium'); } catch (_) {}
+          }
+          if (!url && typeof _extractEmbeddedAudioCover === 'function') {
+            const blob = await _extractEmbeddedAudioCover(imgItem);
+            if (blob) url = URL.createObjectURL(blob);
+          }
+          _coverThumbUrlCache.set(key, { url: url || '', exp: url ? 0 : (Date.now() + 10 * 60 * 1000) });
+        } else if (imgItem.oneDriveId) {
           if (preferThumb) {
             url = await odGetThumbUrl(imgItem.oneDriveId, 'medium');
           }
@@ -6146,13 +6163,24 @@
 
     function _attachLazyCoverImg(imgEl, imgItem) {
       if (!imgEl || !imgItem) return;
+      const applyOrFallback = (u) => {
+        if (u) {
+          imgEl.src = u;
+        } else if (imgEl.parentNode) {
+          const ico = document.createElement('span');
+          ico.textContent = '📁';
+          ico.style.fontSize = '18px';
+          imgEl.replaceWith(ico);
+        }
+      };
       const key = `th_${imgItem.id || imgItem.oneDriveId || imgItem.nativePath || imgItem.relPath}`;
       const cached = _coverThumbUrlCache.get(key);
       if (cached && (!cached.exp || Date.now() < cached.exp)) {
-        imgEl.src = cached.url;
+        applyOrFallback(cached.url);
         return;
       }
       imgEl._coverItem = imgItem;
+      imgEl._applyCoverOrFallback = applyOrFallback;
       if ('IntersectionObserver' in window) {
         if (!_coverThumbObserver) {
           _coverThumbObserver = new IntersectionObserver(entries => {
@@ -6161,14 +6189,17 @@
               const el = en.target;
               _coverThumbObserver.unobserve(el);
               if (el._coverItem) {
-                _resolveCoverImgUrl(el._coverItem, true).then(u => { if (u) el.src = u; });
+                _resolveCoverImgUrl(el._coverItem, true).then(u => {
+                  if (typeof el._applyCoverOrFallback === 'function') el._applyCoverOrFallback(u);
+                  else if (u) el.src = u;
+                });
               }
             });
           }, { rootMargin: '140px' });
         }
         _coverThumbObserver.observe(imgEl);
       } else {
-        _resolveCoverImgUrl(imgItem, true).then(u => { if (u) imgEl.src = u; });
+        _resolveCoverImgUrl(imgItem, true).then(applyOrFallback);
       }
     }
 
