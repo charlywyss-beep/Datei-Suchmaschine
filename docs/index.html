@@ -1593,7 +1593,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.98 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.99 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2324,7 +2324,7 @@
     </div>
   </div>
 
-  <audio id="global-audio-engine" preload="auto" playsinline style="display:none;"></audio>
+  <audio id="global-audio-engine" preload="auto" playsinline x-webkit-airplay="allow" style="display:none;"></audio>
   <div id="explorer-folder-popup" class="explorer-popup hidden" role="menu"></div>
   <div id="toast-box"></div>
 
@@ -7890,6 +7890,22 @@
       if (icon) icon.textContent = el.muted ? '🔇' : (musicState.volume < 0.5 ? '🔉' : '🔊');
     }
 
+    function musicOpenAirPlay() {
+      const el = getMusicAudioEl();
+      if (el && typeof el.webkitShowPlaybackTargetPicker === 'function') {
+        try {
+          el.webkitShowPlaybackTargetPicker();
+          return;
+        } catch (_) {}
+      }
+      toast('Tippe im iPhone-Kontrollzentrum (oben rechts wischen) im Musik-Feld auf das AirPlay-Symbol → Apple TV.', 'info');
+    }
+
+    function _canShowAirPlayBtn() {
+      const el = document.getElementById('global-audio-engine');
+      return !!(el && typeof el.webkitShowPlaybackTargetPicker === 'function');
+    }
+
     function _refreshMusicModeButtons() {
       const sh = document.getElementById('mp-btn-shuffle');
       if (sh) sh.classList.toggle('active', musicState.shuffle);
@@ -8013,6 +8029,7 @@
               <button type="button" class="mp-mini-btn" onclick="musicSkipSeconds(10)" title="10 Sekunden vor">10s ↻</button>
             </div>
             <button id="mp-btn-autonext" type="button" class="mp-mini-btn on" onclick="musicToggleAutoNext()" title="Wenn das Lied fertig ist, automatisch zum nächsten Titel springen">⏭ Auto-Weiter: An</button>
+            ${_canShowAirPlayBtn() ? `<button id="mp-btn-airplay" type="button" class="mp-mini-btn" onclick="musicOpenAirPlay()" title="Musik direkt per AirPlay an Apple TV oder Lautsprecher senden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg> AirPlay</button>` : ''}
             <button id="mp-btn-fs" type="button" class="mp-mini-btn" onclick="toggleMusicFullscreen()" title="Musik-Player im Vollbild anzeigen">${isImm ? '↙ Normal' : '⛶ Vollbild'}</button>
             <div class="mp-vol-wrap">
               <button id="mp-vol-icon" type="button" class="mp-mini-btn" style="padding:0 7px;" onclick="musicToggleMute()" title="Stumm schalten">${volPct === 0 ? '🔇' : (volPct < 50 ? '🔉' : '🔊')}</button>
