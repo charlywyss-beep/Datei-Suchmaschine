@@ -1593,7 +1593,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.97 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.98 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -5976,9 +5976,17 @@
         : (state.rootName || 'Musik');
       const totalSize = audioFiles.reduce((s, f) => s + (f.size || 0), 0);
 
+      const coverFileSync = _findCoverImageForFolder(curSub) || _findAlbumCoverForAudio(audioFiles[0]);
+      let cachedBannerUrl = '';
+      if (coverFileSync) {
+        const k = `th_${coverFileSync.id || coverFileSync.oneDriveId || coverFileSync.nativePath || coverFileSync.relPath}`;
+        const c = _coverThumbUrlCache.get(k);
+        if (c && (!c.exp || Date.now() < c.exp)) cachedBannerUrl = c.url;
+      }
+
       banner.classList.remove('hidden');
       banner.innerHTML = `
-        <img id="album-banner-img" class="album-banner-img" src="./default-cover.gif" alt="Album-Cover" title="Ersten Titel abspielen">
+        <img id="album-banner-img" class="album-banner-img" ${cachedBannerUrl ? `src="${cachedBannerUrl}"` : ''} alt="Album-Cover" title="Ersten Titel abspielen" style="${cachedBannerUrl ? '' : 'opacity:0; transition:opacity 0.16s ease;'}">
         <div class="album-banner-info">
           <div class="album-banner-title">${escapeHtml(albumTitle)}</div>
           <div class="album-banner-sub">${audioFiles.length} ${audioFiles.length === 1 ? 'Titel' : 'Titel'} · ${formatBytes(totalSize)}</div>
@@ -5996,21 +6004,29 @@
       if (imgEl) imgEl.onclick = startFirst;
       if (playBtn) playBtn.onclick = startFirst;
 
-      // Passendes Album-Cover asynchron laden (1. Ordner-JPG/PNG via schnellem Thumbnail/Download, 2. eingebettetes MP3/FLAC-Cover)
-      (async () => {
-        const coverFile = _findCoverImageForFolder(curSub) || _findAlbumCoverForAudio(audioFiles[0]);
-        if (coverFile) {
-          const url = await _resolveCoverImgUrl(coverFile, true);
-          if (mySeq === _albumBannerSeq && url && imgEl) {
-            imgEl.src = url;
+      if (!cachedBannerUrl) {
+        // Passendes Album-Cover asynchron laden – Ersatz-GIF erst anzeigen, wenn wirklich KEIN Cover existiert!
+        (async () => {
+          if (coverFileSync) {
+            const url = await _resolveCoverImgUrl(coverFileSync, true);
+            if (mySeq === _albumBannerSeq && url && imgEl) {
+              imgEl.src = url;
+              imgEl.style.opacity = '1';
+              return;
+            }
+          }
+          const emb = await _extractEmbeddedAudioCover(audioFiles[0]);
+          if (mySeq === _albumBannerSeq && emb && imgEl) {
+            imgEl.src = URL.createObjectURL(emb);
+            imgEl.style.opacity = '1';
             return;
           }
-        }
-        const emb = await _extractEmbeddedAudioCover(audioFiles[0]);
-        if (mySeq === _albumBannerSeq && emb && imgEl) {
-          imgEl.src = URL.createObjectURL(emb);
-        }
-      })();
+          if (mySeq === _albumBannerSeq && imgEl) {
+            imgEl.src = './default-cover.gif';
+            imgEl.style.opacity = '1';
+          }
+        })();
+      }
     }
 
     function renderTable() {
@@ -7931,15 +7947,26 @@
       const hasPrev = audioList.length > 1 && (trackIdx > 0 || musicState.repeatMode === 'all');
       const hasNext = audioList.length > 1 && (trackIdx < audioList.length - 1 || musicState.repeatMode === 'all' || musicState.shuffle);
 
-      // 2) Kontrastreiche Light-Fluent Player-Karte SOFORT rendern (mit schönem Symbolbild als sofortiger Fallback, echtes Cover lädt nahtlos nach!)
+      // 2) Kontrastreiche Light-Fluent Player-Karte SOFORT rendern (neutraler Platzhalter während Cover prüft -> KEIN kurzes GIF-Aufblitzen!)
       const isImm = !!(pCard && pCard.classList.contains('mp-immersive'));
+      const quickFolderCov = _findAlbumCoverForAudio(item);
+      let preCachedCover = '';
+      if (quickFolderCov) {
+        const kFull = `full_${quickFolderCov.id || quickFolderCov.oneDriveId || quickFolderCov.nativePath || quickFolderCov.relPath}`;
+        const kTh = `th_${quickFolderCov.id || quickFolderCov.oneDriveId || quickFolderCov.nativePath || quickFolderCov.relPath}`;
+        const c = _coverThumbUrlCache.get(kFull) || _coverThumbUrlCache.get(kTh);
+        if (c && (!c.exp || Date.now() < c.exp)) preCachedCover = c.url;
+      }
+      const initialCoverHtml = preCachedCover
+        ? `<img id="preview-audio-cover" class="audio-cover-art" src="${preCachedCover}" alt="${escapeHtml(quickFolderCov.name || 'Cover')}" title="Cover">`
+        : `<div style="width:clamp(220px,40vh,340px); height:clamp(220px,40vh,340px); max-width:82vw; border-radius:14px; background:#f1f5f9; border:1px solid #e2e8f0;"></div>`;
       body.innerHTML = `
         <div class="audio-player-card">
           <button type="button" class="mp-cover-fs-btn" onclick="toggleMusicFullscreen()" title="Player im Vollbild (Doppelklick/Doppeltipp aufs Bild)" aria-label="Vollbild">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           </button>
           <div id="mp-cover-slot" class="audio-cover-wrap" ondblclick="toggleMusicFullscreen()">
-            ${_buildMusicFallbackArtHtml(item)}
+            ${initialCoverHtml}
           </div>
 
           <div class="mp-meta">
@@ -8044,8 +8071,21 @@
             slot.innerHTML = `<img id="preview-audio-cover" class="audio-cover-art" src="${coverUrl}" alt="${escapeHtml(coverName)}" title="${escapeHtml(coverName)} (Mausrad zum Zoomen)">`;
           }
           _updateMediaSession(item, coverUrl);
+        } else {
+          // Erst wenn wirklich KEIN Cover gefunden wurde -> animiertes Ersatz-GIF anzeigen!
+          const slot = document.getElementById('mp-cover-slot');
+          if (slot) {
+            slot.innerHTML = _buildMusicFallbackArtHtml(item);
+            _syncMusicUi(true);
+          }
         }
-      } catch (_) {}
+      } catch (_) {
+        const slot = document.getElementById('mp-cover-slot');
+        if (mySeq === state.pdfLoadSeq && slot && !slot.querySelector('#preview-audio-cover')) {
+          slot.innerHTML = _buildMusicFallbackArtHtml(item);
+          _syncMusicUi(true);
+        }
+      }
     }
 
     async function showFilePreview(item) {
