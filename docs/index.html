@@ -842,8 +842,14 @@
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
     }
     .preview-card.maximized {
-      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
       border-radius: 0; z-index: 75; box-shadow: none; border: none;
+    }
+    .preview-card.mp-immersive {
+      position: fixed !important; inset: 0 !important; width: 100vw !important;
+      height: 100vh !important; height: 100dvh !important;
+      border-radius: 0 !important; border: none !important; box-shadow: none !important;
+      z-index: 88 !important; background: var(--card);
     }
     .preview-chrome {
       display: flex; flex-direction: column; flex-shrink: 0;
@@ -1543,20 +1549,25 @@
       .toast { max-width: none; }
     }
     /* ===== ECHTES VOLLBILD FÜR DEN MUSIK-PLAYER: Cover bekommt den gesamten freien Platz ===== */
+    .preview-card.mp-immersive .preview-chrome,
+    .preview-card.maximized.audio-active .preview-chrome { display: none !important; }
     .preview-card.mp-immersive .preview-body.audio-mode,
     .preview-card.maximized.audio-active .preview-body.audio-mode {
       padding: 0 !important; background: #f8fafc !important; align-items: stretch !important; overflow: hidden !important;
+      flex: 1 1 0 !important; min-height: 0 !important; height: 100% !important;
     }
     .preview-card.mp-immersive .audio-player-card,
     .preview-card.maximized.audio-active .audio-player-card {
       width: 100% !important; max-width: none !important; height: 100% !important; min-height: 0 !important;
       margin: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important;
       background: #f8fafc !important; justify-content: flex-start !important; gap: 8px !important;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
     }
     .preview-card.mp-immersive .audio-cover-wrap,
     .preview-card.maximized.audio-active .audio-cover-wrap {
-      flex: 1 1 0 !important; min-height: 0 !important; width: 100% !important; position: relative; display: block !important;
+      flex: 1 1 0 !important; min-height: 0 !important;
+      width: min(100%, 560px) !important; max-width: 100% !important; margin: 0 auto !important;
+      position: relative; display: block !important;
     }
     .preview-card.mp-immersive .audio-cover-art,
     .preview-card.maximized.audio-active .audio-cover-art {
@@ -1597,7 +1608,7 @@
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
-      .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
+      .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; width: 100% !important; max-width: none !important; height: 100% !important; min-height: 220px !important; margin: 0 !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
       .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.mp-immersive .mp-progress-wrap,
@@ -1812,7 +1823,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.10 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.11 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7776,11 +7787,12 @@
     function toggleMusicFullscreen(forceClose = false) {
       const pCard = document.getElementById('preview-card');
       if (!pCard) return;
-      if (window.innerWidth <= 900) {
-        const next = forceClose ? false : !pCard.classList.contains('mp-immersive');
-        pCard.classList.toggle('mp-immersive', next);
+      const isCurrentlyFs = pCard.classList.contains('mp-immersive') || pCard.classList.contains('maximized');
+      if (forceClose || isCurrentlyFs) {
+        pCard.classList.remove('mp-immersive');
+        if (pCard.classList.contains('maximized')) togglePreviewMaximize(true);
       } else {
-        togglePreviewMaximize(forceClose);
+        pCard.classList.add('mp-immersive');
       }
       _refreshMusicFsLabels();
     }
@@ -9277,20 +9289,25 @@
     * { box-sizing: border-box; }
     html, body { width: 100%; height: 100%; margin: 0; padding: 0; background: ${bg}; overflow: ${overflow}; }
     /* ===== ECHTES VOLLBILD FÜR DEN MUSIK-PLAYER: Cover bekommt den gesamten freien Platz ===== */
+    .preview-card.mp-immersive .preview-chrome,
+    .preview-card.maximized.audio-active .preview-chrome { display: none !important; }
     .preview-card.mp-immersive .preview-body.audio-mode,
     .preview-card.maximized.audio-active .preview-body.audio-mode {
       padding: 0 !important; background: #f8fafc !important; align-items: stretch !important; overflow: hidden !important;
+      flex: 1 1 0 !important; min-height: 0 !important; height: 100% !important;
     }
     .preview-card.mp-immersive .audio-player-card,
     .preview-card.maximized.audio-active .audio-player-card {
       width: 100% !important; max-width: none !important; height: 100% !important; min-height: 0 !important;
       margin: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important;
       background: #f8fafc !important; justify-content: flex-start !important; gap: 8px !important;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
     }
     .preview-card.mp-immersive .audio-cover-wrap,
     .preview-card.maximized.audio-active .audio-cover-wrap {
-      flex: 1 1 0 !important; min-height: 0 !important; width: 100% !important; position: relative; display: block !important;
+      flex: 1 1 0 !important; min-height: 0 !important;
+      width: min(100%, 560px) !important; max-width: 100% !important; margin: 0 auto !important;
+      position: relative; display: block !important;
     }
     .preview-card.mp-immersive .audio-cover-art,
     .preview-card.maximized.audio-active .audio-cover-art {
@@ -9331,7 +9348,7 @@
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
-      .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
+      .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; width: 100% !important; max-width: none !important; height: 100% !important; min-height: 220px !important; margin: 0 !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
       .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 4px; }
       .preview-card.mp-immersive .mp-progress-wrap,
