@@ -87,6 +87,15 @@
       background: #dbeafe; border-color: var(--accent); color: #1e40af;
     }
     .brand-badge:active { transform: scale(0.97); }
+    .theme-toggle-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 30px; min-width: 34px; padding: 0 10px; border-radius: 999px;
+      background: #f8fafc; border: 1px solid var(--border); color: var(--text);
+      font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    .theme-toggle-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .theme-toggle-btn:active { transform: scale(0.95); }
     .brand-sub { margin: 1px 0 0; font-size: 11.5px; color: var(--text-muted); }
     .privacy-pill {
       display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
@@ -1582,6 +1591,117 @@
       .preview-card.mp-immersive .mp-extras,
       .preview-card.maximized.audio-active .mp-extras { grid-column: 2; grid-row: 5; }
     }
+    /* ===== DUNKELMODUS (optional per 🌙/☀️ umschaltbar – Standard bleibt Hell-Fluent) ===== */
+    body.dark-mode {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #334155;
+      --border-input: #475569;
+      --divider: #1e293b;
+      --text: #f8fafc;
+      --text-sec: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-soft: #172554;
+      --accent-border: #1d4ed8;
+      --danger: #f87171;
+      --danger-soft: #450a0a;
+      --danger-border: #991b1b;
+      --ok: #34d399;
+      --ok-soft: #064e3b;
+      --ok-border: #059669;
+      color-scheme: dark;
+    }
+    body.dark-mode header,
+    body.dark-mode .section-card,
+    body.dark-mode .results-toolbar,
+    body.dark-mode .table-card,
+    body.dark-mode .preview-card,
+    body.dark-mode .modal-card,
+    body.dark-mode .explorer-popup { background: var(--card); border-color: var(--border); }
+    body.dark-mode .modal-head,
+    body.dark-mode .modal-foot,
+    body.dark-mode .preview-head,
+    body.dark-mode .table-address-bar,
+    body.dark-mode thead th,
+    body.dark-mode thead th.col-spacer,
+    body.dark-mode .viewer-toolbar,
+    body.dark-mode .status-readout,
+    body.dark-mode .section-hint,
+    body.dark-mode .privacy-pill,
+    body.dark-mode .theme-toggle-btn,
+    body.dark-mode .od-step-box { background: #1e293b !important; border-color: var(--border) !important; color: var(--text) !important; }
+    body.dark-mode .btn,
+    body.dark-mode .icon-btn,
+    body.dark-mode .addr-action-btn,
+    body.dark-mode .drive-nav-btn,
+    body.dark-mode .folder-chip,
+    body.dark-mode .saved-folder-pill,
+    body.dark-mode .table-address-field,
+    body.dark-mode .main-input,
+    body.dark-mode .basepath-input,
+    body.dark-mode .date-box,
+    body.dark-mode .form-field input,
+    body.dark-mode .form-field select,
+    body.dark-mode .od-uri-row,
+    body.dark-mode .od-folder-list,
+    body.dark-mode .mp-btn,
+    body.dark-mode .mp-mini-btn,
+    body.dark-mode .mp-fs-close-btn {
+      background: #1e293b !important; border-color: #475569 !important; color: #f8fafc !important;
+    }
+    body.dark-mode .btn:hover:not(:disabled),
+    body.dark-mode .icon-btn:hover:not(:disabled),
+    body.dark-mode .mp-btn:hover:not(:disabled),
+    body.dark-mode .mp-mini-btn:hover { background: #1e3a8a !important; border-color: #3b82f6 !important; color: #ffffff !important; }
+    body.dark-mode .btn-primary,
+    body.dark-mode .btn-active,
+    body.dark-mode .mp-btn-play,
+    body.dark-mode .addr-nav-btn:not(:disabled) {
+      background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important;
+    }
+    body.dark-mode .btn-danger-soft { background: #450a0a !important; border-color: #991b1b !important; color: #fca5a5 !important; }
+    body.dark-mode .mp-mini-btn.on { background: #064e3b !important; border-color: #059669 !important; color: #6ee7b7 !important; }
+    body.dark-mode .mp-btn.active { background: #1e3a8a !important; border-color: #60a5fa !important; color: #93c5fd !important; }
+    body.dark-mode .addr-crumb-btn,
+    body.dark-mode .addr-crumb-btn.active,
+    body.dark-mode .mp-title,
+    body.dark-mode .mp-times,
+    body.dark-mode .album-banner-title,
+    body.dark-mode .od-uri-code { color: #f8fafc !important; }
+    body.dark-mode .addr-crumb-sep,
+    body.dark-mode .mp-sub,
+    body.dark-mode .album-banner-sub,
+    body.dark-mode .brand-sub { color: #94a3b8 !important; }
+    body.dark-mode tbody tr { border-bottom-color: #1e293b; }
+    body.dark-mode tbody tr:hover { background: #1e293b; }
+    body.dark-mode tbody tr.active-row { background: #172554; outline-color: #3b82f6; }
+    body.dark-mode tbody tr.selected { background: #1e3a8a; }
+    body.dark-mode .preview-body,
+    body.dark-mode .img-zoom-stage { background: #0b1120 !important; }
+    body.dark-mode .audio-player-card { background: #111827 !important; border-color: #334155 !important; }
+    body.dark-mode .preview-card.mp-immersive .preview-body.audio-mode,
+    body.dark-mode .preview-card.maximized.audio-active .preview-body.audio-mode,
+    body.dark-mode .preview-card.mp-immersive .audio-player-card,
+    body.dark-mode .preview-card.maximized.audio-active .audio-player-card,
+    body.dark-mode .preview-card.mobile-open.audio-active .preview-body.audio-mode,
+    body.dark-mode .preview-card.mobile-open.audio-active .audio-player-card { background: #0b1120 !important; }
+    body.dark-mode .album-cover-banner { background: linear-gradient(135deg, #111827 0%, #172554 100%) !important; border-bottom-color: #334155 !important; }
+    body.dark-mode .mp-extras { border-top-color: #1e293b !important; }
+    body.dark-mode .mp-track-pill { background: #172554 !important; border-color: #1d4ed8 !important; color: #93c5fd !important; }
+    body.dark-mode .mp-seek { background: linear-gradient(to right, #3b82f6 0%, #3b82f6 var(--mp-pct, 0%), #334155 var(--mp-pct, 0%), #334155 100%); }
+    body.dark-mode .docx-sheet,
+    body.dark-mode .text-preview,
+    body.dark-mode .xlsx-sheet-wrap { background: #111827; color: #f8fafc; border-color: #334155; }
+    body.dark-mode .xlsx-table th,
+    body.dark-mode .xlsx-table tr:first-child td { background: #1e293b; color: #f8fafc; }
+    body.dark-mode .xlsx-table td { border-color: #1e293b; }
+    body.dark-mode .xlsx-table tr:nth-child(even) td { background: #0f172a; }
+    body.dark-mode .preview-zoom-pill { background: rgba(15, 23, 42, 0.92); border-color: #475569; }
+    body.dark-mode .preview-zoom-pill button,
+    body.dark-mode .preview-zoom-pct { color: #f8fafc; }
+    body.dark-mode .toast { background: #1e293b; border-color: #475569; color: #f8fafc; }
   </style>
 </head>
 <body>
@@ -1597,11 +1717,12 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.02 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.03 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
     <div class="header-pills" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button id="btn-theme-toggle" type="button" class="theme-toggle-btn" onclick="toggleThemeMode()" title="Zwischen Hell- und Dunkelmodus wechseln">🌙 Dunkel</button>
       <button id="btn-iphone-connect-pill" type="button" onclick="openIphoneConnectModal()" class="privacy-pill" style="cursor:pointer; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" title="OneDrive, iCloud &amp; alle PC-Ordner direkt auf dem iPhone öffnen (ohne Azure / ohne Cloud-Login, per QR-Code &amp; PIN)">
         <span>📱 iPhone verbinden</span>
       </button>
@@ -11784,7 +11905,31 @@
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/><g fill="#0f172a">${rects}</g></svg>`;
     }
 
+    const THEME_STORAGE_KEY = 'pdf_suche_theme_v1';
+
+    function applyThemeMode(isDark, persist = true) {
+      document.body.classList.toggle('dark-mode', !!isDark);
+      const btn = document.getElementById('btn-theme-toggle');
+      if (btn) btn.textContent = isDark ? '☀️ Hell' : '🌙 Dunkel';
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isDark ? '#0b1120' : '#2563eb');
+      if (persist) {
+        try { localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light'); } catch (_) {}
+      }
+    }
+
+    function toggleThemeMode() {
+      applyThemeMode(!document.body.classList.contains('dark-mode'), true);
+    }
+
+    function initThemeMode() {
+      let saved = '';
+      try { saved = localStorage.getItem(THEME_STORAGE_KEY) || ''; } catch (_) {}
+      applyThemeMode(saved === 'dark', false);
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+      initThemeMode();
       renderTableHeader();
       initPreviewSplitter();
       initLastDirectoryOnStartup();
