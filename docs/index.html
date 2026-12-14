@@ -1597,7 +1597,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.01 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.02 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7967,9 +7967,11 @@
       const hasPrev = audioList.length > 1 && (trackIdx > 0 || musicState.repeatMode === 'all');
       const hasNext = audioList.length > 1 && (trackIdx < audioList.length - 1 || musicState.repeatMode === 'all' || musicState.shuffle);
 
-      // 2) Kontrastreiche Light-Fluent Player-Karte SOFORT rendern (neutraler Platzhalter während Cover prüft -> KEIN kurzes GIF-Aufblitzen!)
+      // 2) Kontrastreiche Light-Fluent Player-Karte SOFORT rendern:
+      // Bei MP3/FLAC zuerst still auf eingebettetes Cover prüfen (Vorrang #1), damit KEIN Ordner-JPG kurz aufblitzt & danach überschrieben wird!
       const isImm = !!(pCard && pCard.classList.contains('mp-immersive'));
-      const quickFolderCov = _findAlbumCoverForAudio(item);
+      const canHaveEmbedded = (extLbl === 'MP3' || extLbl === 'FLAC');
+      const quickFolderCov = !canHaveEmbedded ? _findAlbumCoverForAudio(item) : null;
       let preCachedCover = '';
       if (quickFolderCov) {
         const kFull = `full_${quickFolderCov.id || quickFolderCov.oneDriveId || quickFolderCov.nativePath || quickFolderCov.relPath}`;
