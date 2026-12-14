@@ -1588,21 +1588,72 @@
     @media (min-aspect-ratio: 11/10) {
       .preview-card.mp-immersive .audio-player-card,
       .preview-card.maximized.audio-active .audio-player-card {
-        display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
-        grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 22px; row-gap: 10px;
-        padding: calc(10px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
+        display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%);
+        grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 20px; row-gap: 8px;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
       .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
-      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; }
+      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 42px; }
       .preview-card.mp-immersive .mp-progress-wrap,
       .preview-card.maximized.audio-active .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.mp-immersive .mp-controls,
       .preview-card.maximized.audio-active .mp-controls { grid-column: 2; grid-row: 4; }
       .preview-card.mp-immersive .mp-extras,
       .preview-card.maximized.audio-active .mp-extras { grid-column: 2; grid-row: 5; }
+    }
+    /* Kompaktes Querformat (z. B. iPhone quer / TV-Spiegelung): Normal- UND Vollbildmodus sauber 2-spaltig ohne Abschneiden & Überlappen */
+    @media (min-aspect-ratio: 11/10) and (max-height: 560px) {
+      .preview-card.audio-active .preview-chrome {
+        padding-left: calc(10px + env(safe-area-inset-left, 0px)) !important;
+        padding-right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+      }
+      .preview-card.audio-active .preview-body {
+        overflow: hidden !important;
+        padding: 6px calc(14px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-player-card {
+        display: grid !important;
+        grid-template-columns: minmax(170px, 38%) minmax(0, 1fr);
+        grid-template-rows: 1fr auto auto auto auto 1fr;
+        width: 100%; height: 100%; max-width: none;
+        column-gap: 18px; row-gap: 6px;
+        padding: 4px 6px !important;
+        align-items: center;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-wrap {
+        grid-column: 1; grid-row: 1 / 7;
+        width: 100%; height: 100%; min-height: 0;
+        position: relative; display: flex; align-items: center; justify-content: center;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-art,
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-gif,
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-symbol {
+        width: auto !important; height: 100% !important;
+        max-width: 100% !important; max-height: 100% !important;
+        aspect-ratio: auto !important; object-fit: contain; border-radius: 10px !important;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 44px 0 4px; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-progress-wrap { grid-column: 2; grid-row: 3; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-controls { grid-column: 2; grid-row: 4; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-extras { grid-column: 2; grid-row: 5; }
+      .preview-card.audio-active .mp-cover-fs-btn {
+        top: 6px; right: 6px; width: 34px; height: 34px;
+      }
+      .preview-card.audio-active .mp-title { font-size: 15.5px !important; line-height: 1.25; }
+      .preview-card.audio-active .mp-sub { font-size: 11.5px !important; gap: 4px !important; }
+      .preview-card.audio-active .mp-controls { gap: 10px !important; }
+      .preview-card.audio-active .mp-btn { width: 40px !important; height: 40px !important; }
+      .preview-card.audio-active .mp-btn-play { width: 54px !important; height: 54px !important; }
+      .preview-card.audio-active .mp-extras {
+        gap: 5px !important; flex-wrap: nowrap !important; padding-top: 2px !important; justify-content: center !important;
+      }
+      .preview-card.audio-active .mp-mini-btn {
+        height: 28px !important; padding: 0 7px !important; font-size: 11px !important; white-space: nowrap;
+      }
+      .preview-card.audio-active .mp-vol-wrap { display: none !important; }
     }
     /* ===== DUNKELMODUS (optional per 🌙/☀️ umschaltbar – Standard bleibt Hell-Fluent) ===== */
     body.dark-mode {
@@ -1758,7 +1809,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.06 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.07 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -9234,21 +9285,72 @@
     @media (min-aspect-ratio: 11/10) {
       .preview-card.mp-immersive .audio-player-card,
       .preview-card.maximized.audio-active .audio-player-card {
-        display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
-        grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 22px; row-gap: 10px;
-        padding: calc(10px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
+        display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%);
+        grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 20px; row-gap: 8px;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
       .preview-card.maximized.audio-active .audio-cover-wrap { grid-column: 1; grid-row: 1 / 7; height: 100% !important; align-self: stretch; }
       .preview-card.mp-immersive .mp-meta,
-      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; }
+      .preview-card.maximized.audio-active .mp-meta { grid-column: 2; grid-row: 2; padding: 0 42px; }
       .preview-card.mp-immersive .mp-progress-wrap,
       .preview-card.maximized.audio-active .mp-progress-wrap { grid-column: 2; grid-row: 3; }
       .preview-card.mp-immersive .mp-controls,
       .preview-card.maximized.audio-active .mp-controls { grid-column: 2; grid-row: 4; }
       .preview-card.mp-immersive .mp-extras,
       .preview-card.maximized.audio-active .mp-extras { grid-column: 2; grid-row: 5; }
+    }
+    /* Kompaktes Querformat (z. B. iPhone quer / TV-Spiegelung): Normal- UND Vollbildmodus sauber 2-spaltig ohne Abschneiden & Überlappen */
+    @media (min-aspect-ratio: 11/10) and (max-height: 560px) {
+      .preview-card.audio-active .preview-chrome {
+        padding-left: calc(10px + env(safe-area-inset-left, 0px)) !important;
+        padding-right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+      }
+      .preview-card.audio-active .preview-body {
+        overflow: hidden !important;
+        padding: 6px calc(14px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-player-card {
+        display: grid !important;
+        grid-template-columns: minmax(170px, 38%) minmax(0, 1fr);
+        grid-template-rows: 1fr auto auto auto auto 1fr;
+        width: 100%; height: 100%; max-width: none;
+        column-gap: 18px; row-gap: 6px;
+        padding: 4px 6px !important;
+        align-items: center;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-wrap {
+        grid-column: 1; grid-row: 1 / 7;
+        width: 100%; height: 100%; min-height: 0;
+        position: relative; display: flex; align-items: center; justify-content: center;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-art,
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-gif,
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .audio-cover-symbol {
+        width: auto !important; height: 100% !important;
+        max-width: 100% !important; max-height: 100% !important;
+        aspect-ratio: auto !important; object-fit: contain; border-radius: 10px !important;
+      }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-meta { grid-column: 2; grid-row: 2; padding: 0 44px 0 4px; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-progress-wrap { grid-column: 2; grid-row: 3; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-controls { grid-column: 2; grid-row: 4; }
+      .preview-card.audio-active:not(.mp-immersive):not(.maximized) .mp-extras { grid-column: 2; grid-row: 5; }
+      .preview-card.audio-active .mp-cover-fs-btn {
+        top: 6px; right: 6px; width: 34px; height: 34px;
+      }
+      .preview-card.audio-active .mp-title { font-size: 15.5px !important; line-height: 1.25; }
+      .preview-card.audio-active .mp-sub { font-size: 11.5px !important; gap: 4px !important; }
+      .preview-card.audio-active .mp-controls { gap: 10px !important; }
+      .preview-card.audio-active .mp-btn { width: 40px !important; height: 40px !important; }
+      .preview-card.audio-active .mp-btn-play { width: 54px !important; height: 54px !important; }
+      .preview-card.audio-active .mp-extras {
+        gap: 5px !important; flex-wrap: nowrap !important; padding-top: 2px !important; justify-content: center !important;
+      }
+      .preview-card.audio-active .mp-mini-btn {
+        height: 28px !important; padding: 0 7px !important; font-size: 11px !important; white-space: nowrap;
+      }
+      .preview-card.audio-active .mp-vol-wrap { display: none !important; }
     }
   </style>
 </head>
