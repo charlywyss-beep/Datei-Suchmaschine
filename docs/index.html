@@ -1352,8 +1352,10 @@
     body.is-ios-mobile:not(.is-remote-iphone) #drive-switch-bar,
     body.is-ios-mobile:not(.is-remote-iphone) .basepath-wrap,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-pick-folder,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-pick-readonly,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-preview-open-app,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-addr-explorer,
+    body.is-ios-mobile:not(.is-remote-iphone) #chk-cloud-safe-label { display: none !important; }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive {
       background: var(--accent); border-color: var(--accent); color: #ffffff;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
@@ -1431,7 +1433,13 @@
       header {
         padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
         gap: 8px;
+        flex-wrap: nowrap;
+        align-items: center;
       }
+      .brand { flex: 1 1 auto; min-width: 0; gap: 8px; }
+      .brand > div { min-width: 0; }
+      .header-pills { flex-shrink: 0; margin-left: auto; flex-wrap: nowrap !important; }
+      .theme-toggle-btn { height: 32px; padding: 0 9px; font-size: 12.5px; white-space: nowrap; }
       .brand-sub { display: none; }
       .brand h1 { font-size: 14.5px; gap: 6px; flex-wrap: wrap; }
       .brand-icon { width: 32px; height: 32px; border-radius: 8px; }
@@ -1717,7 +1725,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.03 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.04 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
