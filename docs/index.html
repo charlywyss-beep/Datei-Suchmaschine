@@ -1552,7 +1552,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.92 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.93 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2065,64 +2065,33 @@
       </div>
       <div class="modal-body">
         <!-- Ansicht A: Noch nicht angemeldet -->
-        <div id="od-setup-view" style="display:flex; flex-direction:column; gap:12px;">
-          <!-- WEG OHNE AZURE: Freigabe-Link (nur lesen, keine App-ID nötig) -->
-          <div class="od-step-box" style="background:#eff6ff; border-color:#93c5fd;">
-            <div style="font-size:13.5px; font-weight:800; color:#1e3a8a; margin-bottom:4px;">✅ Ohne Azure, ohne App-ID: Freigabe-Link einfügen</div>
-            <div style="font-size:12px; color:#334155; line-height:1.5; margin-bottom:8px;">
-              Dein OneDrive-Ordner (z. B. <strong>Musik</strong>) wird per Link gelesen: Suchen, Ansehen &amp; Musik abspielen – <strong>nur lesend</strong>.
-            </div>
-            <div class="form-field">
-              <input id="od-share-input" type="url" inputmode="url" placeholder="https://1drv.ms/f/…  (Link hier einfügen)" autocomplete="off" spellcheck="false" autocapitalize="off" onkeydown="if(event.key==='Enter') odLoadShareFromInput()">
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-              <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="odLoadShareFromInput()">📂 Link laden</button>
-              <button type="button" class="btn btn-lg" onclick="odPasteShareFromClipboard()" title="Kopierten Link aus der Zwischenablage einfügen">📋 Einfügen</button>
-            </div>
-            <details style="margin-top:9px;">
-              <summary style="cursor:pointer; font-weight:700; color:#0f172a; font-size:12.5px;">So erzeugst du den Link (30 Sekunden)</summary>
-              <ol>
-                <li><strong>Am iPhone (OneDrive-App):</strong> Ordner lange antippen bzw. <strong>⋯</strong> → <strong>Teilen</strong> → <strong>„Link kopieren“</strong> → Linkeinstellungen: <strong>„Jeder mit dem Link“</strong>, <strong>Bearbeitung zulassen: aus</strong>.</li>
-                <li><strong>Am PC (Explorer):</strong> Rechtsklick auf den Ordner → <strong>OneDrive → Link teilen</strong> → gleiche Einstellung → <strong>Link kopieren</strong>.</li>
-                <li>Link hier einfügen → <strong>Link laden</strong>. Er wird auf diesem Gerät gemerkt.</li>
-              </ol>
-              <div style="font-size:11.5px; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:7px; padding:6px 9px; margin-top:6px;">
-                ⚠️ Jeder, der diesen Link kennt, kann den Ordner sehen. Teile ihn nicht weiter und lösche die Freigabe in OneDrive, wenn du sie nicht mehr brauchst.
-              </div>
-            </details>
-            <div id="od-share-saved-row" class="hidden" style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"></div>
+        <div id="od-setup-view" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="font-size:13px; color:#334155; line-height:1.5;">
+            Verbinde dein <strong>privates Microsoft OneDrive</strong> direkt mit dieser App – funktioniert auf <strong>iPhone, iPad &amp; PC</strong> komplett <strong>ohne PC-Helfer</strong> und ohne Fremdserver.
+          </div>
+
+          <button type="button" class="btn btn-primary btn-lg" style="width:100%; height:46px; font-size:15px; justify-content:center;" onclick="odStartLogin()">☁️ Jetzt mit OneDrive anmelden</button>
+
+          <div class="od-step-box" style="font-size:12px;">
+            <strong>Nach der Anmeldung hast du direkt auf dem iPhone:</strong>
+            <ul style="margin:6px 0 0; padding-left:18px;">
+              <li>Komplettes OneDrive (Dokumente, Fotos, Musik) – auch unterwegs, wenn der PC aus ist</li>
+              <li>Vollbild-Musikplayer mit Auto-Weiter, Cover &amp; animiertem GIF</li>
+              <li>PDF-, Word-, Excel-, Bild-Vorschau, Umbenennen &amp; Papierkorb</li>
+            </ul>
           </div>
 
           <details class="od-step-box" id="od-client-details-wrap">
-            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Alternative (komplett mit Umbenennen/Löschen): Microsoft App-ID verwenden</summary>
-            <div style="display:flex; flex-direction:column; gap:12px; margin-top:10px;">
-          <div style="font-size:12.5px; color:#334155; line-height:1.5;">
-            Verbinde dein <strong>privates Microsoft OneDrive</strong> direkt mit dieser App (ideal für <strong>iPhone, iPad &amp; PC</strong>). Alle Anfragen laufen direkt zwischen deinem Gerät und Microsoft – <strong>kein Fremdserver</strong>.
-          </div>
-
-          <div class="form-field">
-            <label for="od-client-id-input">Microsoft App-ID (Client-ID) – einmalig eintragen:</label>
-            <input id="od-client-id-input" type="text" placeholder="z. B. 12345678-abcd-1234-ef00-1234567890ab" autocomplete="off" spellcheck="false">
-          </div>
-
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="odStartLogin()">☁️ Mit OneDrive anmelden</button>
-          </div>
-
-          <details id="od-setup-details" class="od-step-box" open>
-            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Kostenlose Microsoft Client-ID in 3 Minuten erstellen (einmalig)</summary>
-            <ol>
-              <li>Öffne das Microsoft App-Portal: <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener" style="color:#2563eb; font-weight:600;">Azure App-Registrierungen öffnen ↗</a> (mit deinem normalen privaten Microsoft-Konto anmelden – kostenlos, keine Kreditkarte nötig).</li>
-              <li>Klicke auf <strong>„Neue Registrierung“</strong> → Name z. B. <code>Dokumenten-Suche</code> → bei <em>Unterstützte Kontotypen</em> wählen: <strong>„Nur persönliche Microsoft-Konten“</strong>.</li>
-              <li>Bei <em>Umleitungs-URI (optional)</em> Plattform <strong>„Single-Page-Anwendung (SPA)“</strong> wählen und genau diese Adresse eintragen:
-                <div class="od-uri-row">
-                  <span id="od-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
-                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="odCopyRedirectUri()">📋 Kopieren</button>
-                </div>
-              </li>
-              <li>Auf <strong>„Registrieren“</strong> klicken → die angezeigte <strong>„Anwendungs-ID (Client-ID)“</strong> oben einfügen → <strong>„Mit OneDrive anmelden“</strong>.</li>
-            </ol>
-          </details>
+            <summary style="cursor:pointer; font-weight:700; color:#475569; font-size:12px;">⚙️ Erweiterte Einstellungen (App-ID ist bereits fertig hinterlegt)</summary>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+              <div class="form-field">
+                <label for="od-client-id-input">Microsoft App-ID (Client-ID):</label>
+                <input id="od-client-id-input" type="text" placeholder="4585bfce-1d82-4763-8b15-2ab634cbe85b" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="od-uri-row">
+                <span id="od-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
+                <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="odCopyRedirectUri()">📋 Kopieren</button>
+              </div>
             </div>
           </details>
         </div>
@@ -9363,6 +9332,7 @@
     /* =========================================================================
        iPhone / Mobil-Layout & Privates Microsoft OneDrive (OAuth 2.0 PKCE + Graph)
        ========================================================================= */
+    const OD_DEFAULT_CLIENT_ID = '4585bfce-1d82-4763-8b15-2ab634cbe85b';
     const OD_STORAGE_CLIENT_ID = 'pdf_suche_od_client_id_v1';
     const OD_STORAGE_AUTH = 'pdf_suche_od_auth_v1';
     const OD_STORAGE_PKCE = 'pdf_suche_od_pkce_v1';
@@ -9467,7 +9437,10 @@
     }
 
     function odGetSavedClientId() {
-      try { return (localStorage.getItem(OD_STORAGE_CLIENT_ID) || '').trim(); } catch (_) { return ''; }
+      try {
+        const stored = (localStorage.getItem(OD_STORAGE_CLIENT_ID) || '').trim();
+        return stored || OD_DEFAULT_CLIENT_ID;
+      } catch (_) { return OD_DEFAULT_CLIENT_ID; }
     }
 
     function odSaveClientId(cid) {
@@ -9538,10 +9511,8 @@
         _odPickerState.trail = [{ id: 'root', name: 'OneDrive' }];
         odPickerLoad('root', 'OneDrive', false);
       } else {
-        const det = document.getElementById('od-setup-details');
-        if (det && savedCid) det.open = false;
         const wrap = document.getElementById('od-client-details-wrap');
-        if (wrap && savedCid) wrap.open = true;
+        if (wrap) wrap.open = false;
       }
 
       document.getElementById('modal-onedrive').classList.remove('hidden');
