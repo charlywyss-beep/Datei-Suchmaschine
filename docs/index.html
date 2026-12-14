@@ -745,6 +745,9 @@
       background: #e2e8f0; border: 1px solid #cbd5e1;
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
     }
+    .folder-cover-thumb.is-music-root-gif {
+      background: #ffffff; object-fit: contain; padding: 1px;
+    }
     @media (max-width: 900px) {
       .album-cover-banner { padding: 10px 12px; gap: 11px; }
       .album-banner-img { width: 64px; height: 64px; }
@@ -1809,7 +1812,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.09 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.10 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -6094,35 +6097,37 @@
       const target = _normItemDir(folderPath);
       if (!target) return null;
       const prefix = target + '\\';
-      let hasAudio = false;
+      let hasDirectAudio = false;
+      let hasSubAudio = false;
       let firstDirectAudio = null;
-      let firstSubAudio = null;
       const directImgs = [];
-      const subImgs = [];
       for (const f of (state.allFiles || [])) {
         if (!f || f.isFolder) continue;
         const d = _normItemDir(f.dir);
         const isAud = (f.cat === 'audio' || EXT_AUDIO.has(getExt(f.name)));
         if (d === target) {
-          if (isAud) { hasAudio = true; if (!firstDirectAudio) firstDirectAudio = f; }
+          if (isAud) { hasDirectAudio = true; if (!firstDirectAudio) firstDirectAudio = f; }
           else if (f.cat === 'image') directImgs.push(f);
         } else if (d.startsWith(prefix)) {
-          if (isAud) { hasAudio = true; if (!firstSubAudio) firstSubAudio = f; }
-          else if (f.cat === 'image' && subImgs.length < 6) subImgs.push(f);
+          if (isAud) hasSubAudio = true;
         }
       }
-      if (!hasAudio) return null;
-      const pool = directImgs.length ? directImgs : subImgs;
-      if (pool.length) {
+      if (!hasDirectAudio && !hasSubAudio) return null;
+      if (directImgs.length) {
         const prio = /(^|[\s_\-.])(cover|folder|front|album|artwork|scan)/i;
-        return pool.find(f => prio.test(f.name || '')) || pool[0];
+        return directImgs.find(f => prio.test(f.name || '')) || directImgs[0];
       }
-      // Keine separate JPG/PNG-Datei im Ordner -> erste MP3/FLAC als Quelle für eingebettetes ID3/FLAC-Cover nutzen!
-      return firstDirectAudio || firstSubAudio || null;
+      // Übergeordneter Musik-Sammelordner (z. B. "1_Music" mit Alben in Unterordnern, aber ohne direkte Audio-Dateien) -> animiertes Musik-Ordner-GIF!
+      if (!hasDirectAudio && hasSubAudio) {
+        return { id: '__music_folder_gif__', staticUrl: './music-folder.gif', isMusicRootGif: true, name: 'Musik-Ordner' };
+      }
+      // Einzelnes Musik-Album ohne separate JPG/PNG-Datei -> eingebettetes ID3/FLAC-Cover aus erster Audio-Datei!
+      return firstDirectAudio || null;
     }
 
     async function _resolveCoverImgUrl(imgItem, preferThumb = false) {
       if (!imgItem) return '';
+      if (imgItem.staticUrl) return imgItem.staticUrl;
       const key = `${preferThumb ? 'th_' : 'full_'}${imgItem.id || imgItem.oneDriveId || imgItem.nativePath || imgItem.relPath}`;
       const cached = _coverThumbUrlCache.get(key);
       if (cached && (!cached.exp || Date.now() < cached.exp)) return cached.url;
@@ -6163,6 +6168,11 @@
 
     function _attachLazyCoverImg(imgEl, imgItem) {
       if (!imgEl || !imgItem) return;
+      if (imgItem.isMusicRootGif) imgEl.classList.add('is-music-root-gif');
+      if (imgItem.staticUrl) {
+        imgEl.src = imgItem.staticUrl;
+        return;
+      }
       const applyOrFallback = (u) => {
         if (u) {
           imgEl.src = u;
