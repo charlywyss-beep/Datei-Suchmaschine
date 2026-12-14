@@ -1054,7 +1054,7 @@
       align-items: center; gap: 5px;
     }
     .preview-card.mp-immersive .preview-chrome { display: none !important; }
-    .preview-card.mp-immersive .mp-fs-close-btn { display: inline-flex; }
+    .preview-card.mp-immersive .mp-fs-close-btn { display: none !important; }
     .preview-card.mp-immersive .audio-cover-art,
     .preview-card.mp-immersive .audio-cover-symbol {
       height: min(86vw, 48dvh); width: auto;
@@ -1568,12 +1568,17 @@
       position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important;
       max-width: none !important; max-height: none !important; aspect-ratio: auto !important; border-radius: 12px !important;
     }
+    .preview-card.mp-immersive .mp-vol-wrap { display: none !important; }
+    .preview-card.mp-immersive .mp-fs-close-btn,
+    .preview-card.maximized.audio-active .mp-fs-close-btn { display: none !important; }
     .preview-card.mp-immersive .mp-cover-fs-btn,
-    .preview-card.mp-immersive #mp-btn-fs,
-    .preview-card.mp-immersive .mp-vol-wrap,
-    .preview-card.maximized.audio-active .mp-cover-fs-btn,
-    .preview-card.maximized.audio-active #mp-btn-fs { display: none !important; }
-    .preview-card.maximized.audio-active .mp-fs-close-btn { display: inline-flex; }
+    .preview-card.maximized.audio-active .mp-cover-fs-btn {
+      position: fixed !important;
+      top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+      right: calc(14px + env(safe-area-inset-right, 0px)) !important;
+      z-index: 95 !important;
+      display: inline-flex !important;
+    }
     .preview-card.mp-immersive .mp-title,
     .preview-card.maximized.audio-active .mp-title { font-size: 19px; }
     .preview-card.mp-immersive .mp-extras,
@@ -1753,7 +1758,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.05 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.06 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7692,8 +7697,14 @@
       const pCard = document.getElementById('preview-card');
       if (!pCard) return;
       const on = pCard.classList.contains('mp-immersive') || pCard.classList.contains('maximized');
-      const btn = document.getElementById('mp-btn-fs');
-      if (btn) btn.textContent = on ? '↙ Vollbild beenden' : '⛶ Vollbild';
+      const coverBtn = document.getElementById('mp-cover-fs-btn');
+      if (coverBtn) {
+        coverBtn.title = on ? 'Vollbild beenden' : 'Player im Vollbild (Doppelklick/Doppeltipp aufs Bild)';
+        coverBtn.setAttribute('aria-label', on ? 'Vollbild beenden' : 'Vollbild');
+        coverBtn.innerHTML = on
+          ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+      }
     }
 
     function _buildMusicFallbackArtHtml(item) {
@@ -8141,7 +8152,7 @@
         : `<div style="width:clamp(220px,40vh,340px); height:clamp(220px,40vh,340px); max-width:82vw; border-radius:14px; background:#f1f5f9; border:1px solid #e2e8f0;"></div>`;
       body.innerHTML = `
         <div class="audio-player-card">
-          <button type="button" class="mp-cover-fs-btn" onclick="toggleMusicFullscreen()" title="Player im Vollbild (Doppelklick/Doppeltipp aufs Bild)" aria-label="Vollbild">
+          <button id="mp-cover-fs-btn" type="button" class="mp-cover-fs-btn" onclick="toggleMusicFullscreen()" title="Player im Vollbild (Doppelklick/Doppeltipp aufs Bild)" aria-label="Vollbild">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           </button>
           <div id="mp-cover-slot" class="audio-cover-wrap" ondblclick="toggleMusicFullscreen()">
@@ -8193,7 +8204,6 @@
             </div>
             <button id="mp-btn-autonext" type="button" class="mp-mini-btn on" onclick="musicToggleAutoNext()" title="Wenn das Lied fertig ist, automatisch zum nächsten Titel springen">⏭ Auto-Weiter: An</button>
             ${_canShowAirPlayBtn() ? `<button id="mp-btn-airplay" type="button" class="mp-mini-btn" onclick="musicOpenAirPlay()" title="Musik direkt per AirPlay an Apple TV oder Lautsprecher senden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg> AirPlay</button>` : ''}
-            <button id="mp-btn-fs" type="button" class="mp-mini-btn" onclick="toggleMusicFullscreen()" title="Musik-Player im Vollbild anzeigen">${isImm ? '↙ Normal' : '⛶ Vollbild'}</button>
             <div class="mp-vol-wrap">
               <button id="mp-vol-icon" type="button" class="mp-mini-btn" style="padding:0 7px;" onclick="musicToggleMute()" title="Stumm schalten">${volPct === 0 ? '🔇' : (volPct < 50 ? '🔉' : '🔊')}</button>
               <input class="mp-vol-slider" type="range" min="0" max="100" value="${volPct}" oninput="musicSetVolume(this.value)" aria-label="Lautstärke">
@@ -8202,6 +8212,7 @@
         </div>`;
 
       _refreshMusicModeButtons();
+      _refreshMusicFsLabels();
       _syncMusicUi();
       _updateMediaSession(item, '');
 
@@ -9203,12 +9214,17 @@
       position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important;
       max-width: none !important; max-height: none !important; aspect-ratio: auto !important; border-radius: 12px !important;
     }
+    .preview-card.mp-immersive .mp-vol-wrap { display: none !important; }
+    .preview-card.mp-immersive .mp-fs-close-btn,
+    .preview-card.maximized.audio-active .mp-fs-close-btn { display: none !important; }
     .preview-card.mp-immersive .mp-cover-fs-btn,
-    .preview-card.mp-immersive #mp-btn-fs,
-    .preview-card.mp-immersive .mp-vol-wrap,
-    .preview-card.maximized.audio-active .mp-cover-fs-btn,
-    .preview-card.maximized.audio-active #mp-btn-fs { display: none !important; }
-    .preview-card.maximized.audio-active .mp-fs-close-btn { display: inline-flex; }
+    .preview-card.maximized.audio-active .mp-cover-fs-btn {
+      position: fixed !important;
+      top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+      right: calc(14px + env(safe-area-inset-right, 0px)) !important;
+      z-index: 95 !important;
+      display: inline-flex !important;
+    }
     .preview-card.mp-immersive .mp-title,
     .preview-card.maximized.audio-active .mp-title { font-size: 19px; }
     .preview-card.mp-immersive .mp-extras,
