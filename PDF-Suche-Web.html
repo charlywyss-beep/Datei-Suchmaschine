@@ -1337,10 +1337,21 @@
     body.is-remote-iphone #btn-addr-explorer,
     body.is-remote-iphone #chk-cloud-safe-label { display: none !important; }
     body.is-remote-iphone #btn-onedrive {
-      background: var(--accent); border-color: var(--accent); color: #ffffff;
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+      background: #ffffff; border-color: var(--border-input); color: var(--text);
+      box-shadow: none;
     }
-    body.is-remote-iphone #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    body.is-remote-iphone #btn-onedrive:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+    body.is-remote-iphone #btn-pick-folder.btn-primary {
+      background: #ffffff; border-color: var(--border-input); color: var(--text);
+      box-shadow: none;
+    }
+    body.is-remote-iphone #btn-pick-folder.source-active,
+    body.is-remote-iphone #btn-onedrive.source-active,
+    body.is-remote-iphone #btn-icloud-direct.source-active,
+    body.is-remote-iphone #btn-this-iphone.source-active {
+      background: var(--accent) !important; border-color: var(--accent) !important; color: #ffffff !important;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28) !important;
+    }
 
     /* iPhone-Verbindungs-Modal (QR-Code + PIN) */
     .qr-box {
@@ -1523,7 +1534,7 @@
       .preview-card.maximized.audio-active .audio-player-card {
         display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
         grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 22px; row-gap: 10px;
-        padding: calc(10px + env(safe-area-inset-top, 0px)) 22px calc(10px + env(safe-area-inset-bottom, 0px)) 14px !important;
+        padding: calc(10px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
@@ -1552,7 +1563,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.93 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.94 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -3243,6 +3254,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
         return true;
@@ -4329,6 +4341,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
         renderSavedFoldersRow();
@@ -4426,6 +4439,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
       }
@@ -8755,7 +8769,7 @@
       .preview-card.maximized.audio-active .audio-player-card {
         display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
         grid-template-rows: 1fr auto auto auto auto 1fr; column-gap: 22px; row-gap: 10px;
-        padding: calc(10px + env(safe-area-inset-top, 0px)) 22px calc(10px + env(safe-area-inset-bottom, 0px)) 14px !important;
+        padding: calc(10px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)) !important;
         align-items: center;
       }
       .preview-card.mp-immersive .audio-cover-wrap,
@@ -9350,6 +9364,29 @@
       const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const isSmallTouch = window.innerWidth <= 900 && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
       return isIos || (isSmallTouch && !window.showDirectoryPicker);
+    }
+
+    function updateActiveSourceButtons() {
+      const bPick = document.getElementById('btn-pick-folder');
+      const bOd = document.getElementById('btn-onedrive');
+      const bIc = document.getElementById('btn-icloud-direct');
+      const bIos = document.getElementById('btn-this-iphone');
+      [bPick, bOd, bIc, bIos].forEach(b => { if (b) b.classList.remove('source-active'); });
+
+      const sf = helperState.specialFolders || {};
+      const curNat = (state.rootNativePath || '').toLowerCase();
+      const odNat = (sf.oneDrive || '').toLowerCase();
+      const icNat = (sf.iCloudDrive || '').toLowerCase();
+
+      if (state.sourceMode === 'onedrive' || (odNat && curNat && curNat.startsWith(odNat))) {
+        if (bOd) bOd.classList.add('source-active');
+      } else if (icNat && curNat && curNat.startsWith(icNat)) {
+        if (bIc) bIc.classList.add('source-active');
+      } else if (state.rootName === 'Auf meinem iPhone') {
+        if (bIos) bIos.classList.add('source-active');
+      } else if (state.rootName) {
+        if (bPick) bPick.classList.add('source-active');
+      }
     }
 
     function initMobileDeviceMode() {
@@ -10082,6 +10119,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
         toast(`✓ OneDrive-Freigabe geladen: ${filesOut.length} Dateien`, 'ok');
@@ -10251,6 +10289,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
         return true;
@@ -10771,6 +10810,7 @@
         rebuildSubfolderDropdown();
         updatePathBar();
         updateModeBadge();
+        updateActiveSourceButtons();
         computeDuplicates();
         applyFilters();
         return true;
