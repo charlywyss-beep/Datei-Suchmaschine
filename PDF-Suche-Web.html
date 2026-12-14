@@ -1563,7 +1563,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.94 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v3.95 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2117,24 +2117,27 @@
             <button type="button" class="btn btn-danger-soft" style="height:30px; font-size:12px;" onclick="odSignOut()">Abmelden</button>
           </div>
 
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center;" onclick="closeModal('modal-onedrive'); scanOneDriveFolder('root', 'OneDrive');">☁️ Ganzes OneDrive einlesen</button>
-            <button type="button" class="btn btn-lg" onclick="odCopyIphoneSetupLink()" title="Kopiert einen Link mit deiner Client-ID fürs iPhone – dort nur antippen &amp; anmelden, kein Abtippen nötig">📱 iPhone-Link kopieren</button>
-          </div>
-
           <div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-              <span style="font-size:12px; font-weight:700; color:#334155;">Oder einzelnen OneDrive-Ordner wählen:</span>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <button id="od-picker-up" type="button" class="btn" style="height:27px; padding:0 9px; font-size:12px;" disabled onclick="odPickerGoUp()">↑ Hoch</button>
-                <button id="od-picker-pick-cur" type="button" class="btn btn-soft" style="height:27px; padding:0 9px; font-size:12px;" onclick="odPickerConfirmCurrent()">✓ Diesen Ordner einlesen</button>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:8px;">Ordner einzeln anwählen oder alle wählen:</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <button id="od-btn-select-all" type="button" class="btn" style="height:30px; padding:0 10px; font-size:12px;" onclick="odPickerSelectAll(true)">☑ Alle wählen</button>
+                <button id="od-btn-select-none" type="button" class="btn" style="height:30px; padding:0 10px; font-size:12px;" onclick="odPickerSelectAll(false)">☐ Keine</button>
               </div>
+              <button id="od-picker-up" type="button" class="btn hidden" style="height:30px; padding:0 10px; font-size:12px;" onclick="odPickerGoUp()" title="Eine Ordnerebene zurück nach oben">↑ Eine Ebene hoch</button>
             </div>
             <div id="od-picker-path" style="font-size:12px; font-weight:600; color:#1d4ed8; margin-bottom:6px;">☁️ OneDrive</div>
-            <div id="od-picker-list" class="od-folder-list">
+            <div id="od-picker-list" class="od-folder-list" style="max-height:280px;">
               <div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade OneDrive-Ordner…</div>
             </div>
           </div>
+
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:#0f172a; cursor:pointer; user-select:none;">
+            <input id="od-remember-selection" type="checkbox" checked style="width:18px; height:18px; accent-color:#2563eb; cursor:pointer;">
+            <span>Auswahl für nächstes Mal merken</span>
+          </label>
+
+          <button id="od-btn-load-selected" type="button" class="btn btn-primary btn-lg" style="width:100%; height:44px; font-size:14.5px; justify-content:center;" disabled onclick="odLoadSelectedFolders()">Bitte Ordner anwählen</button>
 
           <div class="od-step-box" style="font-size:11.5px;">
             <strong>📱 Tipp fürs iPhone:</strong> Öffne die Seite in Safari → unten auf <strong>Teilen</strong> → <strong>„Zum Home-Bildschirm“</strong>. So startet Dokumenten-Suche Pro wie eine echte iPhone-App im Vollbild.
@@ -3851,8 +3854,23 @@
           await scanGDriveFolder((lastGd && lastGd.id) || 'root', (lastGd && lastGd.name) || 'Google Drive', false);
           return;
         }
-        if (odIsSignedIn() && (isIosOrMobileDevice() || (!hasHelper && lastOd))) {
-          await scanOneDriveFolder((lastOd && lastOd.id) || 'root', (lastOd && lastOd.name) || 'OneDrive', false);
+        if (odIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
+          const savedSel = odLoadSavedSelection();
+          if (savedSel && savedSel.mode === 'all') {
+            await scanOneDriveFolder('root', 'OneDrive', false);
+            return;
+          }
+          if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length > 0) {
+            await scanOneDriveSelection(savedSel, false);
+            return;
+          }
+          // Standardmäßig KEINEN Ordner automatisch einlesen, solange nichts gemerkt wurde!
+          const hint = document.getElementById('folder-hint');
+          if (hint) hint.textContent = 'Mit OneDrive verbunden – tippe auf „☁️ OneDrive“, um Ordner auszuwählen';
+          const tbody = document.getElementById('file-tbody');
+          if (tbody && state.allFiles.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ OneDrive bereit</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong>, um einzelne Ordner oder alle Ordner auszuwählen.</div></div></td></tr>';
+          }
           return;
         }
         if (gdIsSignedIn() && (isIosOrMobileDevice() || (!hasHelper && lastGd))) {
@@ -4068,7 +4086,11 @@
         return;
       }
       if (state.sourceMode === 'onedrive') {
-        await scanOneDriveFolder(state.oneDriveRootId || 'root', state.oneDriveRootName || 'OneDrive', false);
+        if (state.odActiveSelection) {
+          await scanOneDriveSelection(state.odActiveSelection, false);
+        } else {
+          await scanOneDriveFolder(state.oneDriveRootId || 'root', state.oneDriveRootName || 'OneDrive', false);
+        }
         return;
       }
       if (state.sourceMode === 'gdrive') {
@@ -9357,7 +9379,6 @@
     const OD_SHARE_BASE = 'https://api.onedrive.com/v1.0';
     const _odShareMeta = new Map(); // fileId -> { token, rel, url, exp }
     const _odShareFolderMode = { idx: 0 };
-    const _odPickerState = { trail: [{ id: 'root', name: 'OneDrive' }] };
 
     function isIosOrMobileDevice() {
       const ua = navigator.userAgent || '';
@@ -9697,8 +9718,8 @@
           }
         } catch (_) {}
 
-        toast(`✓ Mit OneDrive verbunden${auth.userName ? ': ' + auth.userName : ''}`, 'ok');
-        await scanOneDriveFolder('root', 'OneDrive', true);
+        toast(`✓ Mit OneDrive verbunden${auth.userName ? ': ' + auth.userName : ''} – bitte Ordner auswählen.`, 'ok');
+        setTimeout(() => openOneDriveModal(), 120);
         return true;
       } catch (e) {
         toast(`OneDrive-Tokenfehler: ${e.message}`, 'err');
@@ -9784,13 +9805,78 @@
       return dl;
     }
 
+    const OD_STORAGE_SELECTED_FOLDERS = 'pdf_suche_od_selected_v1';
+    const _odPickerState = {
+      trail: [{ id: 'root', name: 'OneDrive' }],
+      currentFolders: [],
+      selectedMap: new Map(), // id -> { id, name }
+      selectAllMode: false
+    };
+
+    function odLoadSavedSelection() {
+      try {
+        const raw = localStorage.getItem(OD_STORAGE_SELECTED_FOLDERS);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    }
+
+    function odSaveSelection(sel) {
+      try {
+        if (!sel) localStorage.removeItem(OD_STORAGE_SELECTED_FOLDERS);
+        else localStorage.setItem(OD_STORAGE_SELECTED_FOLDERS, JSON.stringify(sel));
+      } catch (_) {}
+    }
+
     function odSignOut() {
       odSaveAuth(null);
+      odSaveSelection(null);
       _odUrlCache.clear();
       try { localStorage.removeItem(OD_STORAGE_LAST_ROOT); } catch (_) {}
       if (state.sourceMode === 'onedrive') resetLoadedWorkspace(false);
       closeModal('modal-onedrive');
       toast('Von OneDrive abgemeldet.', 'info');
+    }
+
+    function _odUpdatePickerActionButton() {
+      const btn = document.getElementById('od-btn-load-selected');
+      if (!btn) return;
+      const cnt = _odPickerState.selectedMap.size;
+      const isRoot = _odPickerState.trail.length <= 1;
+      const allSelected = _odPickerState.selectAllMode || (isRoot && _odPickerState.currentFolders.length > 0 && cnt === _odPickerState.currentFolders.length && _odPickerState.currentFolders.every(f => _odPickerState.selectedMap.has(f.id)));
+      if (allSelected) {
+        btn.disabled = false;
+        btn.textContent = '☁️ Alle Ordner (ganzes OneDrive) einlesen';
+      } else if (cnt === 1) {
+        const only = Array.from(_odPickerState.selectedMap.values())[0];
+        btn.disabled = false;
+        btn.textContent = `✓ „${only.name}“ einlesen`;
+      } else if (cnt > 1) {
+        btn.disabled = false;
+        btn.textContent = `✓ ${cnt} ausgewählte Ordner einlesen`;
+      } else {
+        btn.disabled = true;
+        btn.textContent = 'Bitte Ordner anwählen';
+      }
+    }
+
+    function odPickerSelectAll(selectAll) {
+      const isRoot = _odPickerState.trail.length <= 1;
+      _odPickerState.selectAllMode = !!(selectAll && isRoot);
+      if (selectAll) {
+        _odPickerState.currentFolders.forEach(f => {
+          const fullName = _odPickerState.trail.length <= 1
+            ? f.name
+            : [..._odPickerState.trail.slice(1).map(t => t.name), f.name].join('\\');
+          _odPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
+        });
+      } else {
+        _odPickerState.selectedMap.clear();
+        _odPickerState.selectAllMode = false;
+      }
+      document.querySelectorAll('#od-picker-list input[type="checkbox"]').forEach(cb => {
+        cb.checked = _odPickerState.selectedMap.has(cb.dataset.fid);
+      });
+      _odUpdatePickerActionButton();
     }
 
     async function odPickerLoad(folderId, label, pushTrail = true) {
@@ -9800,7 +9886,19 @@
       if (!listEl) return;
       if (pushTrail) _odPickerState.trail.push({ id: folderId, name: label });
       if (pathEl) pathEl.textContent = '☁️ ' + _odPickerState.trail.map(t => t.name).join(' › ');
-      if (btnUp) btnUp.disabled = _odPickerState.trail.length <= 1;
+      if (btnUp) btnUp.classList.toggle('hidden', _odPickerState.trail.length <= 1);
+
+      // Beim ersten Öffnen auf Root: gemerkte Auswahl vor-anhaken (sonst standardmäßig NICHTS angehakt!)
+      if (!pushTrail && folderId === 'root') {
+        _odPickerState.selectedMap.clear();
+        _odPickerState.selectAllMode = false;
+        const saved = odLoadSavedSelection();
+        if (saved && saved.mode === 'all') {
+          _odPickerState.selectAllMode = true;
+        } else if (saved && saved.mode === 'folders' && Array.isArray(saved.folders)) {
+          saved.folders.forEach(sf => { if (sf && sf.id) _odPickerState.selectedMap.set(sf.id, sf); });
+        }
+      }
 
       listEl.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade OneDrive-Ordner…</div>';
       try {
@@ -9812,38 +9910,57 @@
           .filter(it => it && it.folder)
           .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
 
+        _odPickerState.currentFolders = folders;
+        if (_odPickerState.selectAllMode && folderId === 'root') {
+          folders.forEach(f => _odPickerState.selectedMap.set(f.id, { id: f.id, name: f.name }));
+        }
+
         listEl.innerHTML = '';
         if (!folders.length) {
-          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner – tippe oben auf <strong>„✓ Diesen Ordner einlesen“</strong>.</div>';
+          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner vorhanden.</div>';
+          _odUpdatePickerActionButton();
           return;
         }
         folders.forEach(f => {
+          const fullName = _odPickerState.trail.length <= 1
+            ? f.name
+            : [..._odPickerState.trail.slice(1).map(t => t.name), f.name].join('\\');
           const row = document.createElement('div');
-          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:7px; padding:3px 4px;';
-          row.onmouseenter = () => { row.style.background = '#eff6ff'; };
-          row.onmouseleave = () => { row.style.background = 'transparent'; };
+          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:8px; padding:4px 6px; border-bottom:1px solid #f1f5f9;';
 
-          const openBtn = document.createElement('button');
-          openBtn.type = 'button';
-          openBtn.style.cssText = 'flex:1; min-width:0; border:none; background:transparent; text-align:left; font-family:inherit; font-size:13px; font-weight:600; color:#0f172a; padding:6px 7px; cursor:pointer; display:flex; align-items:center; gap:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
-          openBtn.innerHTML = `<span>📁</span><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</span>`;
-          openBtn.onclick = () => odPickerLoad(f.id, f.name, true);
+          const labelEl = document.createElement('label');
+          labelEl.style.cssText = 'flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:6px 4px; cursor:pointer; font-size:14px; font-weight:600; color:#0f172a; user-select:none;';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.dataset.fid = f.id;
+          cb.checked = _odPickerState.selectedMap.has(f.id);
+          cb.style.cssText = 'width:20px; height:20px; accent-color:#2563eb; cursor:pointer; flex-shrink:0; margin:0;';
+          cb.onchange = () => {
+            _odPickerState.selectAllMode = false;
+            if (cb.checked) _odPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
+            else _odPickerState.selectedMap.delete(f.id);
+            _odUpdatePickerActionButton();
+          };
+          const nameSpan = document.createElement('span');
+          nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+          nameSpan.textContent = `📁 ${f.name}`;
+          labelEl.append(cb, nameSpan);
 
-          const pickBtn = document.createElement('button');
-          pickBtn.type = 'button';
-          pickBtn.className = 'btn';
-          pickBtn.style.cssText = 'height:29px; padding:0 10px; font-size:12px; flex-shrink:0;';
-          pickBtn.textContent = '✓ Einlesen';
-          pickBtn.onclick = e => {
+          const drillBtn = document.createElement('button');
+          drillBtn.type = 'button';
+          drillBtn.className = 'btn';
+          drillBtn.style.cssText = 'height:32px; width:34px; padding:0; font-size:16px; flex-shrink:0; justify-content:center;';
+          drillBtn.textContent = '›';
+          drillBtn.title = `Unterordner von „${f.name}“ anzeigen`;
+          drillBtn.onclick = e => {
             e.stopPropagation();
-            const fullLbl = [..._odPickerState.trail.map(t => t.name), f.name].join('\\');
-            closeModal('modal-onedrive');
-            scanOneDriveFolder(f.id, fullLbl, true);
+            odPickerLoad(f.id, f.name, true);
           };
 
-          row.append(openBtn, pickBtn);
+          row.append(labelEl, drillBtn);
           listEl.appendChild(row);
         });
+        _odUpdatePickerActionButton();
       } catch (err) {
         listEl.innerHTML = `<div style="padding:16px; text-align:center; color:#b91c1c; font-size:12.5px;">Fehler: ${escapeHtml(err.message)}</div>`;
       }
@@ -9856,11 +9973,141 @@
       odPickerLoad(cur.id, cur.name, false);
     }
 
-    function odPickerConfirmCurrent() {
-      const cur = _odPickerState.trail[_odPickerState.trail.length - 1] || { id: 'root', name: 'OneDrive' };
-      const fullLbl = _odPickerState.trail.map(t => t.name).join('\\');
+    async function odLoadSelectedFolders() {
+      const remember = !!document.getElementById('od-remember-selection')?.checked;
+      const isRoot = _odPickerState.trail.length <= 1;
+      const folders = Array.from(_odPickerState.selectedMap.values());
+      const isAll = _odPickerState.selectAllMode || (isRoot && _odPickerState.currentFolders.length > 0 && folders.length === _odPickerState.currentFolders.length && _odPickerState.currentFolders.every(f => _odPickerState.selectedMap.has(f.id)));
+      if (!isAll && !folders.length) {
+        toast('Bitte mindestens einen Ordner anwählen.', 'err');
+        return;
+      }
+      const sel = isAll ? { mode: 'all' } : { mode: 'folders', folders };
+      if (remember) odSaveSelection(sel);
+      else odSaveSelection(null);
       closeModal('modal-onedrive');
-      scanOneDriveFolder(cur.id, fullLbl, true);
+      await scanOneDriveSelection(sel, false);
+    }
+
+    async function scanOneDriveSelection(sel, saveSel = false) {
+      if (!sel) return false;
+      state.odActiveSelection = sel;
+      if (saveSel) odSaveSelection(sel);
+      if (sel.mode === 'all') {
+        return await scanOneDriveFolder('root', 'OneDrive', false);
+      }
+      const list = Array.isArray(sel.folders) ? sel.folders : [];
+      if (!list.length) return false;
+      if (list.length === 1) {
+        return await scanOneDriveFolder(list[0].id, list[0].name, false);
+      }
+      // Mehrere ausgewählte OneDrive-Ordner sauber gemeinsam einlesen
+      if (!odIsSignedIn()) { openOneDriveModal(); return false; }
+      state.odShareToken = '';
+      state.odShareUrl = '';
+      state.sourceMode = 'onedrive';
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = `OneDrive (${list.length} Ordner)`;
+      state.rootName = state.oneDriveRootName;
+      state.rootHandle = null;
+      state.rootNativePath = '';
+      state.activeDrive = '';
+      state.multiRootMode = false;
+      state.multiRootPrefixes = new Map();
+      state.activeMultiEntries = [];
+      state.awaitingSearch = false;
+      state.canWrite = true;
+      state.basePathPrefix = '';
+      state.scanning = true;
+      state.cancelRequested = false;
+      document.body.classList.remove('source-gdrive');
+      document.body.classList.add('source-onedrive');
+      try { localStorage.setItem('pdf_suche_last_cloud_v1', 'onedrive'); } catch (_) {}
+
+      const hint = document.getElementById('folder-hint');
+      const cancelBtn = document.getElementById('btn-cancel-scan');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (hint) { hint.classList.remove('loaded'); hint.textContent = `☁️ Lese ${list.length} OneDrive-Ordner ein…`; }
+
+      state.allFiles = [];
+      state.allDirs = new Set();
+      state.selectedIds.clear();
+      state.lastSelectedId = null;
+      clearActivePreview();
+      _odUrlCache.clear();
+
+      try {
+        const filesOut = [];
+        const dirsSet = new Set();
+        const queue = list.map(f => {
+          dirsSet.add(f.name);
+          return { id: f.id, rel: f.name };
+        });
+        const workers = 6;
+        const runWorker = async () => {
+          while (queue.length > 0 && !state.cancelRequested) {
+            const cur = queue.shift();
+            if (!cur) break;
+            let nextUrl = `/me/drive/items/${encodeURIComponent(cur.id)}/children?$top=999&$select=id,name,size,lastModifiedDateTime,folder,file,webUrl`;
+            while (nextUrl && !state.cancelRequested) {
+              const page = await odGraphJson(nextUrl);
+              const vals = (page && page.value) || [];
+              for (const it of vals) {
+                if (!it || !it.name) continue;
+                if (it.folder) {
+                  const subRel = `${cur.rel}\\${it.name}`;
+                  dirsSet.add(subRel);
+                  queue.push({ id: it.id, rel: subRel });
+                } else if (it.file) {
+                  const ext = getExt(it.name);
+                  filesOut.push({
+                    id: `od_${it.id}`,
+                    name: it.name,
+                    ext: ext ? ext.toUpperCase() : '—',
+                    cat: getCategoryForExt(ext),
+                    dir: cur.rel,
+                    relPath: `${cur.rel}\\${it.name}`,
+                    size: Number(it.size) || 0,
+                    mtime: it.lastModifiedDateTime ? Date.parse(it.lastModifiedDateTime) : 0,
+                    fileHandle: null, parentHandle: null, fileObj: null, nativePath: '',
+                    oneDriveId: it.id,
+                    oneDriveWebUrl: it.webUrl || ''
+                  });
+                }
+              }
+              if (hint) hint.textContent = `☁️ Lese ${list.length} Ordner… (${filesOut.length} Dateien)`;
+              nextUrl = (page && page['@odata.nextLink']) || '';
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: workers }, () => runWorker()));
+        state.allFiles = filesOut;
+        state.allDirs = dirsSet;
+
+        document.getElementById('btn-reopen-last').classList.add('hidden');
+        document.getElementById('btn-rescan').classList.remove('hidden');
+        showModeNotice('');
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `☁️ OneDrive (${list.length} Ordner) · ${state.allFiles.length} Dateien`;
+        }
+        resetFolderNavigation();
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        updateActiveSourceButtons();
+        computeDuplicates();
+        applyFilters();
+        return true;
+      } catch (err) {
+        if (hint) hint.textContent = 'Fehler beim Einlesen aus OneDrive';
+        toast(`OneDrive-Scan fehlgeschlagen: ${err.message}`, 'err');
+        return false;
+      } finally {
+        state.scanning = false;
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
     }
 
     /* =========================================================================
