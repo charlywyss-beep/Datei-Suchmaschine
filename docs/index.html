@@ -48,6 +48,8 @@
       font-size: 13px;
       line-height: 1.4;
       min-height: 100vh;
+      max-width: 100%;
+      overflow-x: hidden;
     }
 
     /* Header */
@@ -1465,10 +1467,15 @@
       .mobile-only-btn { display: inline-flex; height: 30px; padding: 0 10px; font-size: 12px; }
       #filter-section-card.mobile-collapsed .filter-grid { display: none; }
       #filter-section-card.mobile-collapsed .section-header { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
-      .filter-row { flex-direction: column; align-items: stretch; gap: 6px; }
+      .filter-grid { min-width: 0; max-width: 100%; }
+      .filter-row { flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; max-width: 100%; }
       .filter-label { width: auto; min-width: 0; }
-      .pill-group, .cat-row, .subfolder-chips-bar { flex-wrap: nowrap !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none; }
-      .pill-group::-webkit-scrollbar, .cat-row::-webkit-scrollbar, .subfolder-chips-bar::-webkit-scrollbar { display: none; }
+      .filter-controls { min-width: 0; max-width: 100%; }
+      .cat-row { flex-wrap: wrap !important; overflow-x: visible !important; max-width: 100% !important; min-width: 0 !important; }
+      .filter-btn-group { flex-wrap: wrap !important; white-space: normal !important; max-width: 100%; }
+      .pill-group, .subfolder-chips-bar { flex-wrap: nowrap !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none; max-width: 100% !important; min-width: 0 !important; }
+      .pill-group::-webkit-scrollbar, .subfolder-chips-bar::-webkit-scrollbar { display: none; }
+      .section-card { max-width: 100%; overflow-x: clip; }
       .pill, .cat-row .btn, .subfolder-chips-bar > * { flex-shrink: 0; }
       .pill, .cat-row .btn { height: 34px; font-size: 12.5px; }
 
@@ -1823,7 +1830,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.11 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.12 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
