@@ -1893,7 +1893,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.29 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.30 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2581,12 +2581,9 @@
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleFallbackFiles(this.files); this.value='';">
           </label>
-          <label id="icloud-opt-files" class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-files')">
-            <span>📄 Einzelne Dateien</span>
-            <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp3,.flac,.m4a,.wav,.ogg,.aac,.txt,.csv,.md,.json,.zip" aria-label="Einzelne Dateien wählen"
-              style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
-              onchange="handleIosPickedFiles(this.files); this.value='';">
-          </label>
+          <button id="icloud-opt-last" type="button" class="btn btn-lg" style="justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-last')" onclick="restoreLastAppleFolder()">
+            <span id="icloud-modal-last-lbl">↺ Letzter Ordner</span>
+          </button>
           <label id="icloud-opt-media" class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-media')">
             <span>🖼️ Fotos &amp; Videos</span>
             <input type="file" multiple accept="image/*,video/*" aria-label="Fotos und Videos"
@@ -4950,6 +4947,17 @@
       updateModeBadge();
       updateActiveSourceButtons();
       applyFilters();
+      // Letzten lokalen iCloud-/iPad-Ordner für "↺ Letzter Ordner" innerhalb der Sitzung merken
+      if (isIosOrMobileDevice() && state.allFiles.length > 0) {
+        if (!window._lastAppleFolderSnap) window._lastAppleFolderSnap = {};
+        const key = state.applePickerSource === 'icloud' ? 'icloud' : 'device';
+        window._lastAppleFolderSnap[key] = {
+          rootName: state.rootName,
+          allFiles: state.allFiles.slice(),
+          allDirs: new Set(state.allDirs),
+          source: key
+        };
+      }
     }
 
     function _normItemDir(dir) {
@@ -11947,10 +11955,52 @@
 
     /* Apple Dateien-App / iCloud Drive / Auf meinem iPhone (ohne Login, sofort lesbar) */
     function _setIcloudModalActiveBtn(activeId) {
-      ['icloud-opt-folder', 'icloud-opt-files', 'icloud-opt-media'].forEach(id => {
+      ['icloud-opt-folder', 'icloud-opt-last', 'icloud-opt-media'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('btn-primary', id === activeId);
       });
+    }
+
+    function restoreLastAppleFolder() {
+      const key = state.applePickerSource === 'icloud' ? 'icloud' : 'device';
+      const snap = (window._lastAppleFolderSnap && window._lastAppleFolderSnap[key]) || null;
+      if (snap && snap.allFiles && snap.allFiles.length > 0) {
+        closeModal('modal-icloud-files');
+        state.sourceMode = 'local';
+        state.oneDriveRootId = '';
+        state.oneDriveRootName = '';
+        state.gdriveRootId = '';
+        state.gdriveRootName = '';
+        document.body.classList.remove('source-onedrive', 'source-gdrive');
+        state.multiRootMode = false;
+        state.rootHandle = null;
+        state.canWrite = false;
+        state.rootName = snap.rootName;
+        state.allFiles = snap.allFiles.slice();
+        state.allDirs = new Set(snap.allDirs);
+        state.selectedIds.clear();
+        state.lastSelectedId = null;
+        clearActivePreview();
+        resetFolderNavigation();
+        const hint = document.getElementById('folder-hint');
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `✓ Geladen: ${state.rootName} · ${state.allFiles.length} Dateien`;
+        }
+        showModeNotice('');
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        updateActiveSourceButtons();
+        computeDuplicates();
+        applyFilters();
+        return;
+      }
+      // Falls App frisch gestartet wurde (Apple erlaubt kein automatisches Wiederöffnen nach Neustart):
+      // direkt Apples Ordner-Dialog öffnen (der automatisch im letzten Ordner steht)
+      const inp = document.querySelector('#icloud-opt-folder input[type="file"]');
+      if (inp) { inp.value = ''; inp.click(); }
     }
 
     function openIcloudFilesModal(mode = 'device') {
@@ -11959,13 +12009,20 @@
       const titleEl = document.getElementById('icloud-modal-title');
       const descEl = document.getElementById('icloud-modal-desc');
       const folderLbl = document.getElementById('icloud-modal-folder-lbl');
+      const lastLbl = document.getElementById('icloud-modal-last-lbl');
+      const snap = (window._lastAppleFolderSnap && window._lastAppleFolderSnap[state.applePickerSource]) || null;
+      if (lastLbl) {
+        lastLbl.textContent = (snap && snap.rootName)
+          ? `↺ Letzter Ordner (${snap.rootName})`
+          : '↺ Letzter Ordner';
+      }
       if (state.applePickerSource === 'icloud') {
         if (titleEl) titleEl.textContent = '🍎 iCloud Drive';
-        if (descEl) descEl.innerHTML = 'Wähle einen ganzen Ordner, einzelne Dateien oder Fotos &amp; Videos. (In Apples Fenster links auf <strong>iCloud Drive</strong> tippen, um ganz nach oben zu gelangen.)';
+        if (descEl) descEl.innerHTML = 'Hinweis: Apple öffnet im Fenster immer seinen zuletzt besuchten Ordner – für die oberste Ebene dort links auf <strong>iCloud Drive</strong> tippen.';
         if (folderLbl) folderLbl.textContent = '📁 Ordner wählen';
       } else {
         if (titleEl) titleEl.textContent = '📱 iPhone / iPad';
-        if (descEl) descEl.innerHTML = 'Wähle einen ganzen Ordner, einzelne Dateien oder Fotos &amp; Videos aus <strong>Auf meinem iPad / iPhone</strong> oder <strong>Downloads</strong>.';
+        if (descEl) descEl.innerHTML = 'Wähle einen Ordner aus <strong>Auf meinem iPad / iPhone</strong> oder <strong>Downloads</strong>.';
         if (folderLbl) folderLbl.textContent = '📁 Ordner wählen';
       }
       document.getElementById('modal-icloud-files').classList.remove('hidden');
