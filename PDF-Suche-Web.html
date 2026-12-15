@@ -1830,7 +1830,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.17 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.18 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -6247,17 +6247,26 @@
         : (state.rootName || 'Musik');
       const totalSize = audioFiles.reduce((s, f) => s + (f.size || 0), 0);
 
-      const coverFileSync = _findCoverImageForFolder(curSub) || _findAlbumCoverForAudio(audioFiles[0]);
-      let cachedBannerUrl = '';
-      if (coverFileSync) {
-        const k = `th_${coverFileSync.id || coverFileSync.oneDriveId || coverFileSync.nativePath || coverFileSync.relPath}`;
-        const c = _coverThumbUrlCache.get(k);
-        if (c && (!c.exp || Date.now() < c.exp)) cachedBannerUrl = c.url;
+      const uniqueAudioDirs = new Set(audioFiles.map(f => _normItemDir(f.dir)));
+      const isMixedCollection = uniqueAudioDirs.size > 1;
+      const coverFileSync = isMixedCollection
+        ? null
+        : (_findCoverImageForFolder(curSub) || _findAlbumCoverForAudio(audioFiles[0]));
+      let cachedBannerUrl = isMixedCollection ? './music-folder.gif' : '';
+      if (!cachedBannerUrl && coverFileSync) {
+        if (coverFileSync.staticUrl) {
+          cachedBannerUrl = coverFileSync.staticUrl;
+        } else {
+          const k = `th_${coverFileSync.id || coverFileSync.oneDriveId || coverFileSync.nativePath || coverFileSync.relPath}`;
+          const c = _coverThumbUrlCache.get(k);
+          if (c && (!c.exp || Date.now() < c.exp)) cachedBannerUrl = c.url;
+        }
       }
+      const isGifBanner = cachedBannerUrl === './music-folder.gif';
 
       banner.classList.remove('hidden');
       banner.innerHTML = `
-        <img id="album-banner-img" class="album-banner-img" ${cachedBannerUrl ? `src="${cachedBannerUrl}"` : ''} alt="Album-Cover" title="Ersten Titel abspielen" style="${cachedBannerUrl ? '' : 'opacity:0; transition:opacity 0.16s ease;'}">
+        <img id="album-banner-img" class="album-banner-img" ${cachedBannerUrl ? `src="${cachedBannerUrl}"` : ''} alt="Album-Cover" title="Ersten Titel abspielen" style="${isGifBanner ? 'background:#ffffff; object-fit:contain; padding:2px;' : (cachedBannerUrl ? '' : 'opacity:0; transition:opacity 0.16s ease;')}">
         <div class="album-banner-info">
           <div class="album-banner-title">${escapeHtml(albumTitle)}</div>
           <div class="album-banner-sub">${audioFiles.length} ${audioFiles.length === 1 ? 'Titel' : 'Titel'} · ${formatBytes(totalSize)}</div>
