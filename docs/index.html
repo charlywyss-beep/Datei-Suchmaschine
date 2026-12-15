@@ -1398,10 +1398,15 @@
     body.is-ios-mobile:not(.is-remote-iphone) #btn-addr-explorer,
     body.is-ios-mobile:not(.is-remote-iphone) #chk-cloud-safe-label { display: none !important; }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive {
-      background: var(--accent); border-color: var(--accent); color: #ffffff;
-      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+      background: #ffffff; border-color: var(--border-input); color: var(--text);
+      box-shadow: none;
     }
-    body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+    body.is-ios-mobile #btn-onedrive.source-active,
+    body.is-ios-mobile #btn-this-iphone.source-active {
+      background: var(--accent) !important; border-color: var(--accent) !important; color: #ffffff !important;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28) !important;
+    }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-icloud-direct,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-pill,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-main,
@@ -1791,7 +1796,9 @@
     body.dark-mode .addr-nav-btn:not(:disabled),
     body.dark-mode .subnav-btn:not(:disabled),
     body.dark-mode #btn-onedrive.source-active,
-    body.dark-mode.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive {
+    body.dark-mode #btn-this-iphone.source-active,
+    body.dark-mode #btn-pick-folder.source-active,
+    body.dark-mode #btn-icloud-direct.source-active {
       background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important;
     }
     body.dark-mode .addr-nav-btn:disabled,
@@ -1875,7 +1882,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.22 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.23 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1935,7 +1942,7 @@
           <span>🍎 iCloud Drive</span>
         </button>
 
-        <button id="btn-this-iphone" type="button" class="btn btn-lg iphone-only-btn" onclick="openModal('modal-icloud-files')" title="Dateien oder ganze Ordner direkt von diesem iPhone / iPad oder aus iCloud Drive öffnen">
+        <button id="btn-this-iphone" type="button" class="btn btn-lg iphone-only-btn" onclick="openIosFilesModal()" title="Dateien oder ganze Ordner direkt von diesem iPhone / iPad oder aus iCloud Drive öffnen">
           <span>📱 iPhone / iPad</span>
         </button>
 
@@ -4801,9 +4808,7 @@
       state.gdriveRootId = '';
       state.gdriveRootName = '';
       document.body.classList.remove('source-onedrive', 'source-gdrive');
-      if (typeof _setActiveSourceButton === 'function') {
-        _setActiveSourceButton(isIosOrMobileDevice() ? 'btn-this-iphone' : 'btn-pick');
-      }
+      if (typeof updateActiveSourceButtons === 'function') updateActiveSourceButtons();
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       const bpWrap = document.querySelector('.basepath-wrap');
@@ -4855,6 +4860,7 @@
       rebuildSubfolderDropdown();
       updatePathBar();
       updateModeBadge();
+      updateActiveSourceButtons();
       applyFilters();
     }
 
@@ -10115,7 +10121,7 @@
         if (bOd) bOd.classList.add('source-active');
       } else if (icNat && curNat && curNat.startsWith(icNat)) {
         if (bIc) bIc.classList.add('source-active');
-      } else if (state.rootName === 'Auf meinem iPhone') {
+      } else if (state.rootName === 'Auf meinem iPhone' || (state.sourceMode === 'local' && state.allFiles.length > 0 && isIosOrMobileDevice())) {
         if (bIos) bIos.classList.add('source-active');
       } else if (state.rootName) {
         if (bPick) bPick.classList.add('source-active');
@@ -11874,7 +11880,7 @@
       state.gdriveRootName = '';
       document.body.classList.remove('source-onedrive', 'source-gdrive');
       document.body.classList.add('source-apple-files');
-      if (typeof _setActiveSourceButton === 'function') _setActiveSourceButton('btn-this-iphone');
+      if (typeof updateActiveSourceButtons === 'function') updateActiveSourceButtons();
       state.multiRootMode = false;
       state.multiRootPrefixes = new Map();
       state.activeMultiEntries = [];
@@ -11927,6 +11933,7 @@
       rebuildSubfolderDropdown();
       updatePathBar();
       updateModeBadge();
+      updateActiveSourceButtons();
       computeDuplicates();
       applyFilters();
 
