@@ -1410,11 +1410,14 @@
     }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
     body.is-ios-mobile #btn-onedrive.source-active,
+    body.is-ios-mobile #btn-icloud-direct.source-active,
     body.is-ios-mobile #btn-this-iphone.source-active {
       background: var(--accent) !important; border-color: var(--accent) !important; color: #ffffff !important;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28) !important;
     }
-    body.is-ios-mobile:not(.is-remote-iphone) #btn-icloud-direct,
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-icloud-direct {
+      background: #ffffff; border-color: var(--border-input); color: var(--text); box-shadow: none;
+    }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-pill,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-main,
     body.is-ios-mobile:not(.is-remote-iphone) #saved-folders-row,
@@ -1890,7 +1893,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.27 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.28 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1950,7 +1953,7 @@
           <span>🍎 iCloud Drive</span>
         </button>
 
-        <button id="btn-this-iphone" type="button" class="btn btn-lg iphone-only-btn" onclick="openIcloudFilesModal()" title="Dateien oder ganze Ordner direkt von diesem iPhone / iPad oder aus iCloud Drive öffnen">
+        <button id="btn-this-iphone" type="button" class="btn btn-lg iphone-only-btn" onclick="openIcloudFilesModal('device')" title="Dateien oder ganze Ordner direkt von diesem iPhone / iPad öffnen">
           <span>📱 iPhone / iPad</span>
         </button>
 
@@ -2563,17 +2566,17 @@
   <div id="modal-icloud-files" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal('modal-icloud-files')">
     <div class="modal-card" style="max-width:500px;">
       <div class="modal-head">
-        <h2>📱 iPhone / iPad „Dateien“ &amp; iCloud Drive</h2>
+        <h2 id="icloud-modal-title">📱 iPhone / iPad „Dateien“ &amp; iCloud Drive</h2>
         <button type="button" class="btn" onclick="closeModal('modal-icloud-files')">✕</button>
       </div>
       <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
-        <div style="font-size:12.5px; color:var(--text-sec); line-height:1.5;">
+        <div id="icloud-modal-desc" style="font-size:12.5px; color:var(--text-sec); line-height:1.5;">
           Öffne Dateien oder Ordner direkt aus deiner <strong>Apple „Dateien“-App</strong> – dort hast du sofort Zugriff auf <strong>Auf meinem iPad / iPhone</strong>, <strong>iCloud Drive</strong> und <strong>Downloads</strong> (ohne Anmeldung).
         </div>
 
         <div style="display:flex; flex-direction:column; gap:9px;">
           <label class="btn btn-primary btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:46px; font-size:14.5px;">
-            <span>📁 Ordner aus iPad / iPhone / iCloud öffnen…</span>
+            <span id="icloud-modal-folder-lbl">📁 Ordner aus iPad / iPhone / iCloud öffnen…</span>
             <input type="file" webkitdirectory directory multiple aria-label="Ordner wählen"
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleFallbackFiles(this.files); this.value='';">
@@ -5818,7 +5821,9 @@
         pcSpan.className = 'addr-crumb-btn active';
         pcSpan.textContent = (state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive')
         ? '☁️ Cloud'
-        : (isIosOrMobileDevice() ? '📱 iPad / iPhone' : 'Dieser PC');
+        : (isIosOrMobileDevice()
+            ? (state.applePickerSource === 'icloud' ? '🍎 iCloud Drive' : '📱 iPad / iPhone')
+            : 'Dieser PC');
         containerEl.appendChild(pcSpan);
         addSep();
       }
@@ -10150,7 +10155,7 @@
 
       if (state.sourceMode === 'onedrive' || (odNat && curNat && curNat.startsWith(odNat))) {
         if (bOd) bOd.classList.add('source-active');
-      } else if (icNat && curNat && curNat.startsWith(icNat)) {
+      } else if ((icNat && curNat && curNat.startsWith(icNat)) || (state.sourceMode === 'local' && state.allFiles.length > 0 && isIosOrMobileDevice() && state.applePickerSource === 'icloud')) {
         if (bIc) bIc.classList.add('source-active');
       } else if (state.rootName === 'Auf meinem iPhone' || (state.sourceMode === 'local' && state.allFiles.length > 0 && isIosOrMobileDevice())) {
         if (bIos) bIos.classList.add('source-active');
@@ -11883,7 +11888,20 @@
     }
 
     /* Apple Dateien-App / iCloud Drive / Auf meinem iPhone (ohne Login, sofort lesbar) */
-    function openIcloudFilesModal() {
+    function openIcloudFilesModal(mode = 'device') {
+      state.applePickerSource = (mode === 'icloud') ? 'icloud' : 'device';
+      const titleEl = document.getElementById('icloud-modal-title');
+      const descEl = document.getElementById('icloud-modal-desc');
+      const folderLbl = document.getElementById('icloud-modal-folder-lbl');
+      if (state.applePickerSource === 'icloud') {
+        if (titleEl) titleEl.textContent = '🍎 iCloud Drive öffnen';
+        if (descEl) descEl.innerHTML = 'Tippe unten auf den blauen Button → wähle links unter <strong>Speicherorte</strong> einfach <strong>„iCloud Drive“</strong> → gewünschten Ordner antippen → <strong>Öffnen</strong>.';
+        if (folderLbl) folderLbl.textContent = '📁 Ordner aus iCloud Drive öffnen…';
+      } else {
+        if (titleEl) titleEl.textContent = '📱 Auf meinem iPhone / iPad öffnen';
+        if (descEl) descEl.innerHTML = 'Tippe unten auf den blauen Button → wähle links <strong>„Auf meinem iPad / iPhone“</strong> oder <strong>„Downloads“</strong> → gewünschten Ordner antippen → <strong>Öffnen</strong>.';
+        if (folderLbl) folderLbl.textContent = '📁 Ordner von iPad / iPhone / Downloads öffnen…';
+      }
       document.getElementById('modal-icloud-files').classList.remove('hidden');
     }
 
@@ -12003,12 +12021,12 @@
         return;
       }
       if (isIosOrMobileDevice()) {
-        openIcloudFilesModal();
+        openIcloudFilesModal('icloud');
       } else if (helperState.available) {
         toast('Kein lokaler iCloud-Drive-Ordner gefunden – wähle den Ordner im Fenster aus.', 'info');
         openNativeFolderPicker('');
       } else {
-        openIcloudFilesModal();
+        openIcloudFilesModal('icloud');
       }
     }
 
