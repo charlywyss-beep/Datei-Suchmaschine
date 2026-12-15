@@ -1893,7 +1893,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.28 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.29 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1961,8 +1961,8 @@
           <span>📱 iPhone</span>
         </button>
 
-        <button id="btn-reopen-last" type="button" class="btn btn-soft btn-lg hidden" onclick="reopenLastDirectory()" title="Zuletzt gewählten Ordner mit einem Klick wieder öffnen">
-          <span>↺ Zuletzt geöffnet</span>
+        <button id="btn-reopen-last" type="button" class="btn btn-soft btn-lg hidden" onclick="reopenLastDirectory()" title="Zuletzt geladenen Ordner mit einem Tipp direkt wieder laden">
+          <span>↺ Zuletzt geladen</span>
         </button>
 
         <button id="btn-rescan" type="button" class="btn btn-soft btn-lg hidden" onclick="rescanCurrentFolder()" title="Ordner erneut einlesen, falls zwischenzeitlich neue Dateien dazugekommen sind">
@@ -2574,22 +2574,22 @@
           Öffne Dateien oder Ordner direkt aus deiner <strong>Apple „Dateien“-App</strong> – dort hast du sofort Zugriff auf <strong>Auf meinem iPad / iPhone</strong>, <strong>iCloud Drive</strong> und <strong>Downloads</strong> (ohne Anmeldung).
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:9px;">
-          <label class="btn btn-primary btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:46px; font-size:14.5px;">
-            <span id="icloud-modal-folder-lbl">📁 Ordner aus iPad / iPhone / iCloud öffnen…</span>
+        <div id="icloud-modal-actions" style="display:flex; flex-direction:column; gap:9px;">
+          <label id="icloud-opt-folder" class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-folder')">
+            <span id="icloud-modal-folder-lbl">📁 Ordner wählen</span>
             <input type="file" webkitdirectory directory multiple aria-label="Ordner wählen"
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleFallbackFiles(this.files); this.value='';">
           </label>
-          <label class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:42px; font-size:13.5px;">
-            <span>📄 Dokumente &amp; Musik direkt aus „Dateien“ wählen…</span>
-            <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp3,.flac,.m4a,.wav,.ogg,.aac,.txt,.csv,.md,.json,.zip" aria-label="Dokumente und Musik wählen"
+          <label id="icloud-opt-files" class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-files')">
+            <span>📄 Einzelne Dateien</span>
+            <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp3,.flac,.m4a,.wav,.ogg,.aac,.txt,.csv,.md,.json,.zip" aria-label="Einzelne Dateien wählen"
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleIosPickedFiles(this.files); this.value='';">
           </label>
-          <label class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:40px; font-size:13px;">
-            <span>🖼️ Fotos &amp; Videos (inkl. Fotomediathek)…</span>
-            <input type="file" multiple accept="image/*,video/*" aria-label="Fotos und Videos wählen"
+          <label id="icloud-opt-media" class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;" onpointerdown="_setIcloudModalActiveBtn('icloud-opt-media')">
+            <span>🖼️ Fotos &amp; Videos</span>
+            <input type="file" multiple accept="image/*,video/*" aria-label="Fotos und Videos"
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleIosPickedFiles(this.files); this.value='';">
           </label>
@@ -4128,8 +4128,65 @@
       return true;
     }
 
+    function _updateReopenLastButtonUi() {
+      const btn = document.getElementById('btn-reopen-last');
+      if (!btn) return;
+      if (state.allFiles && state.allFiles.length > 0) {
+        btn.classList.add('hidden');
+        return;
+      }
+      if (odIsSignedIn()) {
+        const savedSel = odLoadSavedSelection();
+        let label = '';
+        if (savedSel && savedSel.mode === 'all') {
+          label = 'OneDrive (Alle)';
+        } else if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length === 1) {
+          label = savedSel.folders[0].name || 'OneDrive';
+        } else if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length > 1) {
+          label = `OneDrive (${savedSel.folders.length} Ordner)`;
+        } else {
+          let lastOd = null;
+          try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+          if (lastOd && lastOd.id) label = lastOd.name || 'OneDrive';
+        }
+        if (label) {
+          const sp = btn.querySelector('span');
+          if (sp) sp.textContent = `↺ Zuletzt geladen: ${label}`;
+          btn.title = `Zuletzt geladenen OneDrive-Ordner direkt wieder einlesen (${label})`;
+          btn.classList.remove('hidden');
+          return;
+        }
+      }
+      if (savedLastHandle) {
+        const sp = btn.querySelector('span');
+        if (sp) sp.textContent = `↺ Zuletzt geladen: ${savedLastHandle.name || 'Ordner'}`;
+        btn.classList.remove('hidden');
+      }
+    }
+
     async function reopenLastDirectory() {
-      if (!savedLastHandle) { await pickDirectory(); return; }
+      if (odIsSignedIn() && (isIosOrMobileDevice() || !savedLastHandle)) {
+        const savedSel = odLoadSavedSelection();
+        if (savedSel && savedSel.mode === 'all') {
+          await scanOneDriveFolder('root', 'OneDrive', false);
+          return;
+        }
+        if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length > 0) {
+          await scanOneDriveSelection(savedSel, false);
+          return;
+        }
+        let lastOd = null;
+        try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        if (lastOd && lastOd.id) {
+          await scanOneDriveFolder(lastOd.id, lastOd.name || 'OneDrive', false);
+          return;
+        }
+      }
+      if (!savedLastHandle) {
+        if (isIosOrMobileDevice()) { openOneDriveDirect(); return; }
+        await pickDirectory();
+        return;
+      }
       try {
         const ok = await activateDirectoryHandle(savedLastHandle, true);
         if (!ok) toast('Ordner-Freigabe wurde abgebrochen.', 'err');
@@ -4198,12 +4255,13 @@
           return;
         }
         if (odIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
-          // Standardmäßig beim Start KEINE Dateien automatisch einlesen -> erst wenn der Benutzer selbst OneDrive oder iPhone/iPad wählt!
+          // Standardmäßig beim Start KEINE Dateien automatisch einlesen -> stattdessen "↺ Zuletzt geladen" anbieten!
+          _updateReopenLastButtonUi();
           const hint = document.getElementById('folder-hint');
-          if (hint) hint.textContent = 'Bereit – tippe auf „☁️ OneDrive“ oder „📱 iPhone / iPad“';
+          if (hint) hint.textContent = 'Bereit – tippe auf „☁️ OneDrive“, „🍎 iCloud Drive“, „📱 iPhone / iPad“ oder „↺ Zuletzt geladen“';
           const tbody = document.getElementById('file-tbody');
           if (tbody && state.allFiles.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Bereit zum Laden</h3><div>Tippe oben auf <strong>„☁️ OneDrive“</strong> oder <strong>„📱 iPhone / iPad“</strong>, um deine gewünschten Ordner oder Dateien auszuwählen.</div></div></td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Bereit zum Laden</h3><div>Tippe oben auf <strong>„↺ Zuletzt geladen“</strong>, <strong>„☁️ OneDrive“</strong>, <strong>„🍎 iCloud Drive“</strong> oder <strong>„📱 iPhone / iPad“</strong>.</div></div></td></tr>';
           }
           return;
         }
@@ -11888,19 +11946,27 @@
     }
 
     /* Apple Dateien-App / iCloud Drive / Auf meinem iPhone (ohne Login, sofort lesbar) */
+    function _setIcloudModalActiveBtn(activeId) {
+      ['icloud-opt-folder', 'icloud-opt-files', 'icloud-opt-media'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('btn-primary', id === activeId);
+      });
+    }
+
     function openIcloudFilesModal(mode = 'device') {
       state.applePickerSource = (mode === 'icloud') ? 'icloud' : 'device';
+      _setIcloudModalActiveBtn('');
       const titleEl = document.getElementById('icloud-modal-title');
       const descEl = document.getElementById('icloud-modal-desc');
       const folderLbl = document.getElementById('icloud-modal-folder-lbl');
       if (state.applePickerSource === 'icloud') {
-        if (titleEl) titleEl.textContent = '🍎 iCloud Drive öffnen';
-        if (descEl) descEl.innerHTML = 'Tippe unten auf den blauen Button → wähle links unter <strong>Speicherorte</strong> einfach <strong>„iCloud Drive“</strong> → gewünschten Ordner antippen → <strong>Öffnen</strong>.';
-        if (folderLbl) folderLbl.textContent = '📁 Ordner aus iCloud Drive öffnen…';
+        if (titleEl) titleEl.textContent = '🍎 iCloud Drive';
+        if (descEl) descEl.innerHTML = 'Wähle einen ganzen Ordner, einzelne Dateien oder Fotos &amp; Videos. (In Apples Fenster links auf <strong>iCloud Drive</strong> tippen, um ganz nach oben zu gelangen.)';
+        if (folderLbl) folderLbl.textContent = '📁 Ordner wählen';
       } else {
-        if (titleEl) titleEl.textContent = '📱 Auf meinem iPhone / iPad öffnen';
-        if (descEl) descEl.innerHTML = 'Tippe unten auf den blauen Button → wähle links <strong>„Auf meinem iPad / iPhone“</strong> oder <strong>„Downloads“</strong> → gewünschten Ordner antippen → <strong>Öffnen</strong>.';
-        if (folderLbl) folderLbl.textContent = '📁 Ordner von iPad / iPhone / Downloads öffnen…';
+        if (titleEl) titleEl.textContent = '📱 iPhone / iPad';
+        if (descEl) descEl.innerHTML = 'Wähle einen ganzen Ordner, einzelne Dateien oder Fotos &amp; Videos aus <strong>Auf meinem iPad / iPhone</strong> oder <strong>Downloads</strong>.';
+        if (folderLbl) folderLbl.textContent = '📁 Ordner wählen';
       }
       document.getElementById('modal-icloud-files').classList.remove('hidden');
     }
