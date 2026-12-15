@@ -1830,7 +1830,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.14 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.15 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -10487,6 +10487,21 @@
       }
     }
 
+    function _odCleanupNestedSelection(addedName) {
+      if (!addedName) return;
+      const addedLow = addedName.toLowerCase();
+      const childPrefix = addedLow + '\\';
+      for (const [k, v] of Array.from(_odPickerState.selectedMap.entries())) {
+        const n = (v && v.name ? v.name : '').toLowerCase();
+        if (!n || n === addedLow) continue;
+        // 1) Unterordner entfernen, wenn der übergeordnete Ordner gewählt wurde
+        // 2) Übergeordneten Ordner entfernen, wenn ein konkreter Unterordner gewählt wurde
+        if (n.startsWith(childPrefix) || addedLow.startsWith(n + '\\')) {
+          _odPickerState.selectedMap.delete(k);
+        }
+      }
+    }
+
     function odPickerSelectAll(selectAll) {
       const isRoot = _odPickerState.trail.length <= 1;
       _odPickerState.selectAllMode = !!(selectAll && isRoot);
@@ -10495,6 +10510,7 @@
           const fullName = _odPickerState.trail.length <= 1
             ? f.name
             : [..._odPickerState.trail.slice(1).map(t => t.name), f.name].join('\\');
+          _odCleanupNestedSelection(fullName);
           _odPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
         });
       } else {
@@ -10503,6 +10519,7 @@
       }
       document.querySelectorAll('#od-picker-list input[type="checkbox"]').forEach(cb => {
         cb.checked = _odPickerState.selectedMap.has(cb.dataset.fid);
+        cb.indeterminate = false;
       });
       _odUpdatePickerActionButton();
     }
@@ -10562,17 +10579,38 @@
           cb.type = 'checkbox';
           cb.dataset.fid = f.id;
           cb.checked = _odPickerState.selectedMap.has(f.id);
+          const subPrefixLow = fullName.toLowerCase() + '\\';
+          const selectedSubs = Array.from(_odPickerState.selectedMap.values()).filter(v => (v && v.name || '').toLowerCase().startsWith(subPrefixLow)).length;
+          if (!cb.checked && selectedSubs > 0) cb.indeterminate = true;
           cb.style.cssText = 'width:20px; height:20px; accent-color:#2563eb; cursor:pointer; flex-shrink:0; margin:0;';
           cb.onchange = () => {
             _odPickerState.selectAllMode = false;
-            if (cb.checked) _odPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
-            else _odPickerState.selectedMap.delete(f.id);
+            cb.indeterminate = false;
+            if (cb.checked) {
+              _odCleanupNestedSelection(fullName);
+              _odPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
+            } else {
+              _odPickerState.selectedMap.delete(f.id);
+              // Beim Abwählen eines Elternordners auch evtl. gemerkte Unterordner bereinigen
+              for (const [k, v] of Array.from(_odPickerState.selectedMap.entries())) {
+                if ((v && v.name || '').toLowerCase().startsWith(subPrefixLow)) _odPickerState.selectedMap.delete(k);
+              }
+            }
+            const subTag = labelEl.querySelector('.od-sub-cnt');
+            if (subTag) subTag.remove();
             _odUpdatePickerActionButton();
           };
           const nameSpan = document.createElement('span');
           nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
           nameSpan.textContent = `📁 ${f.name}`;
           labelEl.append(cb, nameSpan);
+          if (!cb.checked && selectedSubs > 0) {
+            const subTag = document.createElement('span');
+            subTag.className = 'od-sub-cnt';
+            subTag.style.cssText = 'font-size:11px; font-weight:700; color:#2563eb; background:#eff6ff; border:1px solid #bfdbfe; border-radius:999px; padding:1px 7px; flex-shrink:0;';
+            subTag.textContent = `${selectedSubs} Unterordner`;
+            labelEl.appendChild(subTag);
+          }
 
           const drillBtn = document.createElement('button');
           drillBtn.type = 'button';
