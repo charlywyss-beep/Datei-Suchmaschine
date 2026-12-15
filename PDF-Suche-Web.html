@@ -1170,7 +1170,7 @@
     .preview-card.maximized .audio-cover-symbol {
       width: clamp(320px, 54vh, 540px); height: clamp(320px, 54vh, 540px);
     }
-    @media (max-width: 900px) {
+    @media (max-width: 1080px) {
       .preview-card.mobile-open.audio-active .preview-body.audio-mode {
         padding: 0; background: #ffffff; align-items: stretch;
       }
@@ -1195,6 +1195,36 @@
       .mp-vol-wrap { display: none !important; }
       .mp-btn { width: 48px; height: 48px; }
       .mp-btn-play { width: 64px; height: 64px; }
+      /* Vorschau als Vollbild-Sheet immer dann, wenn der 2-Spalten-Split ausgeblendet ist (iPhone + iPad Hoch- & Querformat) */
+      .preview-card {
+        display: none !important;
+      }
+      .preview-card.mobile-open {
+        display: flex !important;
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        border-radius: 0 !important;
+        border: none !important;
+        z-index: 85 !important;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        background: var(--card);
+      }
+      .preview-card.mobile-open .mobile-preview-back-btn {
+        display: inline-flex; height: 34px; padding: 0 11px; font-size: 13px; flex-shrink: 0;
+      }
+      .preview-card.mobile-open #btn-preview-max { display: none !important; }
+      .preview-card.mobile-open .preview-head { padding: 8px 10px; gap: 6px; }
+      .preview-card.mobile-open .preview-actions {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none;
+      }
+      .preview-card.mobile-open .preview-actions::-webkit-scrollbar { display: none; }
+      .preview-card.mobile-open .preview-actions .btn { flex-shrink: 0; height: 33px; font-size: 12.5px; }
+      .preview-card.mobile-open .preview-side-arrow { width: 34px; height: 34px; font-size: 20px; opacity: 0.82; }
+      body.mobile-preview-open { overflow: hidden; }
     }
     .preview-side-arrow {
       position: absolute; top: 50%; transform: translateY(-50%); z-index: 12;
@@ -1521,37 +1551,6 @@
       .empty-box { padding: 28px 16px; max-width: 100%; }
       .empty-box h3 { font-size: 15px; }
       .col-resize-handle { display: none; }
-
-      /* Vorschau als Vollbild-Sheet auf iPhone/Smartphone */
-      .preview-card {
-        display: none !important;
-      }
-      .preview-card.mobile-open {
-        display: flex !important;
-        position: fixed !important;
-        inset: 0 !important;
-        width: 100vw !important;
-        height: 100dvh !important;
-        min-height: 0 !important;
-        border-radius: 0 !important;
-        border: none !important;
-        z-index: 85 !important;
-        padding-top: env(safe-area-inset-top, 0px);
-        padding-bottom: env(safe-area-inset-bottom, 0px);
-        background: var(--card);
-      }
-      .preview-card.mobile-open .mobile-preview-back-btn {
-        display: inline-flex; height: 34px; padding: 0 11px; font-size: 13px; flex-shrink: 0;
-      }
-      .preview-card.mobile-open #btn-preview-max { display: none !important; }
-      .preview-card.mobile-open .preview-head { padding: 8px 10px; gap: 6px; }
-      .preview-card.mobile-open .preview-actions {
-        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none;
-      }
-      .preview-card.mobile-open .preview-actions::-webkit-scrollbar { display: none; }
-      .preview-card.mobile-open .preview-actions .btn { flex-shrink: 0; height: 33px; font-size: 12.5px; }
-      .preview-card.mobile-open .preview-side-arrow { width: 34px; height: 34px; font-size: 20px; opacity: 0.82; }
-      body.mobile-preview-open { overflow: hidden; }
       #toast-box { left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
       .toast { max-width: none; }
     }
@@ -1830,7 +1829,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.18 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.19 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -6659,7 +6658,7 @@
     function handleRowClick(e, item) {
       if (item.isFolder) {
         state.lastSelectedId = item.id;
-        if (window.innerWidth <= 900) {
+        if (window.innerWidth <= 1080) {
           openFolderFromSearch(item.fullPath);
         } else {
           showFolderPreview(item);
@@ -6695,7 +6694,7 @@
       if (EXT_AUDIO.has(getExt(item.name))) {
         const curAudio = getMusicAudioEl();
         const wasPlaying = !!(curAudio && !curAudio.paused && !curAudio.ended);
-        if (wasPlaying || window.innerWidth <= 900) {
+        if (wasPlaying || window.innerWidth <= 1080) {
           _autoPlayNextAudio = true;
           if (curAudio && item.nativePath && helperState.available) {
             const nextUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
@@ -8420,7 +8419,12 @@
       document.getElementById('btn-preview-dl').disabled = false;
       document.getElementById('btn-preview-rename').disabled = !state.canWrite;
       const btnPrevDel = document.getElementById('btn-preview-delete'); if (btnPrevDel) btnPrevDel.disabled = !state.canWrite;
-      if (window.innerWidth <= 900) openMobilePreview();
+      if (window.innerWidth <= 1080) {
+        openMobilePreview();
+      } else if (!state.previewVisible) {
+        state.previewVisible = true;
+        applyPreviewVisibility();
+      }
 
       try {
         // Direktes Audio- & Video-Streaming aus OneDrive (sofortiges Abspielen auf iPhone/PC ohne Komplett-Download in den RAM!)
@@ -10066,7 +10070,7 @@
     }
 
     function openMobilePreview() {
-      if (window.innerWidth > 900) return;
+      if (window.innerWidth > 1080) return;
       const card = document.getElementById('preview-card');
       if (card) card.classList.add('mobile-open');
       document.body.classList.add('mobile-preview-open');
