@@ -877,6 +877,18 @@
       right: calc(14px + env(safe-area-inset-right, 0px));
       z-index: 96;
     }
+    .preview-card.img-slideshow-active .preview-zoom-pill,
+    .preview-card.img-slideshow-active .preview-side-arrow,
+    .preview-card.img-slideshow-active .preview-chrome {
+      display: none !important;
+    }
+    .preview-card.img-slideshow-active .img-float-controls {
+      transition: opacity 0.35s ease;
+    }
+    .preview-card.img-slideshow-active.ss-hud-hidden .img-float-controls {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
     .img-circle-btn {
       width: 38px; height: 38px; border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(15, 23, 42, 0.62);
@@ -1951,7 +1963,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.34 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.35 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7348,7 +7360,10 @@
         img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
         if (img.style.opacity !== '1') img.style.opacity = '1';
         if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
-        showPillTemporarily(2200);
+        const pCardNow = document.getElementById('preview-card');
+        if (!pCardNow || !pCardNow.classList.contains('img-slideshow-active')) {
+          showPillTemporarily(2200);
+        }
         const st = stageSize();
         const sz = imgSize();
         const fits = (sz.w * scale <= st.w + 2 && sz.h * scale <= st.h + 2);
@@ -7358,7 +7373,7 @@
       function calcFit(allowUpscale) {
         const st = stageSize();
         const card = document.getElementById('preview-card');
-        const isMax = !!(card && (card.classList.contains('maximized') || document.fullscreenElement));
+        const isMax = !!(card && (card.classList.contains('maximized') || card.classList.contains('img-immersive') || document.fullscreenElement));
         const pad = isMax ? 4 : 28;
         const vw = Math.max(80, st.w - pad);
         const vh = Math.max(80, st.h - pad);
@@ -8621,14 +8636,44 @@
       }
     }
 
-    /* Bild-Vollbild, Diashow & Video-AirPlay */
+    /* Bild-Vollbild, Diashow (5 Sek., ausgeblendete Anzeige) & Video-AirPlay */
+    let _imgSlideshowRunning = false;
     let _imgSlideshowTimer = 0;
+    let _imgSsHudTimer = 0;
+
+    function _pokeSlideshowHud() {
+      const pCard = document.getElementById('preview-card');
+      if (!pCard || !_imgSlideshowRunning) return;
+      pCard.classList.remove('ss-hud-hidden');
+      clearTimeout(_imgSsHudTimer);
+      _imgSsHudTimer = setTimeout(() => {
+        if (_imgSlideshowRunning) pCard.classList.add('ss-hud-hidden');
+      }, 2400);
+    }
+
+    function _scheduleNextSlideshowStep() {
+      clearTimeout(_imgSlideshowTimer);
+      _imgSlideshowTimer = 0;
+      if (!_imgSlideshowRunning) return;
+      _imgSlideshowTimer = setTimeout(() => {
+        if (!_imgSlideshowRunning) return;
+        const imgs = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
+        if (imgs.length < 2) { _stopImageSlideshow(); return; }
+        const curIdx = imgs.findIndex(f => f.id === state.activeId);
+        const nextItem = imgs[(curIdx + 1) % imgs.length];
+        if (nextItem) showFilePreview(nextItem);
+      }, 5000);
+    }
 
     function _stopImageSlideshow() {
+      _imgSlideshowRunning = false;
       if (_imgSlideshowTimer) {
-        clearInterval(_imgSlideshowTimer);
+        clearTimeout(_imgSlideshowTimer);
         _imgSlideshowTimer = 0;
       }
+      clearTimeout(_imgSsHudTimer);
+      const pCard = document.getElementById('preview-card');
+      if (pCard) pCard.classList.remove('img-slideshow-active', 'ss-hud-hidden');
       _refreshImageOverlayButtons();
     }
 
@@ -8645,9 +8690,9 @@
       }
       const ssBtn = document.getElementById('img-slideshow-btn');
       if (ssBtn) {
-        const running = !!_imgSlideshowTimer;
+        const running = _imgSlideshowRunning;
         ssBtn.classList.toggle('active', running);
-        ssBtn.title = running ? 'Diashow stoppen' : 'Diashow starten (alle 4 Sek. nächstes Bild)';
+        ssBtn.title = running ? 'Diashow stoppen' : 'Diashow starten (5 Sek., Anzeige ausgeblendet)';
         ssBtn.setAttribute('aria-label', running ? 'Diashow stoppen' : 'Diashow starten');
         ssBtn.innerHTML = running
           ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
@@ -8660,14 +8705,14 @@
       if (!pCard) return;
       const next = forceClose ? false : !pCard.classList.contains('img-immersive');
       pCard.classList.toggle('img-immersive', next);
+      if (!next && _imgSlideshowRunning) _stopImageSlideshow();
       _refreshImageOverlayButtons();
       requestAnimationFrame(() => setTimeout(() => { if (typeof previewImgFit === 'function') previewImgFit(); }, 50));
     }
 
     function toggleImageSlideshow() {
-      if (_imgSlideshowTimer) {
+      if (_imgSlideshowRunning) {
         _stopImageSlideshow();
-        toast('Diashow gestoppt', 'info');
         return;
       }
       const images = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
@@ -8675,15 +8720,15 @@
         toast('Für eine Diashow müssen mindestens 2 Bilder in der Liste sein.', 'info');
         return;
       }
-      _imgSlideshowTimer = setInterval(() => {
-        const imgs = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
-        if (imgs.length < 2) { _stopImageSlideshow(); return; }
-        const curIdx = imgs.findIndex(f => f.id === state.activeId);
-        const nextItem = imgs[(curIdx + 1) % imgs.length];
-        if (nextItem) showFilePreview(nextItem);
-      }, 4000);
+      _imgSlideshowRunning = true;
+      const pCard = document.getElementById('preview-card');
+      if (pCard) {
+        pCard.classList.add('img-immersive', 'img-slideshow-active');
+      }
       _refreshImageOverlayButtons();
-      toast('▶ Diashow gestartet (alle 4 Sek.)', 'ok');
+      _pokeSlideshowHud();
+      requestAnimationFrame(() => setTimeout(() => { if (typeof previewImgFit === 'function') previewImgFit(); }, 50));
+      _scheduleNextSlideshowStep();
     }
 
     function videoOpenAirPlay() {
@@ -8741,8 +8786,11 @@
       }
       if (!EXT_AUDIO.has(ext)) _stopMusicPlayback();
       const body = document.getElementById('preview-body');
-      if (_previewImgCtrl) { _previewImgCtrl.destroy(); _previewImgCtrl = null; }
-      body.classList.remove('img-mode');
+      const keepSmoothImageStage = !!(EXT_IMAGE.has(ext) && body.classList.contains('img-mode') && document.getElementById('preview-img-stage'));
+      if (!keepSmoothImageStage) {
+        if (_previewImgCtrl) { _previewImgCtrl.destroy(); _previewImgCtrl = null; }
+        body.classList.remove('img-mode');
+      }
       document.getElementById('preview-title').textContent = item.name;
       document.getElementById('preview-subpath').textContent = `📂 ${toGermanDisplayPath(formatFullFolderPath(item.dir))}`;
       updatePreviewNavControls();
@@ -8864,18 +8912,34 @@
           return;
         }
 
-        // 4. Bilder (mit flüssigem Mausrad-Zoom, Drag-Pan, Wischen, Diashow & randlosem Vollbild)
+        // 4. Bilder (seidenweicher Wechsel ohne Zuckeln, Mausrad-Zoom, Drag-Pan, Wischen, 5-Sek.-Diashow & randloses Vollbild)
         if (EXT_IMAGE.has(ext)) {
+          const nextBlobUrl = URL.createObjectURL(file);
+          // Neues Bild im Hintergrund vordecodieren, damit das alte Bild bis zum exakten Umschalten ruhig stehen bleibt (null Zuckeln!)
+          await new Promise(resolve => {
+            const pre = new Image();
+            pre.onload = () => {
+              if (typeof pre.decode === 'function') pre.decode().then(resolve, resolve);
+              else resolve();
+            };
+            pre.onerror = resolve;
+            pre.src = nextBlobUrl;
+          });
+          if (mySeq !== state.pdfLoadSeq) {
+            try { URL.revokeObjectURL(nextBlobUrl); } catch (_) {}
+            return;
+          }
+          if (_previewImgCtrl) { _previewImgCtrl.destroy(); _previewImgCtrl = null; }
           if (state.activeBlobUrl) URL.revokeObjectURL(state.activeBlobUrl);
-          state.activeBlobUrl = URL.createObjectURL(file);
+          state.activeBlobUrl = nextBlobUrl;
           body.classList.add('img-mode');
           body.innerHTML = `
-            <div id="preview-img-stage" class="img-zoom-stage">
-              <div class="img-float-controls">
-                <button id="img-slideshow-btn" type="button" class="img-circle-btn" onclick="toggleImageSlideshow()" title="Diashow starten (alle 4 Sek. nächstes Bild)" aria-label="Diashow starten"></button>
+            <div id="preview-img-stage" class="img-zoom-stage" onclick="if(_imgSlideshowRunning) _pokeSlideshowHud();">
+              <div class="img-float-controls" onclick="event.stopPropagation()">
+                <button id="img-slideshow-btn" type="button" class="img-circle-btn" onclick="toggleImageSlideshow()" title="Diashow starten (5 Sek., Anzeige ausgeblendet)" aria-label="Diashow starten"></button>
                 <button id="img-fs-btn" type="button" class="img-circle-btn" onclick="toggleImageFullscreen()" title="Bild im Vollbild anzeigen" aria-label="Vollbild"></button>
               </div>
-              <img id="preview-zoom-img" class="img-zoom-target" src="${state.activeBlobUrl}" alt="${escapeHtml(item.name)}">
+              <img id="preview-zoom-img" class="img-zoom-target" style="opacity:0;" src="${state.activeBlobUrl}" alt="${escapeHtml(item.name)}">
               <div class="preview-zoom-pill">
                 <button type="button" onclick="previewImgZoomBy(-0.25)" title="Verkleinern (− oder Mausrad)">−</button>
                 <span id="preview-zoom-pct" class="preview-zoom-pct">100%</span>
@@ -8889,6 +8953,8 @@
           const im = document.getElementById('preview-zoom-img');
           const pc = document.getElementById('preview-zoom-pct');
           if (st && im) initPreviewImageZoom(st, im, pc);
+          // Echte 5 Sekunden erst NACH vollständigem Laden & Darstellen starten!
+          if (_imgSlideshowRunning) _scheduleNextSlideshowStep();
           return;
         }
 
