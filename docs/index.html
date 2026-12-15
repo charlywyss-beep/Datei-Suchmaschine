@@ -1830,7 +1830,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.16 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.17 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -10473,14 +10473,14 @@
       const allSelected = _odPickerState.selectAllMode || (isRoot && _odPickerState.currentFolders.length > 0 && cnt === _odPickerState.currentFolders.length && _odPickerState.currentFolders.every(f => _odPickerState.selectedMap.has(f.id)));
       if (allSelected) {
         btn.disabled = false;
-        btn.textContent = '▶ Alle Ordner öffnen & anzeigen';
+        btn.textContent = '✓ Alle Ordner laden';
       } else if (cnt === 1) {
         const only = Array.from(_odPickerState.selectedMap.values())[0];
         btn.disabled = false;
-        btn.textContent = `▶ „${only.name}“ öffnen & anzeigen`;
+        btn.textContent = `✓ „${only.name}“ laden`;
       } else if (cnt > 1) {
         btn.disabled = false;
-        btn.textContent = `▶ ${cnt} Ordner öffnen & anzeigen`;
+        btn.textContent = `✓ ${cnt} Ordner laden`;
       } else {
         btn.disabled = true;
         btn.textContent = 'Ordner wählen';
@@ -10516,6 +10516,7 @@
       } else {
         _odPickerState.selectedMap.clear();
         _odPickerState.selectAllMode = false;
+        try { localStorage.removeItem(OD_STORAGE_SELECTED); } catch (_) {}
       }
       document.querySelectorAll('#od-picker-list input[type="checkbox"]').forEach(cb => {
         cb.checked = _odPickerState.selectedMap.has(cb.dataset.fid);
