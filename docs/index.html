@@ -1963,7 +1963,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.35 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.36 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -6449,7 +6449,31 @@
       const list = state.filteredFiles || [];
       const hasFolders = list.some(x => x.isFolder);
       const audioFiles = list.filter(x => !x.isFolder && (x.cat === 'audio' || EXT_AUDIO.has(getExt(x.name))));
+      const imageFiles = list.filter(x => !x.isFolder && (x.cat === 'image' || EXT_IMAGE.has(getExt(x.name))));
       const isPureAudioAlbum = !hasFolders && audioFiles.length > 0 && audioFiles.length === list.length;
+
+      // Foto-Ordner / Bilderliste -> klares Diashow-Banner mit „▶ Diashow starten“ direkt über der Liste!
+      if (!isPureAudioAlbum && imageFiles.length >= 2) {
+        const curSubImg = _normItemDir(state.activeSubfolder);
+        const galTitle = curSubImg
+          ? (curSubImg.split('\\').filter(Boolean).pop() || curSubImg)
+          : (state.rootName || 'Fotos');
+        const selImgs = imageFiles.filter(f => state.selectedIds.has(f.id));
+        const useSel = selImgs.length > 0 && selImgs.length < imageFiles.length;
+        const targetImgs = useSel ? selImgs : imageFiles;
+        const totalImgSize = targetImgs.reduce((s, f) => s + (f.size || 0), 0);
+        const btnLbl = useSel ? `▶ Diashow (${selImgs.length} gewählt)` : `▶ Diashow starten`;
+
+        banner.classList.remove('hidden');
+        banner.innerHTML = `
+          <div style="width:52px; height:52px; border-radius:10px; background:linear-gradient(135deg,#2563eb,#1d4ed8); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:24px; flex-shrink:0; box-shadow:0 3px 10px rgba(37,99,235,0.28);">🖼️</div>
+          <div class="album-banner-info">
+            <div class="album-banner-title">${escapeHtml(galTitle)}</div>
+            <div class="album-banner-sub">${targetImgs.length} Fotos · ${formatBytes(totalImgSize)}${useSel ? ' (Auswahl)' : ''}</div>
+          </div>
+          <button id="gallery-banner-slideshow" type="button" class="btn btn-primary" style="height:38px; padding:0 15px; font-size:13.5px; font-weight:700; flex-shrink:0;" onclick="startSlideshowFromList()">${btnLbl}</button>`;
+        return;
+      }
 
       if (!isPureAudioAlbum) {
         banner.classList.add('hidden');
@@ -8651,18 +8675,36 @@
       }, 2400);
     }
 
+    function _getSlideshowImagePool() {
+      const allImgs = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
+      const selImgs = allImgs.filter(f => state.selectedIds.has(f.id));
+      return (selImgs.length >= 2 && selImgs.length < allImgs.length) ? selImgs : allImgs;
+    }
+
     function _scheduleNextSlideshowStep() {
       clearTimeout(_imgSlideshowTimer);
       _imgSlideshowTimer = 0;
       if (!_imgSlideshowRunning) return;
       _imgSlideshowTimer = setTimeout(() => {
         if (!_imgSlideshowRunning) return;
-        const imgs = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
+        const imgs = _getSlideshowImagePool();
         if (imgs.length < 2) { _stopImageSlideshow(); return; }
         const curIdx = imgs.findIndex(f => f.id === state.activeId);
         const nextItem = imgs[(curIdx + 1) % imgs.length];
         if (nextItem) showFilePreview(nextItem);
       }, 5000);
+    }
+
+    function startSlideshowFromList() {
+      const imgs = _getSlideshowImagePool();
+      if (!imgs.length) return;
+      _imgSlideshowRunning = true;
+      const pCard = document.getElementById('preview-card');
+      if (pCard) {
+        pCard.classList.add('img-immersive', 'img-slideshow-active');
+      }
+      _pokeSlideshowHud();
+      showFilePreview(imgs[0]);
     }
 
     function _stopImageSlideshow() {
