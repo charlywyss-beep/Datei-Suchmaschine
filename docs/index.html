@@ -903,11 +903,16 @@
     .video-preview-wrap {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       height: 100%; width: 100%; padding: 12px; background: #0b1120; border-radius: 8px; gap: 10px;
-      box-sizing: border-box;
+      box-sizing: border-box; position: relative;
     }
     .video-preview-wrap video {
-      max-width: 100%; max-height: calc(100% - 62px); border-radius: 8px; outline: none;
+      width: 100%; flex: 1 1 0; min-height: 0; max-width: 100%; max-height: 100%;
+      object-fit: contain; border-radius: 8px; outline: none;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); background: #000000;
+    }
+    .preview-card.img-immersive .video-preview-wrap {
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+      border-radius: 0 !important; background: #000000 !important;
     }
     .video-tools-row {
       display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
@@ -1963,7 +1968,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.37 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.38 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -8787,21 +8792,38 @@
 
     function videoEnterFullscreen() {
       const v = document.getElementById('preview-video-el');
-      if (!v) return;
-      try {
-        if (typeof v.webkitEnterFullscreen === 'function') { v.webkitEnterFullscreen(); return; }
-        if (typeof v.requestFullscreen === 'function') { v.requestFullscreen(); return; }
-      } catch (_) {}
+      const pCard = document.getElementById('preview-card');
+      // 1) Echtes natives Safari/iOS Video-Vollbild (funktioniert sobald Video geladen ist)
+      if (v && v.readyState >= 1) {
+        try {
+          if (typeof v.webkitEnterFullscreen === 'function' && v.webkitSupportsFullscreen !== false) {
+            v.webkitEnterFullscreen();
+            return;
+          }
+          if (typeof v.requestFullscreen === 'function') {
+            v.requestFullscreen().catch(() => {
+              if (pCard) pCard.classList.toggle('img-immersive');
+            });
+            return;
+          }
+        } catch (_) {}
+      }
+      // 2) Fallback: randloses App-Vollbild (funktioniert immer sofort!)
+      if (pCard) {
+        pCard.classList.toggle('img-immersive');
+        const btn = document.getElementById('video-fs-toggle-btn');
+        if (btn) btn.textContent = pCard.classList.contains('img-immersive') ? '↙ Vollbild beenden' : '⛶ Vollbild';
+      }
     }
 
     function _renderVideoPreview(body, item, videoSrc) {
       const canAirPlay = !!(window.WebKitPlaybackTargetAvailabilityEvent || (typeof HTMLVideoElement !== 'undefined' && typeof HTMLVideoElement.prototype.webkitShowPlaybackTargetPicker === 'function'));
       body.innerHTML = `
         <div class="video-preview-wrap">
-          <video id="preview-video-el" controls playsinline x-webkit-airplay="allow" src="${videoSrc}"></video>
+          <video id="preview-video-el" controls playsinline preload="metadata" x-webkit-airplay="allow" src="${videoSrc}"></video>
           <div class="video-tools-row">
             ${canAirPlay ? `<button type="button" class="video-tool-btn" onclick="videoOpenAirPlay()" title="Video direkt per AirPlay auf Apple TV oder Fernseher senden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg> AirPlay</button>` : ''}
-            <button type="button" class="video-tool-btn" onclick="videoEnterFullscreen()" title="Video im Vollbild abspielen">⛶ Vollbild</button>
+            <button id="video-fs-toggle-btn" type="button" class="video-tool-btn" onclick="videoEnterFullscreen()" title="Video im Vollbild abspielen">⛶ Vollbild</button>
           </div>
           <div style="color:#cbd5e1; font-size:12px; font-weight:600; text-align:center;">${escapeHtml(item.name)}${item.size ? ` (${formatBytes(item.size)})` : ''}</div>
         </div>`;
@@ -8863,18 +8885,9 @@
           return;
         }
 
-        // Direktes Audio- & Video-Streaming aus Google Drive (sofortiges Abspielen & echtes AirPlay für Videos/Musik ohne Komplett-Download!)
+        // Google Drive Audio & Video: sauber per Authorization-Bearer laden (Google blockiert ?access_token= bei <video>/<audio>!)
         if (item.gdriveId && (EXT_AUDIO.has(ext) || EXT_VIDEO.has(ext))) {
-          const gdAuth = gdLoadAuth();
-          if (gdAuth && gdAuth.accessToken && (!gdAuth.expiresAt || Date.now() < gdAuth.expiresAt - 15000)) {
-            const streamUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.gdriveId)}?alt=media&supportsAllDrives=true&access_token=${encodeURIComponent(gdAuth.accessToken)}`;
-            if (EXT_AUDIO.has(ext)) {
-              await _renderAudioPreview(body, item, streamUrl, mySeq);
-            } else {
-              _renderVideoPreview(body, item, streamUrl);
-            }
-            return;
-          }
+          body.innerHTML = `<div class="empty-box"><div>Lade ${EXT_VIDEO.has(ext) ? 'Video' : 'Musik'} aus Google Drive…</div></div>`;
         }
 
         // Direktes Audio-Streaming über Windows-Helfer (inkl. automatischem Folder-/Cover-Bild!)
@@ -12005,7 +12018,9 @@
       }
       const resp = await gdApiRequest(url);
       const blob = await resp.blob();
-      const mime = blob.type || item.gdriveExportMime || getMimeForExt(getExt(item.name)) || '';
+      const extMime = getMimeForExt(getExt(item.name)) || '';
+      const rawType = (blob.type && blob.type !== 'application/octet-stream') ? blob.type : '';
+      const mime = rawType || item.gdriveExportMime || extMime;
       return new File([blob], item.name, { type: mime, lastModified: item.mtime || Date.now() });
     }
 
