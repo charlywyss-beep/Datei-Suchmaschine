@@ -1410,10 +1410,15 @@
     }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-onedrive:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
     body.is-ios-mobile #btn-onedrive.source-active,
+    body.is-ios-mobile #btn-gdrive.source-active,
     body.is-ios-mobile #btn-this-iphone.source-active {
       background: var(--accent) !important; border-color: var(--accent) !important; color: #ffffff !important;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28) !important;
     }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-gdrive {
+      background: #ffffff; border-color: var(--border-input); color: var(--text); box-shadow: none;
+    }
+    body.is-ios-mobile:not(.is-remote-iphone) #btn-gdrive:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
     body.is-ios-mobile:not(.is-remote-iphone) #btn-icloud-direct,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-pill,
     body.is-ios-mobile:not(.is-remote-iphone) #btn-iphone-connect-main,
@@ -1443,6 +1448,7 @@
     }
     body.is-remote-iphone #btn-pick-folder.source-active,
     body.is-remote-iphone #btn-onedrive.source-active,
+    body.is-remote-iphone #btn-gdrive.source-active,
     body.is-remote-iphone #btn-icloud-direct.source-active,
     body.is-remote-iphone #btn-this-iphone.source-active {
       background: var(--accent) !important; border-color: var(--accent) !important; color: #ffffff !important;
@@ -1804,6 +1810,7 @@
     body.dark-mode .addr-nav-btn:not(:disabled),
     body.dark-mode .subnav-btn:not(:disabled),
     body.dark-mode #btn-onedrive.source-active,
+    body.dark-mode #btn-gdrive.source-active,
     body.dark-mode #btn-this-iphone.source-active,
     body.dark-mode #btn-pick-folder.source-active,
     body.dark-mode #btn-icloud-direct.source-active {
@@ -1890,7 +1897,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.31 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.32 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -1942,8 +1949,12 @@
           <span>🛡️ Systemordner</span>
         </button>
 
-        <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveDirect()" title="Dein OneDrive direkt über den Windows-Helfer einlesen (ohne Azure-Portal, ohne Anmeldung, blitzschnell auf PC &amp; iPhone)">
+        <button id="btn-onedrive" type="button" class="btn btn-lg btn-onedrive" onclick="openOneDriveDirect()" title="Dein OneDrive direkt öffnen &amp; Ordner auswählen">
           <span>☁️ OneDrive</span>
+        </button>
+
+        <button id="btn-gdrive" type="button" class="btn btn-lg btn-gdrive" onclick="openGDriveModal()" title="Dein Google Drive direkt öffnen &amp; Ordner auswählen (PC, iPhone &amp; iPad)">
+          <span>🟢 Google Drive</span>
         </button>
 
         <button id="btn-icloud-direct" type="button" class="btn btn-lg btn-ios-files" onclick="openICloudDirect()" title="Dein iCloud Drive direkt über den Windows-Helfer einlesen (oder auf dem iPhone über Apple Dateien-App)">
@@ -2485,38 +2496,28 @@
       <div class="modal-body">
         <!-- Ansicht A: Noch nicht angemeldet -->
         <div id="gd-setup-view" style="display:flex; flex-direction:column; gap:12px;">
-          <div style="font-size:12.5px; color:#334155; line-height:1.5;">
+          <div style="font-size:13px; color:var(--text-sec); line-height:1.5;">
             Verbinde dein <strong>Google Drive</strong> direkt mit dieser App (für <strong>iPhone, iPad &amp; PC</strong>). Alle Anfragen laufen direkt zwischen deinem Gerät und Google – <strong>kein Fremdserver</strong>.
           </div>
 
-          <div class="form-field">
-            <label for="gd-client-id-input">Google OAuth Client-ID – einmalig eintragen:</label>
-            <input id="gd-client-id-input" type="text" placeholder="z. B. 1234567890-abcdefg.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-          </div>
+          <button type="button" class="btn btn-primary btn-lg" style="width:100%; height:46px; font-size:15px; justify-content:center;" onclick="gdStartLogin()">🟢 Mit Google Drive anmelden</button>
 
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center; background:#059669; border-color:#059669;" onclick="gdStartLogin()">🟢 Mit Google Drive anmelden</button>
-          </div>
-
-          <details id="gd-setup-details" class="od-step-box" open>
-            <summary style="cursor:pointer; font-weight:700; color:#0f172a;">Kostenlose Google Client-ID in 3 Minuten erstellen (einmalig)</summary>
-            <ol>
-              <li>Öffne <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener" style="color:#2563eb; font-weight:600;">Google Cloud Console → Google Drive API ↗</a>, erstelle ein Projekt (z. B. <code>DokuSuche</code>) und klicke auf <strong>„Aktivieren“</strong>.</li>
-              <li>Unter <strong>APIs &amp; Dienste → OAuth-Zustimmungsbildschirm</strong> (Audience): Typ <strong>Extern</strong> → füge deine eigene <strong>Gmail-Adresse als Testnutzer</strong> hinzu (so ist keine Google-Prüfung nötig, bleibt 100 % privat &amp; kostenlos).</li>
-              <li>Unter <strong>Anmeldedaten → + Anmeldedaten erstellen → OAuth-Client-ID</strong> → Anwendungstyp <strong>„Webanwendung“</strong> wählen und diese beiden Adressen eintragen:
-                <div style="margin-top:6px; font-size:11.5px; font-weight:600; color:#334155;">Autorisierte JavaScript-Quellen:</div>
-                <div class="od-uri-row">
-                  <span id="gd-origin-uri-text" class="od-uri-code">https://charlywyss-beep.github.io</span>
-                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('origin')">📋 Kopieren</button>
-                </div>
-                <div style="margin-top:6px; font-size:11.5px; font-weight:600; color:#334155;">Autorisierte Weiterleitungs-URIs:</div>
-                <div class="od-uri-row">
-                  <span id="gd-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
-                  <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('redirect')">📋 Kopieren</button>
-                </div>
-              </li>
-              <li>Auf <strong>„Erstellen“</strong> klicken → die <strong>Client-ID</strong> (endet auf <code>.apps.googleusercontent.com</code>) oben einfügen → <strong>„Mit Google Drive anmelden“</strong>.</li>
-            </ol>
+          <details id="gd-setup-details" class="od-step-box">
+            <summary style="cursor:pointer; font-weight:700; color:#475569; font-size:12px;">⚙️ Erweiterte Einstellungen (Google Client-ID ist bereits fertig hinterlegt)</summary>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+              <div class="form-field">
+                <label for="gd-client-id-input">Google OAuth Client-ID:</label>
+                <input id="gd-client-id-input" type="text" placeholder="669562977698-9ro199oiks35g7i1g9afec5lcne1jm5v.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="od-uri-row">
+                <span id="gd-origin-uri-text" class="od-uri-code">https://charlywyss-beep.github.io</span>
+                <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('origin')">📋 Kopieren</button>
+              </div>
+              <div class="od-uri-row">
+                <span id="gd-redirect-uri-text" class="od-uri-code">https://charlywyss-beep.github.io/Datei-Suchmaschine/</span>
+                <button type="button" class="btn" style="height:26px; padding:0 8px; font-size:11.5px; flex-shrink:0;" onclick="gdCopyText('redirect')">📋 Kopieren</button>
+              </div>
+            </div>
           </details>
         </div>
 
@@ -2527,34 +2528,33 @@
               <div style="font-size:13px; font-weight:700; color:#065f46;" id="gd-account-name">🟢 Verbunden mit Google Drive</div>
               <div style="font-size:11.5px; color:#047857; overflow:hidden; text-overflow:ellipsis;" id="gd-account-email"></div>
             </div>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn" style="height:30px; font-size:12px;" onclick="gdStartLogin()">↻ Neu anmelden</button>
-              <button type="button" class="btn btn-danger-soft" style="height:30px; font-size:12px;" onclick="gdSignOut()">Abmelden</button>
-            </div>
-          </div>
-
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-primary btn-lg" style="flex:1; justify-content:center; background:#059669; border-color:#059669;" onclick="closeModal('modal-gdrive'); scanGDriveFolder('root', 'Google Drive');">🟢 Ganzes Google Drive einlesen</button>
-            <button type="button" class="btn btn-lg" onclick="copyCombinedIphoneSetupLink()" title="Kopiert einen 1-Klick-Link mit deinen gespeicherten Cloud-IDs fürs iPhone">📱 iPhone-Link kopieren</button>
+            <button type="button" class="btn btn-danger-soft" style="height:30px; font-size:12px;" onclick="gdSignOut()">Abmelden</button>
           </div>
 
           <div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-              <span style="font-size:12px; font-weight:700; color:#334155;">Oder einzelnen Google-Drive-Ordner wählen:</span>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <button id="gd-picker-up" type="button" class="btn" style="height:27px; padding:0 9px; font-size:12px;" disabled onclick="gdPickerGoUp()">↑ Hoch</button>
-                <button id="gd-picker-pick-cur" type="button" class="btn btn-soft" style="height:27px; padding:0 9px; font-size:12px;" onclick="gdPickerConfirmCurrent()">✓ Diesen Ordner einlesen</button>
+            <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:8px;">Ordner einzeln anwählen oder alle wählen:</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <button id="gd-btn-select-all" type="button" class="btn" style="height:30px; padding:0 10px; font-size:12px;" onclick="gdPickerSelectAll(true)">☑ Alle wählen</button>
+                <button id="gd-btn-select-none" type="button" class="btn" style="height:30px; padding:0 10px; font-size:12px;" onclick="gdPickerSelectAll(false)">☐ Keine</button>
               </div>
+              <button id="gd-picker-up" type="button" class="btn hidden" style="height:30px; padding:0 10px; font-size:12px;" onclick="gdPickerGoUp()" title="Eine Ordnerebene zurück nach oben">↑ Eine Ebene hoch</button>
             </div>
             <div id="gd-picker-path" style="font-size:12px; font-weight:600; color:#047857; margin-bottom:6px;">🟢 Google Drive</div>
-            <div id="gd-picker-list" class="od-folder-list">
+            <div id="gd-picker-list" class="od-folder-list" style="max-height:min(260px, 38dvh);">
               <div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade Google-Drive-Ordner…</div>
             </div>
           </div>
+
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:#0f172a; cursor:pointer; user-select:none;">
+            <input id="gd-remember-selection" type="checkbox" checked style="width:18px; height:18px; accent-color:#2563eb; cursor:pointer;">
+            <span>Auswahl für nächstes Mal merken</span>
+          </label>
         </div>
       </div>
-      <div class="modal-foot">
+      <div class="modal-foot" style="justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <button type="button" class="btn" onclick="closeModal('modal-gdrive')">Schließen</button>
+        <button id="gd-btn-load-selected" type="button" class="btn btn-primary btn-lg hidden" style="flex:1; min-width:200px; height:42px; font-size:14px; justify-content:center;" disabled onclick="gdLoadSelectedFolders()">Ordner wählen</button>
       </div>
     </div>
   </div>
@@ -4126,27 +4126,34 @@
         btn.classList.add('hidden');
         return;
       }
-      if (odIsSignedIn()) {
+      const lastCloud = (() => { try { return localStorage.getItem('pdf_suche_last_cloud_v1') || ''; } catch (_) { return ''; } })();
+      const tryLabelForGd = () => {
+        if (!gdIsSignedIn()) return '';
+        const s = gdLoadSavedSelection();
+        if (s && s.mode === 'all') return 'Google Drive (Alle)';
+        if (s && s.mode === 'folders' && Array.isArray(s.folders) && s.folders.length === 1) return s.folders[0].name || 'Google Drive';
+        if (s && s.mode === 'folders' && Array.isArray(s.folders) && s.folders.length > 1) return `Google Drive (${s.folders.length} Ordner)`;
+        let lg = null;
+        try { lg = JSON.parse(localStorage.getItem(GD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        return (lg && lg.id) ? (lg.name || 'Google Drive') : '';
+      };
+      const tryLabelForOd = () => {
+        if (!odIsSignedIn()) return '';
         const savedSel = odLoadSavedSelection();
-        let label = '';
-        if (savedSel && savedSel.mode === 'all') {
-          label = 'OneDrive (Alle)';
-        } else if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length === 1) {
-          label = savedSel.folders[0].name || 'OneDrive';
-        } else if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length > 1) {
-          label = `OneDrive (${savedSel.folders.length} Ordner)`;
-        } else {
-          let lastOd = null;
-          try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
-          if (lastOd && lastOd.id) label = lastOd.name || 'OneDrive';
-        }
-        if (label) {
-          const sp = btn.querySelector('span');
-          if (sp) sp.textContent = `↺ Zuletzt geladen: ${label}`;
-          btn.title = `Zuletzt geladenen OneDrive-Ordner direkt wieder einlesen (${label})`;
-          btn.classList.remove('hidden');
-          return;
-        }
+        if (savedSel && savedSel.mode === 'all') return 'OneDrive (Alle)';
+        if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length === 1) return savedSel.folders[0].name || 'OneDrive';
+        if (savedSel && savedSel.mode === 'folders' && Array.isArray(savedSel.folders) && savedSel.folders.length > 1) return `OneDrive (${savedSel.folders.length} Ordner)`;
+        let lastOd = null;
+        try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        return (lastOd && lastOd.id) ? (lastOd.name || 'OneDrive') : '';
+      };
+      const label = (lastCloud === 'gdrive') ? (tryLabelForGd() || tryLabelForOd()) : (tryLabelForOd() || tryLabelForGd());
+      if (label) {
+        const sp = btn.querySelector('span');
+        if (sp) sp.textContent = `↺ Zuletzt geladen: ${label}`;
+        btn.title = `Zuletzt geladenen Cloud-Ordner direkt wieder einlesen (${label})`;
+        btn.classList.remove('hidden');
+        return;
       }
       if (savedLastHandle) {
         const sp = btn.querySelector('span');
@@ -4156,6 +4163,15 @@
     }
 
     async function reopenLastDirectory() {
+      const lastCloud = (() => { try { return localStorage.getItem('pdf_suche_last_cloud_v1') || ''; } catch (_) { return ''; } })();
+      if (lastCloud === 'gdrive' && gdIsSignedIn() && (isIosOrMobileDevice() || !savedLastHandle)) {
+        const s = gdLoadSavedSelection();
+        if (s && s.mode === 'all') { await scanGDriveFolder('root', 'Google Drive', false); return; }
+        if (s && s.mode === 'folders' && Array.isArray(s.folders) && s.folders.length > 0) { await scanGDriveSelection(s, false); return; }
+        let lg = null;
+        try { lg = JSON.parse(localStorage.getItem(GD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
+        if (lg && lg.id) { await scanGDriveFolder(lg.id, lg.name || 'Google Drive', false); return; }
+      }
       if (odIsSignedIn() && (isIosOrMobileDevice() || !savedLastHandle)) {
         const savedSel = odLoadSavedSelection();
         if (savedSel && savedSel.mode === 'all') {
@@ -4233,31 +4249,16 @@
         }
       }
 
-      // Auf iPhone/Mobilgerät (oder wenn zuletzt eine Cloud genutzt wurde): zuletzt genutzte Cloud automatisch einlesen
       if (odIsSignedIn() || gdIsSignedIn()) {
-        let lastOd = null;
-        let lastGd = null;
-        try { lastOd = JSON.parse(localStorage.getItem(OD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
-        try { lastGd = JSON.parse(localStorage.getItem(GD_STORAGE_LAST_ROOT) || 'null'); } catch (_) {}
-        const lastCloud = (() => { try { return localStorage.getItem('pdf_suche_last_cloud_v1') || ''; } catch (_) { return ''; } })();
-
-        if (lastCloud === 'gdrive' && gdIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
-          await scanGDriveFolder((lastGd && lastGd.id) || 'root', (lastGd && lastGd.name) || 'Google Drive', false);
-          return;
-        }
-        if (odIsSignedIn() && (isIosOrMobileDevice() || !hasHelper)) {
+        if (isIosOrMobileDevice() || !hasHelper) {
           // Standardmäßig beim Start KEINE Dateien automatisch einlesen -> stattdessen "↺ Zuletzt geladen" anbieten!
           _updateReopenLastButtonUi();
           const hint = document.getElementById('folder-hint');
-          if (hint) hint.textContent = 'Bereit – tippe auf „☁️ OneDrive“, „🍎 iCloud / Gerät“ oder „↺ Zuletzt geladen“';
+          if (hint) hint.textContent = 'Bereit – tippe auf „☁️ OneDrive“, „🟢 Google Drive“, „🍎 iCloud / Gerät“ oder „↺ Zuletzt geladen“';
           const tbody = document.getElementById('file-tbody');
           if (tbody && state.allFiles.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Bereit zum Laden</h3><div>Tippe oben auf <strong>„↺ Zuletzt geladen“</strong>, <strong>„☁️ OneDrive“</strong> oder <strong>„🍎 iCloud / Gerät“</strong>.</div></div></td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8"><div class="empty-box"><h3>☁️ Bereit zum Laden</h3><div>Tippe oben auf <strong>„↺ Zuletzt geladen“</strong>, <strong>„☁️ OneDrive“</strong>, <strong>„🟢 Google Drive“</strong> oder <strong>„🍎 iCloud / Gerät“</strong>.</div></div></td></tr>';
           }
-          return;
-        }
-        if (gdIsSignedIn() && (isIosOrMobileDevice() || (!hasHelper && lastGd))) {
-          await scanGDriveFolder((lastGd && lastGd.id) || 'root', (lastGd && lastGd.name) || 'Google Drive', false);
           return;
         }
       }
@@ -4477,7 +4478,11 @@
         return;
       }
       if (state.sourceMode === 'gdrive') {
-        await scanGDriveFolder(state.gdriveRootId || 'root', state.gdriveRootName || 'Google Drive', false);
+        if (state.gdActiveSelection) {
+          await scanGDriveSelection(state.gdActiveSelection, false);
+        } else {
+          await scanGDriveFolder(state.gdriveRootId || 'root', state.gdriveRootName || 'Google Drive', false);
+        }
         return;
       }
       if (!savedFoldersList || savedFoldersList.length === 0) {
@@ -10202,16 +10207,19 @@
     function updateActiveSourceButtons() {
       const bPick = document.getElementById('btn-pick-folder');
       const bOd = document.getElementById('btn-onedrive');
+      const bGd = document.getElementById('btn-gdrive');
       const bIc = document.getElementById('btn-icloud-direct');
       const bIos = document.getElementById('btn-this-iphone');
-      [bPick, bOd, bIc, bIos].forEach(b => { if (b) b.classList.remove('source-active'); });
+      [bPick, bOd, bGd, bIc, bIos].forEach(b => { if (b) b.classList.remove('source-active'); });
 
       const sf = helperState.specialFolders || {};
       const curNat = (state.rootNativePath || '').toLowerCase();
       const odNat = (sf.oneDrive || '').toLowerCase();
       const icNat = (sf.iCloudDrive || '').toLowerCase();
 
-      if (state.sourceMode === 'onedrive' || (odNat && curNat && curNat.startsWith(odNat))) {
+      if (state.sourceMode === 'gdrive') {
+        if (bGd) bGd.classList.add('source-active');
+      } else if (state.sourceMode === 'onedrive' || (odNat && curNat && curNat.startsWith(odNat))) {
         if (bOd) bOd.classList.add('source-active');
       } else if (icNat && curNat && curNat.startsWith(icNat)) {
         if (bIc) bIc.classList.add('source-active');
@@ -11427,12 +11435,28 @@
     /* =========================================================================
        Google Drive (OAuth 2.0 + Drive API v3) & iPhone Dateien / iCloud Picker
        ========================================================================= */
+    const GD_DEFAULT_CLIENT_ID = '669562977698-9ro199oiks35g7i1g9afec5lcne1jm5v.apps.googleusercontent.com';
     const GD_STORAGE_CLIENT_ID = 'pdf_suche_gd_client_id_v1';
     const GD_STORAGE_AUTH = 'pdf_suche_gd_auth_v1';
     const GD_STORAGE_STATE = 'pdf_suche_gd_state_v1';
     const GD_STORAGE_LAST_ROOT = 'pdf_suche_gd_last_root_v1';
+    const GD_STORAGE_SELECTED = 'pdf_suche_gd_selected_v1';
     const GD_SCOPES = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
-    const _gdPickerState = { trail: [{ id: 'root', name: 'Google Drive' }] };
+    const _gdPickerState = { trail: [{ id: 'root', name: 'Google Drive' }], currentFolders: [], selectedMap: new Map(), selectAllMode: false };
+
+    function gdLoadSavedSelection() {
+      try {
+        const raw = localStorage.getItem(GD_STORAGE_SELECTED);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    }
+
+    function gdSaveSelection(sel) {
+      try {
+        if (!sel) localStorage.removeItem(GD_STORAGE_SELECTED);
+        else localStorage.setItem(GD_STORAGE_SELECTED, JSON.stringify(sel));
+      } catch (_) {}
+    }
 
     function gdLoadAuth() {
       try {
@@ -11455,7 +11479,10 @@
     }
 
     function gdGetSavedClientId() {
-      try { return (localStorage.getItem(GD_STORAGE_CLIENT_ID) || '').trim(); } catch (_) { return ''; }
+      try {
+        const s = (localStorage.getItem(GD_STORAGE_CLIENT_ID) || '').trim();
+        return s || GD_DEFAULT_CLIENT_ID;
+      } catch (_) { return GD_DEFAULT_CLIENT_ID; }
     }
 
     function gdSaveClientId(cid) {
@@ -11497,6 +11524,8 @@
 
       if (setupView) setupView.classList.toggle('hidden', signedIn);
       if (connView) connView.classList.toggle('hidden', !signedIn);
+      const gdLoadBtn = document.getElementById('gd-btn-load-selected');
+      if (gdLoadBtn) gdLoadBtn.classList.toggle('hidden', !signedIn);
 
       if (signedIn) {
         const nameEl = document.getElementById('gd-account-name');
@@ -11507,7 +11536,7 @@
         gdPickerLoad('root', 'Google Drive', false);
       } else {
         const det = document.getElementById('gd-setup-details');
-        if (det && savedCid) det.open = false;
+        if (det) det.open = false;
       }
 
       document.getElementById('modal-gdrive').classList.remove('hidden');
@@ -11636,8 +11665,8 @@
         }
       } catch (_) {}
 
-      toast(`✓ Mit Google Drive verbunden${auth.userName ? ': ' + auth.userName : ''}`, 'ok');
-      await scanGDriveFolder('root', 'Google Drive', true);
+      toast(`✓ Mit Google Drive verbunden${auth.userName ? ': ' + auth.userName : ''} – bitte Ordner auswählen`, 'ok');
+      setTimeout(() => openGDriveModal(), 120);
       return true;
     }
 
@@ -11686,9 +11715,69 @@
     function gdSignOut() {
       gdSaveAuth(null);
       try { localStorage.removeItem(GD_STORAGE_LAST_ROOT); } catch (_) {}
+      try { localStorage.removeItem(GD_STORAGE_SELECTED); } catch (_) {}
       if (state.sourceMode === 'gdrive') resetLoadedWorkspace(false);
       closeModal('modal-gdrive');
       toast('Von Google Drive abgemeldet.', 'info');
+    }
+
+    function _gdUpdatePickerActionButton() {
+      const btn = document.getElementById('gd-btn-load-selected');
+      if (!btn) return;
+      const cnt = _gdPickerState.selectedMap.size;
+      const isRoot = _gdPickerState.trail.length <= 1;
+      const allSelected = _gdPickerState.selectAllMode || (isRoot && _gdPickerState.currentFolders.length > 0 && cnt === _gdPickerState.currentFolders.length && _gdPickerState.currentFolders.every(f => _gdPickerState.selectedMap.has(f.id)));
+      if (allSelected) {
+        btn.disabled = false;
+        btn.textContent = '✓ Alle Ordner laden';
+      } else if (cnt === 1) {
+        const only = Array.from(_gdPickerState.selectedMap.values())[0];
+        btn.disabled = false;
+        btn.textContent = `✓ „${only.name}“ laden`;
+      } else if (cnt > 1) {
+        btn.disabled = false;
+        btn.textContent = `✓ ${cnt} Ordner laden`;
+      } else {
+        btn.disabled = true;
+        btn.textContent = 'Ordner wählen';
+      }
+    }
+
+    function _gdCleanupNestedSelection(addedName) {
+      if (!addedName) return;
+      const addedLow = addedName.toLowerCase();
+      const childPrefix = addedLow + '\\';
+      for (const [k, v] of Array.from(_gdPickerState.selectedMap.entries())) {
+        const n = (v && v.name ? v.name : '').toLowerCase();
+        if (!n || n === addedLow) continue;
+        if (n.startsWith(childPrefix) || addedLow.startsWith(n + '\\')) {
+          _gdPickerState.selectedMap.delete(k);
+        }
+      }
+    }
+
+    function gdPickerSelectAll(selectAll) {
+      const isRoot = _gdPickerState.trail.length <= 1;
+      _gdPickerState.selectAllMode = !!(selectAll && isRoot);
+      if (selectAll) {
+        _gdPickerState.currentFolders.forEach(f => {
+          const fullName = _gdPickerState.trail.length <= 1
+            ? f.name
+            : [..._gdPickerState.trail.slice(1).map(t => t.name), f.name].join('\\');
+          _gdCleanupNestedSelection(fullName);
+          _gdPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
+        });
+      } else {
+        _gdPickerState.selectedMap.clear();
+        _gdPickerState.selectAllMode = false;
+        try { localStorage.removeItem(GD_STORAGE_SELECTED); } catch (_) {}
+      }
+      document.querySelectorAll('#gd-picker-list input[type="checkbox"]').forEach(cb => {
+        cb.checked = _gdPickerState.selectedMap.has(cb.dataset.fid);
+        cb.indeterminate = false;
+      });
+      document.querySelectorAll('#gd-picker-list .od-sub-cnt').forEach(el => el.remove());
+      _gdUpdatePickerActionButton();
     }
 
     async function gdPickerLoad(folderId, label, pushTrail = true) {
@@ -11698,7 +11787,18 @@
       if (!listEl) return;
       if (pushTrail) _gdPickerState.trail.push({ id: folderId, name: label });
       if (pathEl) pathEl.textContent = '🟢 ' + _gdPickerState.trail.map(t => t.name).join(' › ');
-      if (btnUp) btnUp.disabled = _gdPickerState.trail.length <= 1;
+      if (btnUp) btnUp.classList.toggle('hidden', _gdPickerState.trail.length <= 1);
+
+      if (!pushTrail && folderId === 'root') {
+        _gdPickerState.selectedMap.clear();
+        _gdPickerState.selectAllMode = false;
+        const saved = gdLoadSavedSelection();
+        if (saved && saved.mode === 'all') {
+          _gdPickerState.selectAllMode = true;
+        } else if (saved && saved.mode === 'folders' && Array.isArray(saved.folders)) {
+          saved.folders.forEach(sf => { if (sf && sf.id) _gdPickerState.selectedMap.set(sf.id, sf); });
+        }
+      }
 
       listEl.innerHTML = '<div style="padding:16px; text-align:center; color:#64748b; font-size:12.5px;">Lade Google-Drive-Ordner…</div>';
       try {
@@ -11708,38 +11808,77 @@
         const folders = ((data && data.files) || [])
           .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' }));
 
+        _gdPickerState.currentFolders = folders;
+        if (_gdPickerState.selectAllMode && folderId === 'root') {
+          folders.forEach(f => _gdPickerState.selectedMap.set(f.id, { id: f.id, name: f.name }));
+        }
+
         listEl.innerHTML = '';
         if (!folders.length) {
-          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner – tippe oben auf <strong>„✓ Diesen Ordner einlesen“</strong>.</div>';
+          listEl.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:12.5px;">Keine weiteren Unterordner vorhanden.</div>';
+          _gdUpdatePickerActionButton();
           return;
         }
         folders.forEach(f => {
+          const fullName = _gdPickerState.trail.length <= 1
+            ? f.name
+            : [..._gdPickerState.trail.slice(1).map(t => t.name), f.name].join('\\');
           const row = document.createElement('div');
-          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:7px; padding:3px 4px;';
-          row.onmouseenter = () => { row.style.background = '#ecfdf5'; };
-          row.onmouseleave = () => { row.style.background = 'transparent'; };
+          row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; border-radius:8px; padding:4px 6px; border-bottom:1px solid #f1f5f9;';
 
-          const openBtn = document.createElement('button');
-          openBtn.type = 'button';
-          openBtn.style.cssText = 'flex:1; min-width:0; border:none; background:transparent; text-align:left; font-family:inherit; font-size:13px; font-weight:600; color:#0f172a; padding:6px 7px; cursor:pointer; display:flex; align-items:center; gap:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
-          openBtn.innerHTML = `<span>📁</span><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</span>`;
-          openBtn.onclick = () => gdPickerLoad(f.id, f.name, true);
+          const labelEl = document.createElement('label');
+          labelEl.style.cssText = 'flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:6px 4px; cursor:pointer; font-size:14px; font-weight:600; color:#0f172a; user-select:none;';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.dataset.fid = f.id;
+          cb.checked = _gdPickerState.selectedMap.has(f.id);
+          const subPrefixLow = fullName.toLowerCase() + '\\';
+          const selectedSubs = Array.from(_gdPickerState.selectedMap.values()).filter(v => (v && v.name || '').toLowerCase().startsWith(subPrefixLow)).length;
+          if (!cb.checked && selectedSubs > 0) cb.indeterminate = true;
+          cb.style.cssText = 'width:20px; height:20px; accent-color:#2563eb; cursor:pointer; flex-shrink:0; margin:0;';
+          cb.onchange = () => {
+            _gdPickerState.selectAllMode = false;
+            cb.indeterminate = false;
+            if (cb.checked) {
+              _gdCleanupNestedSelection(fullName);
+              _gdPickerState.selectedMap.set(f.id, { id: f.id, name: fullName });
+            } else {
+              _gdPickerState.selectedMap.delete(f.id);
+              for (const [k, v] of Array.from(_gdPickerState.selectedMap.entries())) {
+                if ((v && v.name || '').toLowerCase().startsWith(subPrefixLow)) _gdPickerState.selectedMap.delete(k);
+              }
+            }
+            const subTag = labelEl.querySelector('.od-sub-cnt');
+            if (subTag) subTag.remove();
+            _gdUpdatePickerActionButton();
+          };
+          const nameSpan = document.createElement('span');
+          nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+          nameSpan.textContent = `📁 ${f.name}`;
+          labelEl.append(cb, nameSpan);
+          if (!cb.checked && selectedSubs > 0) {
+            const subTag = document.createElement('span');
+            subTag.className = 'od-sub-cnt';
+            subTag.style.cssText = 'font-size:11px; font-weight:700; color:#2563eb; background:#eff6ff; border:1px solid #bfdbfe; border-radius:999px; padding:1px 7px; flex-shrink:0;';
+            subTag.textContent = `${selectedSubs} Unterordner`;
+            labelEl.appendChild(subTag);
+          }
 
-          const pickBtn = document.createElement('button');
-          pickBtn.type = 'button';
-          pickBtn.className = 'btn';
-          pickBtn.style.cssText = 'height:29px; padding:0 10px; font-size:12px; flex-shrink:0;';
-          pickBtn.textContent = '✓ Einlesen';
-          pickBtn.onclick = e => {
+          const drillBtn = document.createElement('button');
+          drillBtn.type = 'button';
+          drillBtn.className = 'btn';
+          drillBtn.style.cssText = 'height:32px; width:34px; padding:0; font-size:16px; flex-shrink:0; justify-content:center;';
+          drillBtn.textContent = '›';
+          drillBtn.title = `Unterordner von „${f.name}“ anzeigen`;
+          drillBtn.onclick = e => {
             e.stopPropagation();
-            const fullLbl = [..._gdPickerState.trail.map(t => t.name), f.name].join('\\');
-            closeModal('modal-gdrive');
-            scanGDriveFolder(f.id, fullLbl, true);
+            gdPickerLoad(f.id, f.name, true);
           };
 
-          row.append(openBtn, pickBtn);
+          row.append(labelEl, drillBtn);
           listEl.appendChild(row);
         });
+        _gdUpdatePickerActionButton();
       } catch (err) {
         listEl.innerHTML = `<div style="padding:16px; text-align:center; color:#b91c1c; font-size:12.5px;">Fehler: ${escapeHtml(err.message)}</div>`;
       }
@@ -11752,11 +11891,178 @@
       gdPickerLoad(cur.id, cur.name, false);
     }
 
-    function gdPickerConfirmCurrent() {
-      const cur = _gdPickerState.trail[_gdPickerState.trail.length - 1] || { id: 'root', name: 'Google Drive' };
-      const fullLbl = _gdPickerState.trail.map(t => t.name).join('\\');
+    async function gdLoadSelectedFolders() {
+      const rememberEl = document.getElementById('gd-remember-selection');
+      const remember = !!(rememberEl && rememberEl.checked);
+      const isRoot = _gdPickerState.trail.length <= 1;
+      const picked = Array.from(_gdPickerState.selectedMap.values());
+      const allSelected = _gdPickerState.selectAllMode || (isRoot && _gdPickerState.currentFolders.length > 0 && picked.length === _gdPickerState.currentFolders.length && _gdPickerState.currentFolders.every(f => _gdPickerState.selectedMap.has(f.id)));
+
+      if (!allSelected && picked.length === 0) {
+        toast('Bitte zuerst mindestens einen Ordner anhaken oder „Alle wählen“ drücken.', 'info');
+        return;
+      }
+
+      const selObj = allSelected ? { mode: 'all' } : { mode: 'folders', folders: picked };
+      if (remember) gdSaveSelection(selObj);
+      else gdSaveSelection(null);
+
       closeModal('modal-gdrive');
-      scanGDriveFolder(cur.id, fullLbl, true);
+      if (allSelected) {
+        await scanGDriveFolder('root', 'Google Drive', true);
+      } else if (picked.length === 1) {
+        await scanGDriveFolder(picked[0].id, picked[0].name, true);
+      } else {
+        await scanGDriveSelection(selObj, true);
+      }
+    }
+
+    async function scanGDriveSelection(selection, saveLast = true) {
+      const folders = (selection && Array.isArray(selection.folders)) ? selection.folders.filter(f => f && f.id) : [];
+      if (!folders.length) return await scanGDriveFolder('root', 'Google Drive', saveLast);
+      if (folders.length === 1) return await scanGDriveFolder(folders[0].id, folders[0].name || 'Google Drive', saveLast);
+      if (!gdIsSignedIn()) { openGDriveModal(); return false; }
+
+      state.sourceMode = 'gdrive';
+      state.gdActiveSelection = selection;
+      state.gdriveRootId = '__multi__';
+      state.gdriveRootName = `Google Drive (${folders.length} Ordner)`;
+      state.oneDriveRootId = '';
+      state.oneDriveRootName = '';
+      state.rootName = state.gdriveRootName;
+      state.rootHandle = null;
+      state.rootNativePath = '';
+      state.activeDrive = '';
+      state.multiRootMode = false;
+      state.multiRootPrefixes = new Map();
+      state.activeMultiEntries = [];
+      state.awaitingSearch = false;
+      state.canWrite = true;
+      state.basePathPrefix = '';
+      state.scanning = true;
+      state.cancelRequested = false;
+      document.body.classList.remove('source-onedrive');
+      document.body.classList.add('source-gdrive');
+      try { localStorage.setItem('pdf_suche_last_cloud_v1', 'gdrive'); } catch (_) {}
+
+      const hint = document.getElementById('folder-hint');
+      const cancelBtn = document.getElementById('btn-cancel-scan');
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (hint) {
+        hint.classList.remove('loaded');
+        hint.textContent = `🟢 Lese ${folders.length} Ordner aus Google Drive ein…`;
+      }
+
+      state.allFiles = [];
+      state.allDirs = new Set();
+      state.selectedIds.clear();
+      state.lastSelectedId = null;
+      clearActivePreview();
+
+      try {
+        const rawItems = [];
+        let pageToken = '';
+        do {
+          const q = 'trashed = false';
+          const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&pageSize=1000&fields=${encodeURIComponent('nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,webViewLink)')}&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`;
+          const page = await gdApiJson(url);
+          const batch = (page && page.files) || [];
+          for (const it of batch) rawItems.push(it);
+          pageToken = (page && page.nextPageToken) || '';
+          if (hint) hint.textContent = `🟢 Lese Google Drive ein… (${rawItems.length} Einträge)`;
+        } while (pageToken && !state.cancelRequested);
+
+        const folderMap = new Map();
+        for (const it of rawItems) {
+          if (it && it.mimeType === 'application/vnd.google-apps.folder') folderMap.set(it.id, it);
+        }
+        const selectedById = new Map();
+        folders.forEach(f => selectedById.set(f.id, f.name || f.id));
+
+        const pathCache = new Map();
+        const resolveSelectedRelPath = (fid, depth = 0) => {
+          if (!fid || depth > 40) return null;
+          if (selectedById.has(fid)) return selectedById.get(fid);
+          if (pathCache.has(fid)) return pathCache.get(fid);
+          const f = folderMap.get(fid);
+          if (!f) { pathCache.set(fid, null); return null; }
+          const parentId = (Array.isArray(f.parents) && f.parents[0]) || '';
+          const parentRel = parentId ? resolveSelectedRelPath(parentId, depth + 1) : null;
+          if (parentRel === null) { pathCache.set(fid, null); return null; }
+          const res = `${parentRel}\\${f.name}`;
+          pathCache.set(fid, res);
+          return res;
+        };
+
+        const filesOut = [];
+        const dirsSet = new Set();
+        folders.forEach(f => {
+          const segs = (f.name || '').split('\\').filter(Boolean);
+          for (let i = 1; i <= segs.length; i++) dirsSet.add(segs.slice(0, i).join('\\'));
+        });
+
+        const GOOGLE_EXPORTS = {
+          'application/vnd.google-apps.document': { ext: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+          'application/vnd.google-apps.spreadsheet': { ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+          'application/vnd.google-apps.presentation': { ext: 'pdf', mime: 'application/pdf' },
+          'application/vnd.google-apps.drawing': { ext: 'png', mime: 'image/png' }
+        };
+
+        for (const it of rawItems) {
+          if (!it || !it.id || !it.name) continue;
+          if (it.mimeType === 'application/vnd.google-apps.folder') {
+            const rel = resolveSelectedRelPath(it.id);
+            if (rel) dirsSet.add(rel);
+            continue;
+          }
+          if (it.mimeType === 'application/vnd.google-apps.shortcut') continue;
+          const parentId = (Array.isArray(it.parents) && it.parents[0]) || '';
+          const relDir = parentId ? resolveSelectedRelPath(parentId) : null;
+          if (relDir === null) continue;
+          const gExp = GOOGLE_EXPORTS[it.mimeType] || null;
+          let dispName = it.name;
+          let ext = getExt(dispName);
+          if (gExp && !ext) { ext = gExp.ext; dispName = `${dispName}.${ext}`; }
+          filesOut.push({
+            id: `gd_${it.id}`,
+            name: dispName,
+            ext: ext ? ext.toUpperCase() : '—',
+            cat: getCategoryForExt(ext),
+            dir: relDir || '(Hauptordner)',
+            relPath: relDir ? `${relDir}\\${dispName}` : dispName,
+            size: Number(it.size) || 0,
+            mtime: it.modifiedTime ? Date.parse(it.modifiedTime) : 0,
+            fileHandle: null, parentHandle: null, fileObj: null, nativePath: '',
+            gdriveId: it.id, gdriveWebUrl: it.webViewLink || '', gdriveExportMime: gExp ? gExp.mime : ''
+          });
+        }
+
+        state.allFiles = filesOut;
+        state.allDirs = dirsSet;
+        document.getElementById('btn-reopen-last').classList.add('hidden');
+        document.getElementById('btn-rescan').classList.remove('hidden');
+        showModeNotice('');
+        if (hint) {
+          hint.classList.add('loaded');
+          hint.textContent = `🟢 ${state.gdriveRootName} · ${state.allFiles.length} Dateien`;
+        }
+        resetFolderNavigation();
+        updateCategoryCounts();
+        rebuildSubfolderDropdown();
+        updatePathBar();
+        updateModeBadge();
+        updateActiveSourceButtons();
+        computeDuplicates();
+        applyFilters();
+        return true;
+      } catch (err) {
+        if (hint) hint.textContent = 'Fehler beim Einlesen aus Google Drive';
+        toast(`Google-Drive-Scan fehlgeschlagen: ${err.message}`, 'err');
+        return false;
+      } finally {
+        state.scanning = false;
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
     }
 
     async function scanGDriveFolder(folderId = 'root', folderName = 'Google Drive', saveLast = true) {
@@ -11765,6 +12071,7 @@
         return false;
       }
       state.sourceMode = 'gdrive';
+      state.gdActiveSelection = null;
       state.gdriveRootId = folderId || 'root';
       state.gdriveRootName = folderName || 'Google Drive';
       state.oneDriveRootId = '';
