@@ -853,6 +853,60 @@
       border-radius: 0 !important; border: none !important; box-shadow: none !important;
       z-index: 88 !important; background: var(--card);
     }
+    .preview-card.img-immersive {
+      position: fixed !important; inset: 0 !important; width: 100vw !important;
+      height: 100vh !important; height: 100dvh !important;
+      border-radius: 0 !important; border: none !important; box-shadow: none !important;
+      z-index: 90 !important; background: #000000 !important;
+      padding: 0 !important;
+    }
+    .preview-card.img-immersive .preview-chrome { display: none !important; }
+    .preview-card.img-immersive .preview-body,
+    .preview-card.img-immersive .preview-body.img-mode,
+    .preview-card.img-immersive .img-zoom-stage {
+      padding: 0 !important; margin: 0 !important; width: 100% !important; height: 100% !important;
+      background: #000000 !important; border-radius: 0 !important;
+    }
+    .img-float-controls {
+      position: absolute; top: 10px; right: 10px; z-index: 25;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .preview-card.img-immersive .img-float-controls {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top, 0px));
+      right: calc(14px + env(safe-area-inset-right, 0px));
+      z-index: 96;
+    }
+    .img-circle-btn {
+      width: 38px; height: 38px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      color: #ffffff; display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: 0 3px 12px rgba(15, 23, 42, 0.35);
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+    .img-circle-btn:hover { background: #2563eb; }
+    .img-circle-btn:active { transform: scale(0.92); }
+    .img-circle-btn.active { background: #2563eb; border-color: #93c5fd; }
+    .video-preview-wrap {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      height: 100%; width: 100%; padding: 12px; background: #0b1120; border-radius: 8px; gap: 10px;
+      box-sizing: border-box;
+    }
+    .video-preview-wrap video {
+      max-width: 100%; max-height: calc(100% - 62px); border-radius: 8px; outline: none;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); background: #000000;
+    }
+    .video-tools-row {
+      display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+    }
+    .video-tool-btn {
+      height: 32px; padding: 0 12px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(30, 41, 59, 0.9);
+      color: #f8fafc; font-family: inherit; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .video-tool-btn:hover { background: #2563eb; border-color: #2563eb; color: #ffffff; }
     .preview-chrome {
       display: flex; flex-direction: column; flex-shrink: 0;
     }
@@ -1897,7 +1951,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.33 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.34 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -7004,6 +7058,9 @@
     /* Multi-Format Vorschau (PDF.js, Word Mammoth, Excel SheetJS, Bilder, Text, Video) */
     function clearActivePreview() {
       _stopMusicPlayback();
+      _stopImageSlideshow();
+      const pc = document.getElementById('preview-card');
+      if (pc) pc.classList.remove('img-immersive');
       state.activeId = null;
       state.pdfLoadSeq += 1;
       _cancelPendingPdfRender();
@@ -7237,6 +7294,26 @@
           showPillTemporarily(1400);
         });
       }
+
+      let touchStartX = 0, touchStartY = 0, touchTracking = false;
+      stage.addEventListener('touchstart', e => {
+        if (e.touches && e.touches.length === 1 && scale <= initialScale * 1.08) {
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+          touchTracking = true;
+        } else {
+          touchTracking = false;
+        }
+      }, { passive: true });
+      stage.addEventListener('touchend', e => {
+        if (!touchTracking || !e.changedTouches || !e.changedTouches.length) return;
+        touchTracking = false;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          stepPreviewFile(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
 
       stage.addEventListener('mousemove', e => {
         if (!pillEl || isDragging) return;
@@ -8544,6 +8621,105 @@
       }
     }
 
+    /* Bild-Vollbild, Diashow & Video-AirPlay */
+    let _imgSlideshowTimer = 0;
+
+    function _stopImageSlideshow() {
+      if (_imgSlideshowTimer) {
+        clearInterval(_imgSlideshowTimer);
+        _imgSlideshowTimer = 0;
+      }
+      _refreshImageOverlayButtons();
+    }
+
+    function _refreshImageOverlayButtons() {
+      const pCard = document.getElementById('preview-card');
+      const isFs = !!(pCard && pCard.classList.contains('img-immersive'));
+      const fsBtn = document.getElementById('img-fs-btn');
+      if (fsBtn) {
+        fsBtn.title = isFs ? 'Vollbild beenden' : 'Bild im Vollbild anzeigen';
+        fsBtn.setAttribute('aria-label', isFs ? 'Vollbild beenden' : 'Vollbild');
+        fsBtn.innerHTML = isFs
+          ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+      }
+      const ssBtn = document.getElementById('img-slideshow-btn');
+      if (ssBtn) {
+        const running = !!_imgSlideshowTimer;
+        ssBtn.classList.toggle('active', running);
+        ssBtn.title = running ? 'Diashow stoppen' : 'Diashow starten (alle 4 Sek. nächstes Bild)';
+        ssBtn.setAttribute('aria-label', running ? 'Diashow stoppen' : 'Diashow starten');
+        ssBtn.innerHTML = running
+          ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
+          : '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.86-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>';
+      }
+    }
+
+    function toggleImageFullscreen(forceClose = false) {
+      const pCard = document.getElementById('preview-card');
+      if (!pCard) return;
+      const next = forceClose ? false : !pCard.classList.contains('img-immersive');
+      pCard.classList.toggle('img-immersive', next);
+      _refreshImageOverlayButtons();
+      requestAnimationFrame(() => setTimeout(() => { if (typeof previewImgFit === 'function') previewImgFit(); }, 50));
+    }
+
+    function toggleImageSlideshow() {
+      if (_imgSlideshowTimer) {
+        _stopImageSlideshow();
+        toast('Diashow gestoppt', 'info');
+        return;
+      }
+      const images = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
+      if (images.length < 2) {
+        toast('Für eine Diashow müssen mindestens 2 Bilder in der Liste sein.', 'info');
+        return;
+      }
+      _imgSlideshowTimer = setInterval(() => {
+        const imgs = (state.filteredFiles || []).filter(f => f && !f.isFolder && EXT_IMAGE.has(getExt(f.name)));
+        if (imgs.length < 2) { _stopImageSlideshow(); return; }
+        const curIdx = imgs.findIndex(f => f.id === state.activeId);
+        const nextItem = imgs[(curIdx + 1) % imgs.length];
+        if (nextItem) showFilePreview(nextItem);
+      }, 4000);
+      _refreshImageOverlayButtons();
+      toast('▶ Diashow gestartet (alle 4 Sek.)', 'ok');
+    }
+
+    function videoOpenAirPlay() {
+      const v = document.getElementById('preview-video-el');
+      if (!v) return;
+      try {
+        if (typeof v.webkitShowPlaybackTargetPicker === 'function') {
+          v.webkitShowPlaybackTargetPicker();
+          return;
+        }
+      } catch (_) {}
+      toast('AirPlay wird von diesem Browser nur in Safari auf iPad / iPhone / Mac unterstützt.', 'info');
+    }
+
+    function videoEnterFullscreen() {
+      const v = document.getElementById('preview-video-el');
+      if (!v) return;
+      try {
+        if (typeof v.webkitEnterFullscreen === 'function') { v.webkitEnterFullscreen(); return; }
+        if (typeof v.requestFullscreen === 'function') { v.requestFullscreen(); return; }
+      } catch (_) {}
+    }
+
+    function _renderVideoPreview(body, item, videoSrc) {
+      const canAirPlay = !!(window.WebKitPlaybackTargetAvailabilityEvent || (typeof HTMLVideoElement !== 'undefined' && typeof HTMLVideoElement.prototype.webkitShowPlaybackTargetPicker === 'function'));
+      body.innerHTML = `
+        <div class="video-preview-wrap">
+          <video id="preview-video-el" controls playsinline x-webkit-airplay="allow" src="${videoSrc}"></video>
+          <div class="video-tools-row">
+            ${canAirPlay ? `<button type="button" class="video-tool-btn" onclick="videoOpenAirPlay()" title="Video direkt per AirPlay auf Apple TV oder Fernseher senden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15"/></svg> AirPlay</button>` : ''}
+            <button type="button" class="video-tool-btn" onclick="videoEnterFullscreen()" title="Video im Vollbild abspielen">⛶ Vollbild</button>
+          </div>
+          <div style="color:#cbd5e1; font-size:12px; font-weight:600; text-align:center;">${escapeHtml(item.name)}${item.size ? ` (${formatBytes(item.size)})` : ''}</div>
+        </div>`;
+    }
+
     async function showFilePreview(item) {
       state.activeId = item.id;
       const mySeq = ++state.pdfLoadSeq;
@@ -8558,6 +8734,11 @@
       if (!state.previewVisible) return;
 
       const ext = getExt(item.name);
+      if (!EXT_IMAGE.has(ext)) {
+        _stopImageSlideshow();
+        const pcNonImg = document.getElementById('preview-card');
+        if (pcNonImg) pcNonImg.classList.remove('img-immersive');
+      }
       if (!EXT_AUDIO.has(ext)) _stopMusicPlayback();
       const body = document.getElementById('preview-body');
       if (_previewImgCtrl) { _previewImgCtrl.destroy(); _previewImgCtrl = null; }
@@ -8587,11 +8768,7 @@
           if (EXT_AUDIO.has(ext)) {
             await _renderAudioPreview(body, item, streamUrl, mySeq);
           } else {
-            body.innerHTML = `
-              <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; width:100%; padding:14px; background:#0f172a; border-radius:8px;">
-                <video controls playsinline style="max-width:100%; max-height:calc(100vh - 200px); border-radius:6px; outline:none; box-shadow:0 4px 14px rgba(0,0,0,0.4);" src="${streamUrl}"></video>
-                <div style="margin-top:10px; color:#cbd5e1; font-size:12px; font-weight:600; text-align:center;">${escapeHtml(item.name)} (${formatBytes(item.size)})</div>
-              </div>`;
+            _renderVideoPreview(body, item, streamUrl);
           }
           return;
         }
@@ -8606,11 +8783,7 @@
         // Direktes Video-Streaming über Windows-Helfer (ohne große Videodatei komplett in den RAM zu laden)
         if (EXT_VIDEO.has(ext) && item.nativePath && helperState.available) {
           const streamUrl = `${HELPER_BASE}/api/file?path=${encodeURIComponent(item.nativePath)}`;
-          body.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:14px; background:#0f172a; border-radius:8px;">
-              <video controls autoplay="false" style="max-width:100%; max-height:calc(100vh - 220px); border-radius:6px; outline:none; box-shadow:0 4px 14px rgba(0,0,0,0.4);" src="${streamUrl}"></video>
-              <div style="margin-top:10px; color:#cbd5e1; font-size:12px; font-weight:600;">${escapeHtml(item.name)} (${formatBytes(item.size)})</div>
-            </div>`;
+          _renderVideoPreview(body, item, streamUrl);
           return;
         }
 
@@ -8691,13 +8864,17 @@
           return;
         }
 
-        // 4. Bilder (mit flüssigem Mausrad-Zoom, Drag-Pan & schwebender Zoom-Leiste – zoomt NUR das Bild, nie die Kopfleiste!)
+        // 4. Bilder (mit flüssigem Mausrad-Zoom, Drag-Pan, Wischen, Diashow & randlosem Vollbild)
         if (EXT_IMAGE.has(ext)) {
           if (state.activeBlobUrl) URL.revokeObjectURL(state.activeBlobUrl);
           state.activeBlobUrl = URL.createObjectURL(file);
           body.classList.add('img-mode');
           body.innerHTML = `
             <div id="preview-img-stage" class="img-zoom-stage">
+              <div class="img-float-controls">
+                <button id="img-slideshow-btn" type="button" class="img-circle-btn" onclick="toggleImageSlideshow()" title="Diashow starten (alle 4 Sek. nächstes Bild)" aria-label="Diashow starten"></button>
+                <button id="img-fs-btn" type="button" class="img-circle-btn" onclick="toggleImageFullscreen()" title="Bild im Vollbild anzeigen" aria-label="Vollbild"></button>
+              </div>
               <img id="preview-zoom-img" class="img-zoom-target" src="${state.activeBlobUrl}" alt="${escapeHtml(item.name)}">
               <div class="preview-zoom-pill">
                 <button type="button" onclick="previewImgZoomBy(-0.25)" title="Verkleinern (− oder Mausrad)">−</button>
@@ -8707,6 +8884,7 @@
                 <button type="button" onclick="previewImg100()" title="100 % Originalgröße (Taste 1)">1:1</button>
               </div>
             </div>`;
+          _refreshImageOverlayButtons();
           const st = document.getElementById('preview-img-stage');
           const im = document.getElementById('preview-zoom-img');
           const pc = document.getElementById('preview-zoom-pct');
@@ -8732,14 +8910,10 @@
           return;
         }
 
-        // 5b. Video (HTML5 Video Player)
+        // 5b. Video (HTML5 Video Player mit AirPlay & Vollbild)
         if (EXT_VIDEO.has(ext)) {
           state.activeBlobUrl = URL.createObjectURL(file);
-          body.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:14px; background:#0f172a; border-radius:8px;">
-              <video controls autoplay="false" style="max-width:100%; max-height:calc(100vh - 220px); border-radius:6px; outline:none; box-shadow:0 4px 14px rgba(0,0,0,0.4);" src="${state.activeBlobUrl}"></video>
-              <div style="margin-top:10px; color:#cbd5e1; font-size:12px; font-weight:600;">${escapeHtml(item.name)} (${formatBytes(item.size)})</div>
-            </div>`;
+          _renderVideoPreview(body, item, state.activeBlobUrl);
           return;
         }
 
@@ -10280,9 +10454,10 @@
 
     function closeMobilePreview() {
       const card = document.getElementById('preview-card');
-      if (card) card.classList.remove('mobile-open');
+      if (card) card.classList.remove('mobile-open', 'img-immersive', 'mp-immersive');
       document.body.classList.remove('mobile-preview-open');
       _stopMusicPlayback();
+      _stopImageSlideshow();
       const vidEl = document.querySelector('#preview-body video');
       if (vidEl && !vidEl.paused) { try { vidEl.pause(); } catch (_) {} }
     }
@@ -12779,6 +12954,7 @@
           closeModal('modal-iphone-connect');
           closeMobilePreview();
           const card = document.getElementById('preview-card');
+          if (card && card.classList.contains('img-immersive')) toggleImageFullscreen(true);
           if (card && card.classList.contains('maximized')) togglePreviewMaximize(true);
         } else if (!isEditing && state.pdfDoc && state.pdfDoc.numPages > 1 && !e.shiftKey) {
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
