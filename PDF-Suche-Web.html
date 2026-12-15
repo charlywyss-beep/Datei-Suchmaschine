@@ -1882,7 +1882,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.23 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.24 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2563,13 +2563,19 @@
           Öffne Dateien direkt aus deiner <strong>Apple „Dateien“-App</strong> – dort hast du sofort Zugriff auf <strong>iCloud Drive</strong>, <strong>Auf meinem iPhone</strong>, <strong>Downloads</strong> sowie eingebundene Cloud-Ordner (ohne Anmeldung!).
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:8px;">
-          <label for="ios-files-input" class="btn btn-primary btn-lg" style="justify-content:center; cursor:pointer;" onclick="setTimeout(() => closeModal('modal-icloud-files'), 120);">
-            📄 Dateien aus iPhone / iPad / iCloud wählen…
-          </label>
-          <label for="fallback-folder-input" class="btn btn-lg" style="justify-content:center; cursor:pointer;" onclick="setTimeout(() => closeModal('modal-icloud-files'), 120);">
-            📁 Ganzen Ordner aus Dateien-App wählen…
-          </label>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="btn btn-primary btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:46px; font-size:14.5px;">
+            <span>📄 Dateien aus iPad / iPhone / iCloud wählen…</span>
+            <input type="file" multiple aria-label="Dateien wählen"
+              style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:100px;"
+              onchange="handleIosPickedFiles(this.files); this.value='';">
+          </div>
+          <div class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;">
+            <span>📁 Ganzen Ordner aus Dateien-App wählen…</span>
+            <input type="file" webkitdirectory directory multiple aria-label="Ordner wählen"
+              style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:100px;"
+              onchange="handleFallbackFiles(this.files); this.value='';">
+          </div>
         </div>
 
         <div class="od-step-box" style="font-size:12px;">
