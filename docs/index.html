@@ -1890,7 +1890,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.26 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.27 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2571,18 +2571,24 @@
           Öffne Dateien oder Ordner direkt aus deiner <strong>Apple „Dateien“-App</strong> – dort hast du sofort Zugriff auf <strong>Auf meinem iPad / iPhone</strong>, <strong>iCloud Drive</strong> und <strong>Downloads</strong> (ohne Anmeldung).
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; flex-direction:column; gap:9px;">
           <label class="btn btn-primary btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:46px; font-size:14.5px;">
-            <span>📄 Dateien aus iPad / iPhone / iCloud wählen…</span>
-            <input type="file" multiple aria-label="Dateien wählen"
-              style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
-              onchange="handleIosPickedFiles(this.files); this.value='';">
-          </label>
-          <label class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:44px; font-size:14px;">
-            <span>📁 Ganzen Ordner aus Dateien-App wählen…</span>
+            <span>📁 Ordner aus iPad / iPhone / iCloud öffnen…</span>
             <input type="file" webkitdirectory directory multiple aria-label="Ordner wählen"
               style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
               onchange="handleFallbackFiles(this.files); this.value='';">
+          </label>
+          <label class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:42px; font-size:13.5px;">
+            <span>📄 Dokumente &amp; Musik direkt aus „Dateien“ wählen…</span>
+            <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp3,.flac,.m4a,.wav,.ogg,.aac,.txt,.csv,.md,.json,.zip" aria-label="Dokumente und Musik wählen"
+              style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
+              onchange="handleIosPickedFiles(this.files); this.value='';">
+          </label>
+          <label class="btn btn-lg" style="position:relative; overflow:hidden; justify-content:center; cursor:pointer; height:40px; font-size:13px;">
+            <span>🖼️ Fotos &amp; Videos (inkl. Fotomediathek)…</span>
+            <input type="file" multiple accept="image/*,video/*" aria-label="Fotos und Videos wählen"
+              style="position:absolute; inset:0; width:100%; height:100%; opacity:0.001; z-index:2; cursor:pointer;"
+              onchange="handleIosPickedFiles(this.files); this.value='';">
           </label>
         </div>
 
@@ -3105,7 +3111,10 @@
     function toGermanFolderLabel(name) {
       const s = (name || '').trim();
       if (!s) return '';
-      return GERMAN_WIN_FOLDER_NAMES[s.toLowerCase()] || s;
+      const low = s.toLowerCase();
+      if (low === 'file provider storage') return 'Auf meinem iPad / iPhone';
+      if (low === 'com~apple~clouddocs') return 'iCloud Drive';
+      return GERMAN_WIN_FOLDER_NAMES[low] || s;
     }
 
     function toGermanDisplayPath(pathStr) {
@@ -4869,7 +4878,11 @@
       loadSavedBasePathPrefix(firstRoot);
       document.getElementById('folder-hint').textContent = `✓ Geladen: ${firstRoot} · ${state.allFiles.length} Dateien`;
       document.getElementById('folder-hint').classList.add('loaded');
-      showModeNotice('ℹ️ <strong>Nur-Lesen-Modus</strong> aktiv (funktioniert auch für Dokumente, Desktop &amp; Downloads): Suchen, Vorschau &amp; Download laufen voll – für direktes Umbenennen bitte „Ordner wählen…“ für einen Unterordner nutzen.');
+      if (isIosOrMobileDevice()) {
+        showModeNotice('');
+      } else {
+        showModeNotice('ℹ️ <strong>Nur-Lesen-Modus</strong> aktiv (funktioniert auch für Dokumente, Desktop &amp; Downloads): Suchen, Vorschau &amp; Download laufen voll – für direktes Umbenennen bitte „Ordner wählen…“ für einen Unterordner nutzen.');
+      }
       updateCategoryCounts();
       rebuildSubfolderDropdown();
       updatePathBar();
@@ -5803,7 +5816,9 @@
       } else {
         const pcSpan = document.createElement('span');
         pcSpan.className = 'addr-crumb-btn active';
-        pcSpan.textContent = (state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive') ? '☁️ Cloud' : 'Dieser PC';
+        pcSpan.textContent = (state.sourceMode === 'onedrive' || state.sourceMode === 'gdrive')
+        ? '☁️ Cloud'
+        : (isIosOrMobileDevice() ? '📱 iPad / iPhone' : 'Dieser PC');
         containerEl.appendChild(pcSpan);
         addSep();
       }
