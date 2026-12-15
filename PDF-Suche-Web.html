@@ -1830,7 +1830,7 @@
         </svg>
       </div>
       <div>
-        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.15 · Aktualisieren</button></h1>
+        <h1>Dokumenten-Suche Pro <button type="button" class="brand-badge" onclick="forceAppUpdate()" title="Neueste Version von GitHub laden (Browser-Cache umgehen)">🔄 Web v4.16 · Aktualisieren</button></h1>
         <p class="brand-sub">PDF, Word, Excel, PowerPoint, Bilder, Musik &amp; OneDrive / iCloud lokal auf PC &amp; iPhone suchen, ansehen &amp; umbenennen</p>
       </div>
     </div>
@@ -2410,7 +2410,7 @@
       </div>
       <div class="modal-foot" style="justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <button type="button" class="btn" onclick="closeModal('modal-onedrive')">Schließen</button>
-        <button id="od-btn-load-selected" type="button" class="btn btn-primary btn-lg hidden" style="flex:1; min-width:200px; height:42px; font-size:14px; justify-content:center;" disabled onclick="odLoadSelectedFolders()">Bitte zuerst Ordner anhaken</button>
+        <button id="od-btn-load-selected" type="button" class="btn btn-primary btn-lg hidden" style="flex:1; min-width:200px; height:42px; font-size:14px; justify-content:center;" disabled onclick="odLoadSelectedFolders()">Ordner wählen</button>
       </div>
     </div>
   </div>
@@ -10483,7 +10483,7 @@
         btn.textContent = `▶ ${cnt} Ordner öffnen & anzeigen`;
       } else {
         btn.disabled = true;
-        btn.textContent = 'Bitte zuerst Ordner anhaken';
+        btn.textContent = 'Ordner wählen';
       }
     }
 
@@ -10521,6 +10521,7 @@
         cb.checked = _odPickerState.selectedMap.has(cb.dataset.fid);
         cb.indeterminate = false;
       });
+      document.querySelectorAll('#od-picker-list .od-sub-cnt').forEach(el => el.remove());
       _odUpdatePickerActionButton();
     }
 
