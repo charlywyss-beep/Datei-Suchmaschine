@@ -565,16 +565,31 @@
             <span>Doppel-Eliminierung</span>
           </button>
 
-          <!-- Spalten zurücksetzen (wie 7-Ordner-Pro) -->
-          <button
-            id="btn-reset-columns"
-            onclick="resetColumnLayout()"
-            class="ui-action-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5"
-            title="Spaltenreihenfolge &amp; Spaltenbreiten auf Standard zurücksetzen"
-          >
-            <i class="fa-solid fa-rotate-left"></i>
-            <span>Spalten</span>
-          </button>
+          <!-- Spalten konfigurieren & zurücksetzen (wie Bild 2: überflüssige Spalten ausblendbar) -->
+          <div class="relative inline-block" id="column-picker-wrap">
+            <button
+              id="btn-reset-columns"
+              type="button"
+              onclick="toggleColumnPickerPopover(event)"
+              class="ui-action-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5"
+              title="Spalten ein-/ausblenden oder Layout zurücksetzen"
+            >
+              <i class="fa-solid fa-table-columns"></i>
+              <span>Spalten</span>
+              <i class="fa-solid fa-chevron-down text-[9px] opacity-75"></i>
+            </button>
+            <div id="column-picker-popover" class="hidden absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-2.5 z-50 text-xs" onclick="event.stopPropagation()">
+              <div class="font-bold text-slate-200 mb-2 flex items-center justify-between">
+                <span>Sichtbare Spalten</span>
+                <button type="button" onclick="resetColumnLayout()" class="text-[11px] text-blue-400 hover:underline font-semibold" title="Auf übersichtliches Standard-Layout zurücksetzen">↺ Standard</button>
+              </div>
+              <div id="column-picker-list" class="space-y-1 max-h-64 overflow-y-auto"></div>
+              <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between gap-1.5">
+                <button type="button" onclick="setColumnPreset('compact')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Kompakt</button>
+                <button type="button" onclick="setColumnPreset('all')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Alle (7-Ordner)</button>
+              </div>
+            </div>
+          </div>
 
           <!-- Dateivorschau rechts ein-/ausblenden -->
           <button
@@ -609,10 +624,37 @@
       <!-- Ergebnis-Tabelle / Grid + Seiten-Vorschau Container -->
       <div id="results-container" class="space-y-4">
         <div id="results-split-layout" class="flex items-stretch">
-          <div id="results-left-col" class="flex-1 min-w-[260px]">
-            <!-- Tabelle (Default, identische Spalten & Trennlinien wie 7-Ordner-Pro) -->
-            <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden" style="height: calc(100vh - 190px); min-height: 440px;">
-              <div class="h-full overflow-x-auto overflow-y-auto">
+          <div id="results-left-col" class="flex-1 min-w-[260px] flex flex-col gap-2">
+            <!-- Explorer-Ordner-Navigationsleiste (übernommen aus Dokumenten-Suche Pro Web) -->
+            <div id="explorer-nav-bar" class="hidden dsm-explorer-bar rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-lg px-3 py-2 flex flex-col gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button id="btn-nav-back" type="button" onclick="dsmNavHistory(-1)" disabled class="dsm-nav-arrow" title="Zurück zum vorherigen Ordner">
+                  <i class="fa-solid fa-arrow-left"></i>
+                </button>
+                <button id="btn-nav-fwd" type="button" onclick="dsmNavHistory(1)" disabled class="dsm-nav-arrow" title="Vorwärts">
+                  <i class="fa-solid fa-arrow-right"></i>
+                </button>
+                <button id="btn-nav-up" type="button" onclick="dsmNavUp()" disabled class="dsm-nav-arrow" title="Eine Ordnerebene nach oben">
+                  <i class="fa-solid fa-arrow-up"></i>
+                </button>
+                <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" title="Klicke auf einen Ordner im Pfad zum Wechseln"></div>
+                <button id="btn-nav-open-explorer" type="button" onclick="dsmOpenCurrentDirInExplorer()" class="dsm-addr-btn" title="Aktuellen Ordner im Windows Explorer öffnen">
+                  <i class="fa-regular fa-folder-open text-amber-400"></i>
+                  <span>Explorer</span>
+                </button>
+                <button id="btn-nav-copy-path" type="button" onclick="dsmCopyCurrentDirPath()" class="dsm-addr-btn" title="Aktuellen Ordnerpfad kopieren">
+                  <i class="fa-regular fa-copy"></i>
+                  <span>Pfad</span>
+                </button>
+              </div>
+              <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
+            </div>
+
+            <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Doppelklick-Optimalbreite) -->
+            <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden flex flex-col" style="height: calc(100vh - 190px); min-height: 440px;">
+              <!-- Album- / Foto-Diashow-Banner direkt über der Liste -->
+              <div id="results-media-banner" class="hidden dsm-media-banner shrink-0"></div>
+              <div class="flex-1 min-h-0 overflow-x-auto overflow-y-auto">
                 <table class="w-full text-left text-xs seven-parity-table" style="border-collapse: separate; border-spacing: 0; table-layout: fixed;">
                   <colgroup id="results-colgroup"></colgroup>
                   <thead id="results-thead" class="sticky top-0 z-20">
@@ -638,20 +680,32 @@
 
           <!-- Rechte Seiten-Vorschau (einzige Dateivorschau, identisch zu 7-Ordner-Pro) -->
           <aside id="preview-pane" class="hidden shrink-0 rounded-2xl border border-slate-800/80 bg-slate-900/70 shadow-xl overflow-hidden flex flex-col" style="width: clamp(380px, 44vw, 680px); height: calc(100vh - 190px); min-height: 440px;">
-            <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-800/80 bg-slate-950/60 shrink-0">
+            <div id="preview-pane-header" class="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/80 bg-slate-950/60 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <i class="fa-regular fa-eye text-blue-500 text-xs shrink-0"></i>
                 <span class="preview-pane-title text-xs font-bold text-slate-100 whitespace-nowrap">Dateivorschau</span>
                 <span id="preview-pane-badge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-semibold border border-blue-500/30 truncate"></span>
               </div>
-              <button type="button" onclick="togglePreviewPane(false)" class="text-slate-400 hover:text-white p-1 rounded shrink-0" title="Vorschau schließen">
-                <i class="fa-solid fa-xmark text-xs"></i>
-              </button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="btn-preview-prev" onclick="dsmStepPreview(-1)" disabled class="dsm-preview-hdr-btn" title="Vorherige Datei (←)">
+                  <i class="fa-solid fa-chevron-left text-[10px]"></i>
+                </button>
+                <span id="preview-pane-pos" class="text-[11px] font-semibold text-slate-400 px-1 tabular-nums">—</span>
+                <button type="button" id="btn-preview-next" onclick="dsmStepPreview(1)" disabled class="dsm-preview-hdr-btn" title="Nächste Datei (→)">
+                  <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                </button>
+                <button type="button" id="btn-preview-fullscreen" onclick="dsmTogglePreviewFullscreen()" class="dsm-preview-hdr-btn ml-1" title="Vorschau im Vollbild (Esc zum Beenden)">
+                  <i class="fa-solid fa-expand text-[11px]"></i>
+                </button>
+                <button type="button" onclick="togglePreviewPane(false)" class="dsm-preview-hdr-btn" title="Vorschau schließen">
+                  <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+              </div>
             </div>
-            <div id="preview-pane-stage" class="p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
+            <div id="preview-pane-stage" class="relative p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
               Klicken Sie eine Zeile in der Tabelle an, um eine direkte Vorschau zu sehen.
             </div>
-            <div class="p-3 border-t border-slate-800/80 space-y-1.5 text-[11px] bg-slate-900/80">
+            <div id="preview-pane-meta" class="p-3 border-t border-slate-800/80 space-y-1.5 text-[11px] bg-slate-900/80">
               <div id="preview-pane-name" class="font-bold text-slate-100 truncate">Keine Datei ausgewählt</div>
               <div class="grid grid-cols-[84px_1fr] gap-y-0.5 text-slate-400">
                 <span>Typ &amp; Größe:</span><span id="preview-pane-typesize" class="text-slate-200 truncate">—</span>
@@ -2001,7 +2055,10 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
+  <!-- Persistente Audio-Engine für Musik-Player (Auto-Weiter, Shuffle, Repeat, Vollbild) -->
+  <audio id="dsm-global-audio" preload="auto" style="display:none;"></audio>
+
   <!-- Scripts -->
-  <script src="/static/js/app.js?v={{ asset_v or version or 'v1.7.20' }}"></script>
+  <script src="/static/js/app.js?v={{ asset_v or version or 'v1.8.0' }}"></script>
 </body>
 </html>

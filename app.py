@@ -529,7 +529,24 @@ def file_preview():
 
     # PDF preview info
     if ext == ".pdf":
-        return send_file(path, mimetype="application/pdf")
+        return send_file(path, mimetype="application/pdf", conditional=True)
+
+    # Audio & Video streaming with HTTP Range support
+    audio_mimes = {
+        ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac",
+        ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+        ".wma": "audio/x-ms-wma", ".opus": "audio/opus",
+    }
+    if ext in audio_mimes:
+        return send_file(path, mimetype=audio_mimes[ext], conditional=True)
+
+    video_mimes = {
+        ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
+        ".webm": "video/webm", ".mkv": "video/x-matroska",
+        ".avi": "video/x-msvideo", ".wmv": "video/x-ms-wmv",
+    }
+    if ext in video_mimes:
+        return send_file(path, mimetype=video_mimes[ext], conditional=True)
 
     # Binary/Other: return file stats
     stat = os.stat(path)
@@ -539,6 +556,185 @@ def file_preview():
         "size": file_service.format_size(stat.st_size),
         "mimetype": mime_type or "application/octet-stream"
     })
+
+
+def _extract_embedded_cover_bytes(audio_path: str):
+    """Liest eingebettetes Cover aus MP3 (ID3v2 APIC/PIC) oder FLAC (METADATA_BLOCK_PICTURE)."""
+    ext = os.path.splitext(audio_path)[1].lower()
+    try:
+        with open(audio_path, "rb") as f:
+            head = f.read(524288)
+    except Exception:
+        return None, None
+
+    if ext == ".mp3" and len(head) > 10 and head[:3] == b"ID3":
+        ver = head[3]
+        flags = head[5]
+        tag_size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F)
+        need = min(tag_size + 10, 4 * 1024 * 1024)
+        if need > len(head):
+            try:
+                with open(audio_path, "rb") as f:
+                    head = f.read(need)
+            except Exception:
+                pass
+        pos = 10
+        if (flags & 0x40) and pos + 4 <= len(head):
+            ext_sz = int.from_bytes(head[pos:pos + 4], "big")
+            pos += ext_sz if ver == 4 else (ext_sz + 4)
+        end = min(len(head), 10 + tag_size)
+        while pos + 10 <= end:
+            if ver == 2:
+                fid = head[pos:pos + 3].decode("latin1", errors="ignore")
+                fsz = int.from_bytes(head[pos + 3:pos + 6], "big")
+                hdr = 6
+            else:
+                fid = head[pos:pos + 4].decode("latin1", errors="ignore")
+                if ver == 4:
+                    fsz = ((head[pos + 4] & 0x7F) << 21) | ((head[pos + 5] & 0x7F) << 14) | ((head[pos + 6] & 0x7F) << 7) | (head[pos + 7] & 0x7F)
+                else:
+                    fsz = int.from_bytes(head[pos + 4:pos + 8], "big")
+                hdr = 10
+            if not fid.strip("\x00") or fsz <= 0:
+                break
+            fstart = pos + hdr
+            fend = min(end, fstart + fsz)
+            if fid in ("APIC", "PIC") and fend > fstart + 6:
+                raw = head[fstart:fend]
+                enc = raw[0]
+                p = 1
+                if fid == "PIC":
+                    fmt = raw[1:4].decode("latin1", errors="ignore").lower()
+                    mime = "image/png" if "png" in fmt else "image/jpeg"
+                    p = 4
+                else:
+                    z = raw.find(b"\x00", p)
+                    if z < 0:
+                        break
+                    mime = raw[p:z].decode("latin1", errors="ignore").strip() or "image/jpeg"
+                    if "/" not in mime:
+                        mime = "image/png" if "png" in mime.lower() else "image/jpeg"
+                    p = z + 1
+                p += 1  # picture type byte
+                if enc in (1, 2):
+                    while p + 1 < len(raw):
+                        if raw[p] == 0 and raw[p + 1] == 0:
+                            p += 2
+                            break
+                        p += 2
+                else:
+                    z2 = raw.find(b"\x00", p)
+                    if z2 >= 0:
+                        p = z2 + 1
+                img_data = raw[p:]
+                if len(img_data) > 64:
+                    return img_data, mime
+            pos = fend
+
+    elif ext == ".flac" and len(head) > 8 and head[:4] == b"fLaC":
+        pos = 4
+        while pos + 4 <= len(head):
+            bh = head[pos]
+            is_last = bool(bh & 0x80)
+            btype = bh & 0x7F
+            blen = int.from_bytes(head[pos + 1:pos + 4], "big")
+            pos += 4
+            if btype == 6:
+                if pos + blen > len(head):
+                    try:
+                        with open(audio_path, "rb") as f:
+                            f.seek(pos)
+                            block = f.read(min(blen, 8 * 1024 * 1024))
+                    except Exception:
+                        break
+                else:
+                    block = head[pos:pos + blen]
+                if len(block) > 32:
+                    p = 4  # picture type
+                    mlen = int.from_bytes(block[p:p + 4], "big"); p += 4
+                    mime = block[p:p + mlen].decode("latin1", errors="ignore") or "image/jpeg"; p += mlen
+                    dlen = int.from_bytes(block[p:p + 4], "big"); p += 4 + dlen
+                    p += 16  # width, height, depth, colors
+                    ilen = int.from_bytes(block[p:p + 4], "big"); p += 4
+                    img_data = block[p:p + ilen]
+                    if len(img_data) > 64:
+                        return img_data, mime
+            pos += blen
+            if is_last:
+                break
+    return None, None
+
+
+def _find_folder_image_file(folder_path: str, track_stem: str = ""):
+    """Findet passendes Cover-Bild (track_stem.jpg, cover.jpg, folder.jpg, front.jpg oder erstes Bild) im Ordner."""
+    if not folder_path or not os.path.isdir(folder_path):
+        return None
+    img_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+    imgs = []
+    try:
+        for entry in os.scandir(folder_path):
+            if entry.is_file():
+                ext = os.path.splitext(entry.name)[1].lower()
+                if ext in img_exts:
+                    imgs.append(entry.path)
+    except Exception:
+        return None
+    if not imgs:
+        return None
+    imgs.sort(key=lambda p: os.path.basename(p).lower())
+    if track_stem:
+        tl = track_stem.strip().lower()
+        for p in imgs:
+            if os.path.splitext(os.path.basename(p))[0].strip().lower() == tl:
+                return p
+    prio_keys = ("cover", "folder", "front", "album", "artwork", "scan")
+    for p in imgs:
+        bn = os.path.splitext(os.path.basename(p))[0].lower()
+        if any(k in bn for k in prio_keys):
+            return p
+    return imgs[0]
+
+
+@app.route("/api/audio-cover", methods=["GET"])
+def api_audio_cover():
+    from flask import Response
+    path = request.args.get("path") or ""
+    if not path or not os.path.isfile(path):
+        return ("", 204)
+    img_data, mime = _extract_embedded_cover_bytes(path)
+    if img_data:
+        return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    stem = os.path.splitext(os.path.basename(path))[0]
+    img_file = _find_folder_image_file(os.path.dirname(path), track_stem=stem)
+    if img_file:
+        mt, _ = mimetypes.guess_type(img_file)
+        return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
+    return ("", 204)
+
+
+@app.route("/api/folder-cover", methods=["GET"])
+def api_folder_cover():
+    from flask import Response
+    folder = request.args.get("path") or ""
+    if not folder or not os.path.isdir(folder):
+        return ("", 204)
+    img_file = _find_folder_image_file(folder)
+    if img_file:
+        mt, _ = mimetypes.guess_type(img_file)
+        return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
+    # Fallback: eingebettetes Cover der ersten MP3/FLAC-Datei im Ordner
+    try:
+        audio_files = sorted(
+            (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac"}),
+            key=lambda p: os.path.basename(p).lower()
+        )
+        for af in audio_files[:2]:
+            img_data, mime = _extract_embedded_cover_bytes(af)
+            if img_data:
+                return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    except Exception:
+        pass
+    return ("", 204)
 
 
 @app.route("/api/preview-info", methods=["GET"])

@@ -61,9 +61,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Escape-Taste schließt geöffnete Seiten-Vorschau und alle Modals sofort
+  // Tastatur-Steuerung: Escape (Vollbild -> Vorschau -> Modals), Pfeile & Leertaste (Musik/Fotos)
   document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     if (e.key === 'Escape') {
+      const colPop = document.getElementById('column-picker-popover');
+      if (colPop && !colPop.classList.contains('hidden')) { colPop.classList.add('hidden'); return; }
+      const pane = document.getElementById('preview-pane');
+      if (pane && pane.classList.contains('dsm-fullscreen')) {
+        if (typeof dsmTogglePreviewFullscreen === 'function') dsmTogglePreviewFullscreen(true);
+        return;
+      }
       if (state.previewVisible && typeof togglePreviewPane === 'function') togglePreviewPane(false);
       if (typeof closeSingleRenameModal === 'function') closeSingleRenameModal();
       if (typeof closeSavePathModal === 'function') closeSavePathModal();
@@ -75,6 +84,28 @@ document.addEventListener('DOMContentLoaded', () => {
       if (typeof closeTargetFolderModal === 'function') closeTargetFolderModal();
       if (typeof closeGitModal === 'function') closeGitModal();
       if (typeof closeMobileModal === 'function') closeMobileModal();
+      return;
+    }
+    if (!isEditing && state.previewVisible && state.activePreviewPath) {
+      if (e.key === 'ArrowLeft' && !e.shiftKey) {
+        e.preventDefault();
+        if (typeof dsmStepPreview === 'function') dsmStepPreview(-1);
+      } else if (e.key === 'ArrowRight' && !e.shiftKey) {
+        e.preventDefault();
+        if (typeof dsmStepPreview === 'function') dsmStepPreview(1);
+      } else if (e.key === ' ' && tag !== 'BUTTON' && typeof dsmIsAudioActive === 'function' && dsmIsAudioActive()) {
+        e.preventDefault();
+        if (typeof dsmMusicTogglePlay === 'function') dsmMusicTogglePlay();
+      }
+    }
+  });
+
+  // Klick außerhalb schließt Spalten-Popover
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('column-picker-wrap');
+    const pop = document.getElementById('column-picker-popover');
+    if (pop && !pop.classList.contains('hidden') && wrap && !wrap.contains(e.target)) {
+      pop.classList.add('hidden');
     }
   });
 });
@@ -653,9 +684,12 @@ function applyClientCategoryFilter() {
     if (emptyState) emptyState.classList.remove('hidden');
     if (tableWrapper) tableWrapper.classList.add('hidden');
     if (gridWrapper) gridWrapper.classList.add('hidden');
+    const navBar = document.getElementById('explorer-nav-bar');
+    if (navBar) navBar.classList.add('hidden');
   } else {
     if (emptyState) emptyState.classList.add('hidden');
     if (resultsToolbar) resultsToolbar.classList.remove('hidden');
+    if (typeof dsmInitFolderNavFromResults === 'function') dsmInitFolderNavFromResults();
     applySorting();
     renderResults();
   }
@@ -952,8 +986,11 @@ async function executeSearch() {
 
     if (state.currentFiles.length === 0) {
       document.getElementById('empty-state').classList.remove('hidden');
+      const navBar = document.getElementById('explorer-nav-bar');
+      if (navBar) navBar.classList.add('hidden');
     } else {
       document.getElementById('results-toolbar').classList.remove('hidden');
+      if (typeof dsmInitFolderNavFromResults === 'function') dsmInitFolderNavFromResults();
       updateStickyHeaderPositions();
       applySorting();
       renderResults();
@@ -1239,48 +1276,50 @@ function setViewMode(mode) {
 }
 
 // ==========================================
-// DYNAMISCHE TABELLENSPALTEN (VERSCHIEBBAR + BREITE VERSTELLBAR WIE 7-ORDNER-PRO)
+// DYNAMISCHE TABELLENSPALTEN (VERSCHIEBBAR + BREITE + AUSBLENDBAR WIE DOKUMENTEN-SUCHE PRO WEB)
 // ==========================================
-const COLUMN_LAYOUT_STORAGE_KEY = 'ds_column_layout_v1';
+const COLUMN_LAYOUT_STORAGE_KEY = 'ds_column_layout_v2';
 const DEFAULT_COLUMN_ORDER = [
   'name',
   'ext',
+  'folder',
   'size',
+  'modified',
   'dup_status',
   'category_label',
   'target_sub',
-  'modified',
-  'folder',
   'actions'
 ];
+const DEFAULT_HIDDEN_COLS = ['dup_status', 'category_label', 'target_sub'];
 const DEFAULT_COLUMN_WIDTHS = {
-  name: 245,
-  ext: 78,
-  size: 112,
-  dup_status: 136,
-  category_label: 168,
-  target_sub: 175,
-  modified: 136,
-  folder: 235,
-  actions: 176
+  name: 310,
+  ext: 74,
+  size: 102,
+  dup_status: 120,
+  category_label: 155,
+  target_sub: 165,
+  modified: 132,
+  folder: 270,
+  actions: 172
 };
 
 const COLUMN_META = {
   name: { label: 'Dateiname', sortKey: 'name', title: 'Nach Dateiname sortieren' },
   ext: { label: 'Typ', sortKey: 'ext', title: 'Nach Dateityp sortieren' },
-  size: { label: 'Dateigröße', sortKey: 'size', title: 'Nach Dateigröße sortieren' },
+  size: { label: 'Größe', sortKey: 'size', title: 'Nach Dateigröße sortieren' },
   dup_status: { label: 'Original / Duplikat', sortKey: 'dup_status', title: 'Nach Original / Duplikat sortieren' },
   category_label: { label: 'Erkannte Kategorie', sortKey: 'category_label', title: 'Nach Kategorie sortieren' },
   target_sub: { label: 'Zielordner', sortKey: 'target_sub', title: 'Nach Zielordner sortieren' },
-  modified: { label: 'Änderungsdatum', sortKey: 'modified', title: 'Nach Änderungsdatum sortieren' },
-  folder: { label: 'Gefunden in (Pfad)', sortKey: 'folder', title: 'Nach Ordnerpfad sortieren' },
-  actions: { label: 'Aktion', sortKey: null, title: 'Spalte per Ziehen verschieben' }
+  modified: { label: 'Geändert', sortKey: 'modified', title: 'Nach Änderungsdatum sortieren' },
+  folder: { label: 'Ordnerpfad', sortKey: 'folder', title: 'Nach Ordnerpfad sortieren' },
+  actions: { label: 'Aktionen', sortKey: null, title: 'Spalte per Ziehen verschieben' }
 };
 
 function _getColumnLayout() {
   if (!Array.isArray(state.columnOrder) || state.columnOrder.length !== DEFAULT_COLUMN_ORDER.length) {
     let loadedOrder = null;
     let loadedWidths = null;
+    let loadedHidden = null;
     try {
       const raw = localStorage.getItem(COLUMN_LAYOUT_STORAGE_KEY);
       if (raw) {
@@ -1292,31 +1331,111 @@ function _getColumnLayout() {
         if (parsed.widths && typeof parsed.widths === 'object') {
           loadedWidths = parsed.widths;
         }
+        if (Array.isArray(parsed.hidden)) {
+          loadedHidden = parsed.hidden;
+        }
       }
     } catch (_e) {}
     state.columnOrder = loadedOrder ? [...loadedOrder] : [...DEFAULT_COLUMN_ORDER];
     state.columnWidths = Object.assign({}, DEFAULT_COLUMN_WIDTHS, loadedWidths || {});
+    state.hiddenCols = new Set(loadedHidden !== null ? loadedHidden : DEFAULT_HIDDEN_COLS);
   }
-  return { order: state.columnOrder, widths: state.columnWidths };
+  if (!(state.hiddenCols instanceof Set)) {
+    state.hiddenCols = new Set(DEFAULT_HIDDEN_COLS);
+  }
+  const visibleOrder = state.columnOrder.filter(k => !state.hiddenCols.has(k));
+  return { order: visibleOrder, allOrder: state.columnOrder, widths: state.columnWidths, hidden: state.hiddenCols };
 }
 
 function _saveColumnLayout() {
   try {
     localStorage.setItem(COLUMN_LAYOUT_STORAGE_KEY, JSON.stringify({
       order: state.columnOrder || DEFAULT_COLUMN_ORDER,
-      widths: state.columnWidths || DEFAULT_COLUMN_WIDTHS
+      widths: state.columnWidths || DEFAULT_COLUMN_WIDTHS,
+      hidden: Array.from(state.hiddenCols || [])
     }));
   } catch (_e) {}
+}
+
+function toggleColumnPickerPopover(ev) {
+  if (ev) ev.stopPropagation();
+  const pop = document.getElementById('column-picker-popover');
+  if (!pop) return;
+  const opening = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden', !opening);
+  if (opening) renderColumnPickerList();
+}
+
+function renderColumnPickerList() {
+  const box = document.getElementById('column-picker-list');
+  if (!box) return;
+  const { allOrder, hidden } = _getColumnLayout();
+  box.innerHTML = allOrder.map(k => {
+    const meta = COLUMN_META[k] || { label: k };
+    const checked = !hidden.has(k);
+    const lockName = (k === 'name');
+    return `
+      <label class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-blue-500/10 cursor-pointer select-none">
+        <input type="checkbox" ${checked ? 'checked' : ''} ${lockName ? 'disabled' : ''} onchange="toggleColumnVisibility('${k}', this.checked)" class="rounded border-slate-600 text-blue-600 cursor-pointer">
+        <span class="truncate font-medium">${escapeHtml(meta.label)}</span>
+      </label>`;
+  }).join('');
+}
+
+function toggleColumnVisibility(key, visible) {
+  if (key === 'name') return;
+  const { hidden } = _getColumnLayout();
+  if (visible) hidden.delete(key);
+  else hidden.add(key);
+  _saveColumnLayout();
+  renderResults();
+}
+
+function setColumnPreset(mode) {
+  _getColumnLayout();
+  if (mode === 'all') {
+    state.hiddenCols = new Set();
+  } else {
+    state.hiddenCols = new Set(DEFAULT_HIDDEN_COLS);
+  }
+  _saveColumnLayout();
+  renderColumnPickerList();
+  renderResults();
+  showToast(mode === 'all' ? 'Alle 9 Spalten (inkl. 7-Ordner) eingeblendet.' : 'Kompakte Übersicht aktiviert.', 'info');
 }
 
 function resetColumnLayout() {
   state.columnOrder = [...DEFAULT_COLUMN_ORDER];
   state.columnWidths = Object.assign({}, DEFAULT_COLUMN_WIDTHS);
+  state.hiddenCols = new Set(DEFAULT_HIDDEN_COLS);
   try {
     localStorage.removeItem(COLUMN_LAYOUT_STORAGE_KEY);
   } catch (_e) {}
+  renderColumnPickerList();
   renderResults();
-  showToast('↺ Spaltenreihenfolge & -breiten zurückgesetzt.', 'info');
+  showToast('↺ Spalten auf übersichtliches Standard-Layout zurückgesetzt.', 'info');
+}
+
+function autoFitColumnWidth(ev, key) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const { order, widths } = _getColumnLayout();
+  const colIdx = order.indexOf(key);
+  if (colIdx < 0) return;
+  const tdIndex = colIdx + 2; // 1 = checkbox
+  let maxW = 72;
+  const th = document.querySelector(`#results-thead th[data-col-key="${key}"]`);
+  if (th) maxW = Math.max(maxW, Math.ceil(th.scrollWidth) + 20);
+  const rows = document.querySelectorAll(`#results-tbody tr td:nth-child(${tdIndex})`);
+  const limit = Math.min(rows.length, 80);
+  for (let i = 0; i < limit; i++) {
+    const td = rows[i];
+    const txtLen = (td.textContent || '').trim().length;
+    const est = Math.min(520, Math.max(76, txtLen * 7.2 + 42));
+    maxW = Math.max(maxW, Math.ceil(est));
+  }
+  widths[key] = Math.min(520, Math.max(68, maxW));
+  _saveColumnLayout();
+  renderTableHeader();
 }
 
 function renderTableHeader() {
@@ -1362,7 +1481,7 @@ function renderTableHeader() {
         title="${meta.title} (Ziehen zum Verschieben · Rand ziehen für Breite)"
       >
         <span class="pointer-events-none">${meta.label} ${sortIconHtml}</span>
-        <span class="col-resize-handle" draggable="false" onmousedown="startColumnResize(event, '${key}')" onclick="event.stopPropagation()"></span>
+        <span class="col-resize-handle" draggable="false" onmousedown="startColumnResize(event, '${key}')" ondblclick="autoFitColumnWidth(event, '${key}')" onclick="event.stopPropagation()" title="Ziehen: Breite · Doppelklick: Optimalbreite"></span>
       </th>
     `;
   }).join('');
@@ -1407,13 +1526,13 @@ function onColDrop(e, targetKey) {
   e.currentTarget.classList.remove('th-drag-over');
   if (!_dragSourceColKey || _dragSourceColKey === targetKey) return;
 
-  const { order } = _getColumnLayout();
-  const fromIdx = order.indexOf(_dragSourceColKey);
-  const toIdx = order.indexOf(targetKey);
+  const { allOrder } = _getColumnLayout();
+  const fromIdx = allOrder.indexOf(_dragSourceColKey);
+  const toIdx = allOrder.indexOf(targetKey);
   if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
 
-  order.splice(fromIdx, 1);
-  order.splice(toIdx, 0, _dragSourceColKey);
+  allOrder.splice(fromIdx, 1);
+  allOrder.splice(toIdx, 0, _dragSourceColKey);
   _saveColumnLayout();
 
   state.justDraggedCol = true;
@@ -1555,12 +1674,59 @@ function renderResults() {
   if (state.viewMode === 'table') {
     tableWrapper.classList.remove('hidden');
     gridWrapper.classList.add('hidden');
+    if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+    const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
+    if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner(displayList);
     renderTableHeader();
     tbody.innerHTML = '';
 
     const { order } = _getColumnLayout();
 
-    state.currentFiles.forEach((file) => {
+    displayList.forEach((file) => {
+      if (file._isVirtualFolder) {
+        const row = document.createElement('tr');
+        row.className = 'result-row dsm-folder-row transition cursor-pointer select-none';
+        row.onclick = () => dsmNavigateToDir(file.path);
+        const escDir = escapeJs(file.path);
+        const thumbHtml = file._coverGif
+          ? `<img class="dsm-folder-thumb is-gif" src="${file._coverGif}" alt="" loading="lazy">`
+          : (file._tryCover
+              ? `<img class="dsm-folder-thumb" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-lg\\'></i>'">`
+              : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
+        const folderCells = order.map(k => {
+          switch (k) {
+            case 'name':
+              return `<td class="py-1.5 px-3 font-semibold text-slate-100 truncate" title="${escapeHtml(file.name)} (${file._count} Einträge)">
+                <span class="inline-flex items-center gap-2.5 max-w-full truncate">
+                  ${thumbHtml}
+                  <span class="truncate">${escapeHtml(file.name)}</span>
+                  <span class="text-[10.5px] font-semibold opacity-65 shrink-0">(${file._count})</span>
+                </span>
+              </td>`;
+            case 'ext':
+              return `<td class="py-1.5 px-2 text-center whitespace-nowrap"><span class="ext-badge text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">ORDNER</span></td>`;
+            case 'size':
+              return `<td class="py-1.5 px-2.5 text-right text-slate-300 font-mono text-[11px] whitespace-nowrap">${escapeHtml(file.size_formatted)}</td>`;
+            case 'modified':
+              return `<td class="py-1.5 px-2.5 text-center text-slate-400 whitespace-nowrap text-[11px]">${escapeHtml(file.modified_formatted || '—')}</td>`;
+            case 'folder':
+              return `<td class="py-1.5 px-3 text-slate-400 font-mono text-[11px] truncate">${escapeHtml(toGermanDisplayPath(file.folder || ''))}</td>`;
+            case 'actions':
+              return `<td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-end gap-0.5">
+                  <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
+                  <button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>
+                </div>
+              </td>`;
+            default:
+              return `<td class="py-1.5 px-2 text-center text-slate-500 text-[11px]">—</td>`;
+          }
+        }).join('');
+        row.innerHTML = `<td class="py-1.5 px-2 text-center" onclick="event.stopPropagation()"><input type="checkbox" ${dsmIsFolderFullySelected(file.path) ? 'checked' : ''} onchange="dsmToggleSelectFolderFiles('${escDir}', this.checked)" class="rounded border-slate-700 text-indigo-600 cursor-pointer" title="Alle Treffer in diesem Ordner auswählen"></td>` + folderCells;
+        tbody.appendChild(row);
+        return;
+      }
+
       const isSelected = state.selectedFilePaths.has(file.path);
       const isPreviewActive = state.activePreviewPath === file.path;
       const isDup = file.dup_status === 'Duplikat';
@@ -1820,6 +1986,9 @@ function handleResultRowClick(event, file) {
   }
 
   state.lastSelectedPath = file.path;
+  if (!state.previewVisible && window.innerWidth >= 1100) {
+    togglePreviewPane(true);
+  }
   selectPreviewRow(file);
 }
 
@@ -4173,6 +4342,11 @@ function togglePreviewPane(forceState = null) {
   const pane = document.getElementById('preview-pane');
   const splitter = document.getElementById('preview-splitter');
   const btn = document.getElementById('btn-toggle-preview');
+  if (!next) {
+    if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
+    if (typeof dsmMusicStop === 'function') dsmMusicStop();
+    if (pane) pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
+  }
   if (pane) pane.classList.toggle('hidden', !next);
   if (splitter) splitter.classList.toggle('hidden', !next);
   if (btn) btn.classList.toggle('active', next);
@@ -4190,11 +4364,13 @@ function selectPreviewRow(file) {
   state.activePreviewPath = file.path;
   // Zeilen-Highlight schnell aktualisieren ohne DOM komplett neu aufzubauen
   const rows = document.querySelectorAll('#results-tbody tr.result-row');
-  state.currentFiles.forEach((f, idx) => {
+  const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
+  displayList.forEach((f, idx) => {
     if (rows[idx]) {
       rows[idx].classList.toggle('active-preview-row', f.path === file.path);
     }
   });
+  if (typeof dsmUpdatePreviewNavHeader === 'function') dsmUpdatePreviewNavHeader();
   if (state.previewVisible) {
     loadPreviewPaneForPath(file.path, file);
   }
@@ -4215,8 +4391,20 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
   if (!stage) return;
   if (appBtn) appBtn.disabled = !path;
   if (expBtn) expBtn.disabled = !path;
+  if (typeof dsmUpdatePreviewNavHeader === 'function') dsmUpdatePreviewNavHeader();
 
   const fileObj = fileHint || state.currentFiles.find(f => f.path === path);
+  const extLow = ((fileObj && fileObj.ext) || (path.split('.').pop() || '')).toLowerCase().replace(/^\./, '');
+  const isImgNow = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(extLow);
+  const isAudNow = ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(extLow);
+  const isVidNow = ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v'].includes(extLow);
+
+  if (!isImgNow && typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
+  if (!isAudNow && typeof dsmMusicStop === 'function') dsmMusicStop();
+
+  const pane = document.getElementById('preview-pane');
+  if (pane && !isImgNow) pane.classList.remove('dsm-img-fs');
+
   if (fileObj) {
     if (nameEl) nameEl.textContent = fileObj.name || '';
     if (typeSizeEl) typeSizeEl.textContent = `${fileObj.ext || 'DATEI'} · ${fileObj.size_formatted || '—'}`;
@@ -4227,6 +4415,30 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
   }
 
   const reqSeq = ++_previewLoadSeq;
+
+  // Direktes Audio-Rendering ohne Verzögerung (sofortiges Abspielen!)
+  if (isAudNow) {
+    if (badgeEl) { badgeEl.textContent = `Audio (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
+    stage.classList.add('has-media');
+    dsmRenderAudioPreview(stage, path, fileObj, reqSeq);
+    return;
+  }
+
+  // Direktes Video-Rendering
+  if (isVidNow) {
+    if (badgeEl) { badgeEl.textContent = `Video (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
+    stage.classList.add('has-media');
+    dsmRenderVideoPreview(stage, path, fileObj);
+    return;
+  }
+
+  // Seidenweicher Bildwechsel ohne Zuckeln (altes Foto bleibt ruhig stehen bis das neue decodiert ist!)
+  if (isImgNow) {
+    stage.classList.add('has-media');
+    dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl);
+    return;
+  }
+
   stage.classList.remove('has-media');
   stage.innerHTML = `<div class="text-xs text-slate-400 py-8"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Vorschau...</div>`;
 
@@ -4251,9 +4463,14 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
     if (folderEl) folderEl.textContent = toGermanDisplayPath(info.folder || '');
 
     if (info.kind === 'image') {
-      const imgUrl = '/api/preview?path=' + encodeURIComponent(path);
       stage.classList.add('has-media');
-      stage.innerHTML = `<div class="preview-media-frame w-full h-full flex items-center justify-center p-2 overflow-hidden"><img src="${imgUrl}" alt="${escapeHtml(info.name)}" class="max-w-full max-h-full object-contain block mx-auto"></div>`;
+      dsmRenderImagePreview(stage, path, fileObj || info, reqSeq, badgeEl);
+    } else if (info.kind === 'audio') {
+      stage.classList.add('has-media');
+      dsmRenderAudioPreview(stage, path, fileObj || info, reqSeq);
+    } else if (info.kind === 'video') {
+      stage.classList.add('has-media');
+      dsmRenderVideoPreview(stage, path, fileObj || info);
     } else if (info.kind === 'pdf') {
       const pdfUrl = '/api/preview?path=' + encodeURIComponent(path);
       stage.classList.add('has-media');
@@ -5029,3 +5246,1019 @@ function updateQuickFiltersActiveBadge() {
     }
   });
 })();
+
+
+// ============================================================================
+// V1.8.0 MODUL: EXPLORER-ORDNER-NAVIGATION, ALBUM-/FOTO-BANNER,
+// MUSIK-PLAYER (AUTO-WEITER, SHUFFLE, REPEAT, COVER, VOLLBILD) &
+// FOTO-ZOOM / 5-SEK.-DIASHOW / VOLLBILD (ÜBERNOMMEN AUS WEB-VERSION)
+// ============================================================================
+
+const _dsmNav = {
+  rootDir: '',
+  curDir: '',
+  allLevels: false,
+  history: [],
+  histIdx: -1
+};
+
+const _dsmMusic = {
+  currentPath: '',
+  shuffle: false,
+  repeat: 'off', // 'off' | 'all' | 'one'
+  autoNext: true,
+  volume: 1,
+  autoPlayPending: false,
+  bound: false
+};
+
+let _dsmImgZoomCtrl = null;
+let _dsmImgSlideshowRunning = false;
+let _dsmImgSlideshowTimer = 0;
+let _dsmImgHudTimer = 0;
+
+function _dsmNormPath(p) {
+  if (!p) return '';
+  let s = String(p).replace(/\//g, '\\').trim();
+  while (s.length > 3 && s.endsWith('\\')) s = s.slice(0, -1);
+  return s;
+}
+
+function _dsmDirOf(file) {
+  if (!file) return '';
+  if (file.folder) return _dsmNormPath(file.folder);
+  const p = _dsmNormPath(file.path || '');
+  const idx = p.lastIndexOf('\\');
+  return idx > 2 ? p.slice(0, idx) : (idx === 2 ? p.slice(0, 3) : '');
+}
+
+function _dsmIsAudioFile(f) {
+  if (!f || f._isVirtualFolder || f.is_dir) return false;
+  const e = (f.ext || '').replace(/^\./, '').toLowerCase();
+  return f.category === 'audio' || ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(e);
+}
+
+function _dsmIsImageFile(f) {
+  if (!f || f._isVirtualFolder || f.is_dir) return false;
+  const e = (f.ext || '').replace(/^\./, '').toLowerCase();
+  return f.category === 'image' || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(e);
+}
+
+function _dsmCommonParentDir(files) {
+  if (!files || !files.length) return '';
+  const dirs = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    if (!f || f._isVirtualFolder) continue;
+    const d = _dsmDirOf(f);
+    if (d) dirs.push(d);
+    if (dirs.length >= 600) break;
+  }
+  if (!dirs.length) return '';
+  let commonParts = dirs[0].split('\\').filter(Boolean);
+  for (let i = 1; i < dirs.length && commonParts.length > 0; i++) {
+    const parts = dirs[i].split('\\').filter(Boolean);
+    let k = 0;
+    const lim = Math.min(commonParts.length, parts.length);
+    while (k < lim && commonParts[k].toLowerCase() === parts[k].toLowerCase()) k++;
+    commonParts = commonParts.slice(0, k);
+  }
+  if (!commonParts.length) return '';
+  if (commonParts.length === 1 && commonParts[0].endsWith(':')) return commonParts[0] + '\\';
+  return commonParts.join('\\');
+}
+
+function dsmInitFolderNavFromResults() {
+  const files = state.currentFiles || [];
+  const root = _dsmCommonParentDir(files);
+  _dsmNav.rootDir = root;
+  _dsmNav.curDir = root;
+  // Standardmäßig Ordner-Ansicht zeigen (wie Dokumenten-Suche Pro Web), sobald Unterordner existieren!
+  _dsmNav.allLevels = false;
+  _dsmNav.history = [{ dir: root, allLevels: false }];
+  _dsmNav.histIdx = 0;
+}
+
+function _dsmPushNav(dir, allLevels) {
+  const norm = _dsmNormPath(dir);
+  const cur = _dsmNav.history[_dsmNav.histIdx];
+  if (cur && cur.dir.toLowerCase() === norm.toLowerCase() && cur.allLevels === allLevels) return;
+  _dsmNav.history = _dsmNav.history.slice(0, _dsmNav.histIdx + 1);
+  _dsmNav.history.push({ dir: norm, allLevels: Boolean(allLevels) });
+  _dsmNav.histIdx = _dsmNav.history.length - 1;
+  _dsmNav.curDir = norm;
+  _dsmNav.allLevels = Boolean(allLevels);
+}
+
+function dsmNavigateToDir(dirPath) {
+  _dsmPushNav(dirPath, false);
+  renderResults();
+}
+
+function dsmToggleAllLevels() {
+  _dsmPushNav(_dsmNav.curDir, !_dsmNav.allLevels);
+  renderResults();
+}
+
+function dsmNavHistory(delta) {
+  const nextIdx = _dsmNav.histIdx + delta;
+  if (nextIdx < 0 || nextIdx >= _dsmNav.history.length) return;
+  _dsmNav.histIdx = nextIdx;
+  const entry = _dsmNav.history[nextIdx];
+  _dsmNav.curDir = entry.dir;
+  _dsmNav.allLevels = entry.allLevels;
+  renderResults();
+}
+
+function dsmNavUp() {
+  const cur = _dsmNormPath(_dsmNav.curDir);
+  if (!cur) return;
+  const rootLow = _dsmNormPath(_dsmNav.rootDir).toLowerCase();
+  if (rootLow && cur.toLowerCase() === rootLow) return;
+  const idx = cur.lastIndexOf('\\');
+  const parent = idx > 2 ? cur.slice(0, idx) : (idx === 2 ? cur.slice(0, 3) : '');
+  if (rootLow && parent && !parent.toLowerCase().startsWith(rootLow)) {
+    dsmNavigateToDir(_dsmNav.rootDir);
+  } else {
+    dsmNavigateToDir(parent);
+  }
+}
+
+function _dsmGetFilesInScope(dirPath, includeSubs) {
+  const all = state.currentFiles || [];
+  const norm = _dsmNormPath(dirPath);
+  if (!norm) return all;
+  const normLow = norm.toLowerCase();
+  const prefix = normLow.endsWith('\\') ? normLow : (normLow + '\\');
+  return all.filter(f => {
+    const fd = _dsmDirOf(f).toLowerCase();
+    if (includeSubs) return fd === normLow || fd.startsWith(prefix);
+    return fd === normLow;
+  });
+}
+
+function dsmGetDisplayRows() {
+  const all = state.currentFiles || [];
+  if (!all.length) return [];
+  const cur = _dsmNormPath(_dsmNav.curDir);
+  const curLow = cur.toLowerCase();
+  const curPrefix = cur ? (curLow.endsWith('\\') ? curLow : (curLow + '\\')) : '';
+
+  if (_dsmNav.allLevels) {
+    return _dsmGetFilesInScope(cur, true);
+  }
+
+  const directFiles = [];
+  const childMap = new Map();
+
+  for (let i = 0; i < all.length; i++) {
+    const f = all[i];
+    const fd = _dsmDirOf(f);
+    const fdLow = fd.toLowerCase();
+
+    if (!cur) {
+      // Mehrere Laufwerke (z. B. C:\ und D:\): oberste Ebene = Laufwerke
+      const drive = fd.slice(0, 3);
+      const drvKey = drive.toLowerCase();
+      if (!childMap.has(drvKey)) {
+        childMap.set(drvKey, {
+          _isVirtualFolder: true,
+          path: drive,
+          name: drive,
+          folder: 'Dieser PC',
+          _count: 0,
+          size: 0,
+          _hasDirectAudio: false,
+          _hasSubAudio: false,
+          _maxMtime: 0,
+          _modStr: ''
+        });
+      }
+      const g = childMap.get(drvKey);
+      g._count += 1;
+      g.size += (f.size || 0);
+      if (_dsmIsAudioFile(f)) g._hasSubAudio = true;
+      if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
+      continue;
+    }
+
+    if (fdLow === curLow) {
+      directFiles.push(f);
+    } else if (fdLow.startsWith(curPrefix)) {
+      const rest = fd.slice(curPrefix.length);
+      const slashIdx = rest.indexOf('\\');
+      const seg = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+      if (!seg) { directFiles.push(f); continue; }
+      const childPath = (cur.endsWith('\\') ? cur : (cur + '\\')) + seg;
+      const key = childPath.toLowerCase();
+      if (!childMap.has(key)) {
+        childMap.set(key, {
+          _isVirtualFolder: true,
+          path: childPath,
+          name: seg,
+          folder: cur,
+          _count: 0,
+          size: 0,
+          _hasDirectAudio: false,
+          _hasSubAudio: false,
+          _maxMtime: 0,
+          _modStr: ''
+        });
+      }
+      const g = childMap.get(key);
+      g._count += 1;
+      g.size += (f.size || 0);
+      if (_dsmIsAudioFile(f)) {
+        if (slashIdx < 0) g._hasDirectAudio = true;
+        else g._hasSubAudio = true;
+      }
+      if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
+    }
+  }
+
+  // Begleitdateien (.jpg, .nfo, .m3u, .sfv, .cue, .log) in reinen Musik-Alben ausblenden (im "Alle"-Modus)
+  let filteredDirect = directFiles;
+  if (state.currentCategory === 'all' && directFiles.length > 0 && childMap.size === 0) {
+    const audioCnt = directFiles.filter(_dsmIsAudioFile).length;
+    if (audioCnt > 0) {
+      const sidecarExts = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'nfo', 'm3u', 'm3u8', 'sfv', 'cue', 'log', 'ini', 'txt', 'md5']);
+      const kept = directFiles.filter(f => !sidecarExts.has((f.ext || '').replace(/^\./, '').toLowerCase()));
+      if (kept.length === audioCnt) filteredDirect = kept;
+    }
+  }
+
+  const folders = Array.from(childMap.values()).map(g => {
+    g.size_formatted = typeof formatBytes === 'function' ? formatBytes(g.size) : `${g.size} B`;
+    g.modified_formatted = g._modStr || '—';
+    // Übergeordneter Musik-Sammelordner (wie 1_Music) -> Astronauten-GIF! Einzelnes Album -> Ordner-Cover!
+    if (!g._hasDirectAudio && g._hasSubAudio) {
+      g._coverGif = '/static/music-folder.gif';
+    } else if (g._hasDirectAudio) {
+      g._tryCover = true;
+    }
+    return g;
+  });
+
+  const dir = state.sortAsc ? 1 : -1;
+  folders.sort((a, b) => {
+    if (state.sortCol === 'size') return (a.size - b.size) * dir;
+    if (state.sortCol === 'modified') return (a._maxMtime - b._maxMtime) * dir;
+    return a.name.localeCompare(b.name, 'de', { sensitivity: 'base', numeric: true }) * dir;
+  });
+
+  return [...folders, ...filteredDirect];
+}
+
+function dsmIsFolderFullySelected(dirPath) {
+  const files = _dsmGetFilesInScope(dirPath, true);
+  return files.length > 0 && files.every(f => state.selectedFilePaths.has(f.path));
+}
+
+function dsmToggleSelectFolderFiles(dirPath, checked) {
+  const files = _dsmGetFilesInScope(dirPath, true);
+  files.forEach(f => {
+    if (checked) state.selectedFilePaths.add(f.path);
+    else state.selectedFilePaths.delete(f.path);
+  });
+  updateSelectedCounter();
+  renderResults();
+}
+
+function dsmRenderExplorerNavBar() {
+  const bar = document.getElementById('explorer-nav-bar');
+  const bcEl = document.getElementById('dsm-breadcrumbs');
+  const subRow = document.getElementById('explorer-subfolders-row');
+  const btnBack = document.getElementById('btn-nav-back');
+  const btnFwd = document.getElementById('btn-nav-fwd');
+  const btnUp = document.getElementById('btn-nav-up');
+  if (!bar || !bcEl) return;
+
+  if (!state.currentFiles || state.currentFiles.length === 0) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+
+  if (btnBack) btnBack.disabled = _dsmNav.histIdx <= 0;
+  if (btnFwd) btnFwd.disabled = _dsmNav.histIdx >= _dsmNav.history.length - 1;
+  const curNorm = _dsmNormPath(_dsmNav.curDir);
+  const rootNorm = _dsmNormPath(_dsmNav.rootDir);
+  if (btnUp) btnUp.disabled = !curNorm || (rootNorm && curNorm.toLowerCase() === rootNorm.toLowerCase());
+
+  // Explorer-Breadcrumbs rendern
+  const crumbs = [];
+  if (!curNorm) {
+    crumbs.push(`<button type="button" class="dsm-crumb-btn is-current" onclick="dsmNavigateToDir('')"><i class="fa-solid fa-desktop text-blue-400"></i> Dieser PC</button>`);
+  } else {
+    const segs = curNorm.split('\\').filter(Boolean);
+    const rootLow = rootNorm.toLowerCase();
+    crumbs.push(`<span class="dsm-crumb-btn" style="cursor:default; opacity:0.8;"><i class="fa-solid fa-desktop text-blue-400"></i> Dieser PC</span>`);
+    let acc = '';
+    segs.forEach((seg, idx) => {
+      acc = idx === 0 && seg.endsWith(':') ? (seg + '\\') : (acc ? (acc.endsWith('\\') ? acc + seg : acc + '\\' + seg) : seg);
+      const isLast = idx === segs.length - 1;
+      const disp = typeof toGermanDisplayPath === 'function' ? toGermanDisplayPath(seg) : seg;
+      const canClick = !rootLow || acc.toLowerCase().startsWith(rootLow);
+      crumbs.push(`<span class="dsm-crumb-sep">›</span>`);
+      if (canClick) {
+        crumbs.push(`<button type="button" class="dsm-crumb-btn ${isLast ? 'is-current' : ''}" onclick="dsmNavigateToDir('${escapeJs(acc)}')">${escapeHtml(disp)}</button>`);
+      } else {
+        crumbs.push(`<span class="dsm-crumb-btn" style="cursor:default; opacity:0.68;">${escapeHtml(disp)}</span>`);
+      }
+    });
+  }
+  bcEl.innerHTML = crumbs.join('');
+
+  // Unterordner-Chips (auf Basis des aktuellen Ordners oder seiner Geschwister, plus "Alle Ebenen" ganz rechts!)
+  if (subRow) {
+    const parentForChips = (() => {
+      // Wenn im aktuellen Ordner noch Unterordner liegen -> diese zeigen; sonst Geschwister-Ordner des Elternordners zeigen!
+      const childCheck = new Set();
+      const curLow = curNorm.toLowerCase();
+      const curPfx = curNorm ? (curLow.endsWith('\\') ? curLow : curLow + '\\') : '';
+      (state.currentFiles || []).forEach(f => {
+        const fd = _dsmDirOf(f).toLowerCase();
+        if (curPfx && fd.startsWith(curPfx)) {
+          const rest = _dsmDirOf(f).slice(curPfx.length);
+          const s = rest.split('\\')[0];
+          if (s) childCheck.add(s);
+        }
+      });
+      if (childCheck.size > 0 || !curNorm || (rootNorm && curLow === rootNorm.toLowerCase())) {
+        return curNorm;
+      }
+      const idx = curNorm.lastIndexOf('\\');
+      return idx > 2 ? curNorm.slice(0, idx) : rootNorm;
+    })();
+
+    const chipMap = new Map();
+    const pLow = _dsmNormPath(parentForChips).toLowerCase();
+    const pPfx = parentForChips ? (pLow.endsWith('\\') ? pLow : pLow + '\\') : '';
+    (state.currentFiles || []).forEach(f => {
+      const fd = _dsmDirOf(f);
+      const fdLow = fd.toLowerCase();
+      if (!parentForChips) {
+        const drv = fd.slice(0, 3);
+        const k = drv.toLowerCase();
+        chipMap.set(k, { path: drv, name: drv, cnt: (chipMap.get(k)?.cnt || 0) + 1 });
+      } else if (fdLow.startsWith(pPfx)) {
+        const rest = fd.slice(pPfx.length);
+        const seg = rest.split('\\')[0];
+        if (!seg) return;
+        const cp = (parentForChips.endsWith('\\') ? parentForChips : parentForChips + '\\') + seg;
+        const k = cp.toLowerCase();
+        chipMap.set(k, { path: cp, name: seg, cnt: (chipMap.get(k)?.cnt || 0) + 1 });
+      }
+    });
+
+    const chips = Array.from(chipMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base', numeric: true }));
+    if (chips.length > 0 || _dsmNav.allLevels) {
+      const maxShow = 24;
+      const htmlChips = chips.slice(0, maxShow).map(c => {
+        const active = !_dsmNav.allLevels && c.path.toLowerCase() === curNorm.toLowerCase();
+        return `<button type="button" class="dsm-subchip ${active ? 'active' : ''}" onclick="dsmNavigateToDir('${escapeJs(c.path)}')" title="${escapeHtml(c.name)} (${c.cnt})"><i class="fa-solid fa-folder text-amber-400 text-[11px]"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button>`;
+      }).join('');
+      const moreChip = chips.length > maxShow ? `<span class="text-[11px] text-slate-400 px-1">+${chips.length - maxShow} weitere</span>` : '';
+      const allBtn = `<button type="button" class="dsm-subchip dsm-subchip-all ${_dsmNav.allLevels ? 'active' : ''}" onclick="dsmToggleAllLevels()" title="Alle Treffer aus allen Unterordnern flach auflisten"><i class="fa-solid fa-layer-group text-[11px]"></i><span>Alle Ebenen (${_dsmGetFilesInScope(curNorm, true).length})</span></button>`;
+      subRow.innerHTML = htmlChips + moreChip + allBtn;
+      subRow.classList.remove('hidden');
+    } else {
+      subRow.classList.add('hidden');
+      subRow.innerHTML = '';
+    }
+  }
+}
+
+function dsmOpenCurrentDirInExplorer() {
+  const dir = _dsmNormPath(_dsmNav.curDir);
+  if (!dir) { showToast('Kein konkreter Ordner aktiv.', 'info'); return; }
+  openFolder(dir);
+}
+
+function dsmCopyCurrentDirPath() {
+  const dir = _dsmNormPath(_dsmNav.curDir);
+  if (!dir) { showToast('Kein Ordnerpfad vorhanden.', 'info'); return; }
+  const disp = typeof toGermanDisplayPath === 'function' ? toGermanDisplayPath(dir) : dir;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(dir).then(() => showToast(`📋 Pfad kopiert: ${disp}`, 'success')).catch(() => showToast(dir, 'info'));
+  } else {
+    showToast(dir, 'info');
+  }
+}
+
+// ============================================================================
+// ALBUM-BANNER (▶ Abspielen) & FOTO-DIASHOW-BANNER (▶ Diashow starten)
+// ============================================================================
+function dsmRenderMediaBanner(displayList) {
+  const banner = document.getElementById('results-media-banner');
+  if (!banner) return;
+  const rows = displayList || [];
+  const hasFolders = rows.some(x => x._isVirtualFolder || x.is_dir);
+  const audioFiles = rows.filter(_dsmIsAudioFile);
+  const imageFiles = rows.filter(_dsmIsImageFile);
+  const curName = _dsmNormPath(_dsmNav.curDir).split('\\').filter(Boolean).pop() || 'Ergebnisse';
+
+  // 1) Reines Musik-Album oder Musik-Sammlung -> Album-Banner mit Cover & "▶ Abspielen"
+  if (!hasFolders && audioFiles.length > 0 && audioFiles.length === rows.length) {
+    const uniqueDirs = new Set(audioFiles.map(f => _dsmDirOf(f).toLowerCase()));
+    const isMixed = uniqueDirs.size > 1;
+    const totalBytes = audioFiles.reduce((s, f) => s + (f.size || 0), 0);
+    const coverSrc = isMixed
+      ? '/static/music-folder.gif'
+      : `/api/audio-cover?path=${encodeURIComponent(audioFiles[0].path)}`;
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <img id="dsm-album-banner-img" class="dsm-banner-img ${isMixed ? 'is-gif' : ''}" src="${coverSrc}" alt="Album" onclick="dsmStartAlbumPlayback()" onerror="this.src='/static/default-cover.gif'; this.classList.add('is-gif');">
+      <div class="flex-1 min-w-0">
+        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+        <div class="dsm-banner-sub">${audioFiles.length} Titel · ${formatBytes(totalBytes)}</div>
+      </div>
+      <button type="button" onclick="dsmStartAlbumPlayback()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+        <i class="fa-solid fa-play"></i><span>Abspielen</span>
+      </button>`;
+    return;
+  }
+
+  // 2) Fotoliste (>= 2 Bilder) -> Foto-Diashow-Banner mit "▶ Diashow starten"
+  if (!hasFolders && imageFiles.length >= 2) {
+    const selImgs = imageFiles.filter(f => state.selectedFilePaths.has(f.path));
+    const useSel = selImgs.length >= 2 && selImgs.length < imageFiles.length;
+    const target = useSel ? selImgs : imageFiles;
+    const totalBytes = target.reduce((s, f) => s + (f.size || 0), 0);
+    const btnLbl = useSel ? `Diashow (${selImgs.length} gewählt)` : 'Diashow starten';
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div onclick="dsmStartPhotoSlideshowFromList()" class="w-14 h-14 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-2xl shrink-0 cursor-pointer shadow-md">🖼️</div>
+      <div class="flex-1 min-w-0">
+        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+        <div class="dsm-banner-sub">${target.length} Fotos · ${formatBytes(totalBytes)}${useSel ? ' (Auswahl)' : ''}</div>
+      </div>
+      <button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+        <i class="fa-solid fa-play"></i><span>${btnLbl}</span>
+      </button>`;
+    return;
+  }
+
+  banner.classList.add('hidden');
+  banner.innerHTML = '';
+}
+
+function dsmStartAlbumPlayback() {
+  const rows = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  if (!rows.length) return;
+  _dsmMusic.autoPlayPending = true;
+  if (!state.previewVisible) togglePreviewPane(true);
+  selectPreviewRow(rows[0]);
+}
+
+function _dsmGetSlideshowPool() {
+  const allImgs = dsmGetDisplayRows().filter(_dsmIsImageFile);
+  const selImgs = allImgs.filter(f => state.selectedFilePaths.has(f.path));
+  return (selImgs.length >= 2 && selImgs.length < allImgs.length) ? selImgs : allImgs;
+}
+
+function dsmStartPhotoSlideshowFromList() {
+  const imgs = _dsmGetSlideshowPool();
+  if (!imgs.length) return;
+  if (!state.previewVisible) togglePreviewPane(true);
+  _dsmImgSlideshowRunning = true;
+  const pane = document.getElementById('preview-pane');
+  if (pane) pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+  _dsmPokeSlideshowHud();
+  selectPreviewRow(imgs[0]);
+}
+
+// ============================================================================
+// VORSCHAU-NAVIGATION (◀ / ▶) & VOLLBILD
+// ============================================================================
+function _dsmPreviewableFiles() {
+  return dsmGetDisplayRows().filter(f => f && !f._isVirtualFolder && !f.is_dir);
+}
+
+function dsmUpdatePreviewNavHeader() {
+  const prevBtn = document.getElementById('btn-preview-prev');
+  const nextBtn = document.getElementById('btn-preview-next');
+  const posEl = document.getElementById('preview-pane-pos');
+  const list = _dsmPreviewableFiles();
+  const idx = list.findIndex(f => f.path === state.activePreviewPath);
+  if (posEl) posEl.textContent = (idx >= 0) ? `${idx + 1} / ${list.length}` : '—';
+  if (prevBtn) prevBtn.disabled = idx <= 0;
+  if (nextBtn) nextBtn.disabled = idx < 0 || idx >= list.length - 1;
+}
+
+function dsmStepPreview(delta) {
+  const list = _dsmPreviewableFiles();
+  if (!list.length) return;
+  const idx = list.findIndex(f => f.path === state.activePreviewPath);
+  const nextIdx = idx < 0 ? 0 : Math.max(0, Math.min(list.length - 1, idx + delta));
+  if (nextIdx === idx) return;
+  if (_dsmIsAudioFile(list[nextIdx])) {
+    const a = document.getElementById('dsm-global-audio');
+    if (a && !a.paused && !a.ended) _dsmMusic.autoPlayPending = true;
+  }
+  selectPreviewRow(list[nextIdx]);
+}
+
+function dsmTogglePreviewFullscreen(forceClose = false) {
+  const pane = document.getElementById('preview-pane');
+  if (!pane) return;
+  const next = forceClose ? false : !pane.classList.contains('dsm-fullscreen');
+  pane.classList.toggle('dsm-fullscreen', next);
+  if (!next) {
+    dsmStopImageSlideshow();
+    pane.classList.remove('dsm-img-fs');
+  }
+  _dsmRefreshOverlayIcons();
+  if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
+    requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
+  }
+}
+
+function _dsmRefreshOverlayIcons() {
+  const pane = document.getElementById('preview-pane');
+  const isFs = !!(pane && pane.classList.contains('dsm-fullscreen'));
+  const fsSvg = isFs
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+  ['dsm-mp-fs-btn', 'dsm-img-fs-btn'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) {
+      b.innerHTML = fsSvg;
+      b.title = isFs ? 'Vollbild beenden (Esc)' : 'Vollbild';
+    }
+  });
+  const ssBtn = document.getElementById('dsm-img-ss-btn');
+  if (ssBtn) {
+    ssBtn.classList.toggle('active', _dsmImgSlideshowRunning);
+    ssBtn.title = _dsmImgSlideshowRunning ? 'Diashow stoppen' : 'Diashow starten (5 Sek., Vollbild)';
+    ssBtn.innerHTML = _dsmImgSlideshowRunning
+      ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
+      : '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.86-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>';
+  }
+}
+
+// ============================================================================
+// MODERNER MUSIK-PLAYER (AUTO-WEITER, SHUFFLE, REPEAT, COVER, GIF, VOLLBILD)
+// ============================================================================
+function _dsmAudioEl() {
+  const el = document.getElementById('dsm-global-audio');
+  if (el && !_dsmMusic.bound) {
+    _dsmMusic.bound = true;
+    el.volume = _dsmMusic.volume;
+    el.addEventListener('timeupdate', _dsmSyncMusicUi);
+    el.addEventListener('loadedmetadata', _dsmSyncMusicUi);
+    el.addEventListener('play', _dsmSyncMusicUi);
+    el.addEventListener('pause', _dsmSyncMusicUi);
+    el.addEventListener('ended', () => {
+      if (_dsmMusic.repeat === 'one') {
+        el.currentTime = 0;
+        el.play().catch(() => {});
+        return;
+      }
+      if (_dsmMusic.autoNext || _dsmMusic.repeat === 'all') {
+        dsmMusicStep(1, false);
+      } else {
+        _dsmSyncMusicUi();
+      }
+    });
+  }
+  return el;
+}
+
+function dsmIsAudioActive() {
+  return !!document.getElementById('dsm-mp-card');
+}
+
+function dsmMusicStop() {
+  const el = document.getElementById('dsm-global-audio');
+  if (el) {
+    try { el.pause(); } catch (_) {}
+  }
+  _dsmMusic.currentPath = '';
+}
+
+function _dsmFmtSec(s) {
+  if (!Number.isFinite(s) || s < 0) return '0:00';
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function _dsmSyncMusicUi() {
+  const el = document.getElementById('dsm-global-audio');
+  if (!el || !document.getElementById('dsm-mp-card')) return;
+  const playing = !el.paused && !el.ended;
+  const playBtn = document.getElementById('dsm-mp-play');
+  if (playBtn) {
+    playBtn.innerHTML = playing
+      ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
+      : '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.86-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>';
+  }
+  const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+  const cur = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+  const seek = document.getElementById('dsm-mp-seek');
+  if (seek && dur > 0) seek.value = Math.round((cur / dur) * 1000);
+  const cEl = document.getElementById('dsm-mp-cur');
+  const dEl = document.getElementById('dsm-mp-dur');
+  if (cEl) cEl.textContent = _dsmFmtSec(cur);
+  if (dEl) dEl.textContent = dur > 0 ? _dsmFmtSec(dur) : '--:--';
+
+  // Ersatz-GIF animiert bei Play, Standbild-Canvas bei Pause!
+  const gifImg = document.getElementById('dsm-mp-gif-img');
+  const gifCvs = document.getElementById('dsm-mp-gif-still');
+  if (gifImg && gifCvs) {
+    if (playing) {
+      gifImg.style.display = 'block';
+      gifCvs.style.display = 'none';
+    } else if (gifImg.complete && gifImg.naturalWidth > 0) {
+      try {
+        gifCvs.width = gifImg.naturalWidth;
+        gifCvs.height = gifImg.naturalHeight;
+        gifCvs.getContext('2d').drawImage(gifImg, 0, 0);
+        gifImg.style.display = 'none';
+        gifCvs.style.display = 'block';
+      } catch (_) {}
+    }
+  }
+}
+
+function dsmRenderAudioPreview(stage, path, fileObj, reqSeq) {
+  const audioEl = _dsmAudioEl();
+  const streamUrl = '/api/preview?path=' + encodeURIComponent(path);
+  const autoPlay = _dsmMusic.autoPlayPending;
+  _dsmMusic.autoPlayPending = false;
+  if (audioEl) {
+    if (_dsmMusic.currentPath !== path) {
+      _dsmMusic.currentPath = path;
+      audioEl.src = streamUrl;
+      audioEl.load();
+      if (autoPlay) audioEl.play().catch(() => {});
+    } else if (autoPlay && audioEl.paused) {
+      audioEl.play().catch(() => {});
+    }
+  }
+
+  const audioList = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  const trackIdx = audioList.findIndex(f => f.path === path);
+  const trackBadge = (trackIdx >= 0 && audioList.length > 1) ? `<span class="dsm-mp-track-badge">Titel ${trackIdx + 1} / ${audioList.length}</span>` : '';
+  const rawName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
+  const cleanTitle = rawName.replace(/\.[^.]+$/, '');
+  const folderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
+  const volPct = Math.round((audioEl ? audioEl.volume : _dsmMusic.volume) * 100);
+
+  stage.innerHTML = `
+    <div id="dsm-mp-card" class="dsm-mp-card">
+      <div class="dsm-float-btns">
+        <button id="dsm-mp-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
+      </div>
+      <div id="dsm-mp-cover-slot" class="dsm-mp-cover-wrap" ondblclick="dsmTogglePreviewFullscreen()">
+        <div style="width:100%; height:100%; border-radius:14px; background:rgba(148,163,184,0.12);"></div>
+      </div>
+      <div class="dsm-mp-meta">
+        <div class="dsm-mp-title">${escapeHtml(cleanTitle)}</div>
+        <div class="dsm-mp-sub">
+          ${trackBadge}
+          ${folderName ? `<span>📁 ${escapeHtml(folderName)}</span>` : ''}
+        </div>
+      </div>
+      <div class="dsm-mp-progress">
+        <input id="dsm-mp-seek" class="dsm-mp-seek" type="range" min="0" max="1000" value="0" oninput="dsmMusicSeek(this.value)">
+        <div class="dsm-mp-times">
+          <span id="dsm-mp-cur">0:00</span>
+          <span id="dsm-mp-dur">--:--</span>
+        </div>
+      </div>
+      <div class="dsm-mp-controls">
+        <button id="dsm-mp-shuffle" type="button" class="dsm-mp-btn ${_dsmMusic.shuffle ? 'on' : ''}" onclick="dsmMusicToggleShuffle()" title="Zufallswiedergabe"><i class="fa-solid fa-shuffle text-xs"></i></button>
+        <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel / Neustart"><i class="fa-solid fa-backward-step text-sm"></i></button>
+        <button id="dsm-mp-play" type="button" class="dsm-mp-play" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause (Leertaste)"></button>
+        <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step text-sm"></i></button>
+        <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
+      </div>
+      <div class="dsm-mp-extras">
+        <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
+        <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
+        <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
+        <div class="inline-flex items-center gap-1.5 ml-1">
+          <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
+          <input type="range" min="0" max="100" value="${volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
+        </div>
+      </div>
+    </div>`;
+
+  _dsmRefreshOverlayIcons();
+  _dsmSyncMusicUi();
+
+  // Cover asynchron prüfen -> echtes MP3/FLAC/Ordner-Cover, erst wenn keines existiert -> default-cover.gif!
+  fetch('/api/audio-cover?path=' + encodeURIComponent(path)).then(r => {
+    if (reqSeq !== _previewLoadSeq) return;
+    const slot = document.getElementById('dsm-mp-cover-slot');
+    if (!slot) return;
+    if (r.status === 200) {
+      slot.innerHTML = `<img class="dsm-mp-cover-img" src="/api/audio-cover?path=${encodeURIComponent(path)}" alt="Cover">`;
+    } else {
+      slot.innerHTML = `<div class="dsm-mp-cover-gif"><img id="dsm-mp-gif-img" src="/static/default-cover.gif" alt="Musik" onload="_dsmSyncMusicUi()"><canvas id="dsm-mp-gif-still" style="display:none;"></canvas></div>`;
+      _dsmSyncMusicUi();
+    }
+  }).catch(() => {});
+}
+
+function dsmMusicTogglePlay() {
+  const el = _dsmAudioEl();
+  if (!el) return;
+  if (el.paused) el.play().catch(() => {});
+  else el.pause();
+}
+
+function dsmMusicStep(delta, manual) {
+  const list = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  if (!list.length) return;
+  const el = _dsmAudioEl();
+  if (manual && delta < 0 && el && el.currentTime > 3) {
+    el.currentTime = 0;
+    _dsmSyncMusicUi();
+    return;
+  }
+  const idx = list.findIndex(f => f.path === _dsmMusic.currentPath);
+  let nextIdx = 0;
+  if (_dsmMusic.shuffle && list.length > 1) {
+    do { nextIdx = Math.floor(Math.random() * list.length); } while (nextIdx === idx);
+  } else {
+    nextIdx = idx + delta;
+    if (nextIdx >= list.length) {
+      if (_dsmMusic.repeat === 'all' || manual) nextIdx = 0;
+      else return;
+    } else if (nextIdx < 0) {
+      nextIdx = list.length - 1;
+    }
+  }
+  _dsmMusic.autoPlayPending = true;
+  selectPreviewRow(list[nextIdx]);
+}
+
+function dsmMusicToggleShuffle() {
+  _dsmMusic.shuffle = !_dsmMusic.shuffle;
+  const b = document.getElementById('dsm-mp-shuffle');
+  if (b) b.classList.toggle('on', _dsmMusic.shuffle);
+}
+
+function dsmMusicCycleRepeat() {
+  const modes = ['off', 'all', 'one'];
+  _dsmMusic.repeat = modes[(modes.indexOf(_dsmMusic.repeat) + 1) % modes.length];
+  const b = document.getElementById('dsm-mp-repeat');
+  if (b) {
+    b.classList.toggle('on', _dsmMusic.repeat !== 'off');
+    b.innerHTML = _dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>';
+  }
+}
+
+function dsmMusicToggleAutoNext() {
+  _dsmMusic.autoNext = !_dsmMusic.autoNext;
+  const b = document.getElementById('dsm-mp-autonext');
+  if (b) {
+    b.classList.toggle('on', _dsmMusic.autoNext);
+    b.textContent = `⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}`;
+  }
+}
+
+function dsmMusicSkip(sec) {
+  const el = _dsmAudioEl();
+  if (!el || !Number.isFinite(el.duration)) return;
+  el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + sec));
+  _dsmSyncMusicUi();
+}
+
+function dsmMusicSeek(val) {
+  const el = _dsmAudioEl();
+  if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+  el.currentTime = (Number(val) / 1000) * el.duration;
+  _dsmSyncMusicUi();
+}
+
+function dsmMusicSetVol(val) {
+  const v = Math.max(0, Math.min(1, Number(val) / 100));
+  _dsmMusic.volume = v;
+  const el = _dsmAudioEl();
+  if (el) el.volume = v;
+}
+
+// ============================================================================
+// FOTO-VIEWER (ZOOM, DRAG, 5-SEK.-DIASHOW OHNE ZUCKELN, RANDLOSES VOLLBILD)
+// ============================================================================
+function _dsmPokeSlideshowHud() {
+  const pane = document.getElementById('preview-pane');
+  if (!pane || !_dsmImgSlideshowRunning) return;
+  pane.classList.remove('dsm-ss-hud-hidden');
+  clearTimeout(_dsmImgHudTimer);
+  _dsmImgHudTimer = setTimeout(() => {
+    if (_dsmImgSlideshowRunning) pane.classList.add('dsm-ss-hud-hidden');
+  }, 2400);
+}
+
+function _dsmScheduleSlideshowNext() {
+  clearTimeout(_dsmImgSlideshowTimer);
+  _dsmImgSlideshowTimer = 0;
+  if (!_dsmImgSlideshowRunning) return;
+  _dsmImgSlideshowTimer = setTimeout(() => {
+    if (!_dsmImgSlideshowRunning) return;
+    const imgs = _dsmGetSlideshowPool();
+    if (imgs.length < 2) { dsmStopImageSlideshow(); return; }
+    const idx = imgs.findIndex(f => f.path === state.activePreviewPath);
+    selectPreviewRow(imgs[(idx + 1) % imgs.length]);
+  }, 5000);
+}
+
+function dsmStopImageSlideshow() {
+  _dsmImgSlideshowRunning = false;
+  clearTimeout(_dsmImgSlideshowTimer);
+  _dsmImgSlideshowTimer = 0;
+  clearTimeout(_dsmImgHudTimer);
+  const pane = document.getElementById('preview-pane');
+  if (pane) pane.classList.remove('dsm-slideshow-active', 'dsm-ss-hud-hidden');
+  _dsmRefreshOverlayIcons();
+}
+
+function dsmToggleImageSlideshow() {
+  if (_dsmImgSlideshowRunning) {
+    dsmStopImageSlideshow();
+    return;
+  }
+  const imgs = _dsmGetSlideshowPool();
+  if (imgs.length < 2) {
+    showToast('Mindestens 2 Bilder im aktuellen Ordner für Diashow nötig.', 'info');
+    return;
+  }
+  _dsmImgSlideshowRunning = true;
+  const pane = document.getElementById('preview-pane');
+  if (pane) pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+  _dsmRefreshOverlayIcons();
+  _dsmPokeSlideshowHud();
+  if (_dsmImgZoomCtrl) requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
+  _dsmScheduleSlideshowNext();
+}
+
+async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl) {
+  const imgUrl = '/api/preview?path=' + encodeURIComponent(path);
+  // Neues Bild vordecodieren, während das alte Foto ruhig stehen bleibt (kein Zuckeln!)
+  const metaSize = await new Promise(resolve => {
+    const pre = new Image();
+    pre.onload = () => {
+      const dims = { w: pre.naturalWidth || 0, h: pre.naturalHeight || 0 };
+      if (typeof pre.decode === 'function') pre.decode().then(() => resolve(dims), () => resolve(dims));
+      else resolve(dims);
+    };
+    pre.onerror = () => resolve({ w: 0, h: 0 });
+    pre.src = imgUrl;
+  });
+  if (reqSeq !== _previewLoadSeq) return;
+  if (badgeEl && metaSize.w > 0) {
+    badgeEl.textContent = `${metaSize.w} × ${metaSize.h} px`;
+    badgeEl.classList.remove('hidden');
+  }
+  const pane = document.getElementById('preview-pane');
+  if (pane && pane.classList.contains('dsm-fullscreen')) pane.classList.add('dsm-img-fs');
+
+  if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.destroy === 'function') {
+    _dsmImgZoomCtrl.destroy();
+    _dsmImgZoomCtrl = null;
+  }
+
+  stage.innerHTML = `
+    <div id="dsm-img-stage" class="dsm-img-stage" onclick="if(_dsmImgSlideshowRunning) _dsmPokeSlideshowHud();">
+      <div class="dsm-float-btns" onclick="event.stopPropagation()">
+        <button id="dsm-img-ss-btn" type="button" class="dsm-circle-btn" onclick="dsmToggleImageSlideshow()" title="Diashow starten"></button>
+        <button id="dsm-img-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
+      </div>
+      <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1)" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
+      <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1)" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
+      <img id="dsm-img-target" class="dsm-img-target" style="opacity:0;" src="${imgUrl}" alt="${escapeHtml((fileObj && fileObj.name) || '')}">
+      <div id="dsm-zoom-pill" class="dsm-zoom-pill" onclick="event.stopPropagation()">
+        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(-0.25)">−</button>
+        <span id="dsm-zoom-pct" class="px-1 tabular-nums">100%</span>
+        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(0.25)">+</button>
+        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.fit()" title="An Fenster anpassen">⤢</button>
+        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.oneToOne()" title="Originalgröße 1:1">1:1</button>
+      </div>
+    </div>`;
+
+  _dsmRefreshOverlayIcons();
+  const stEl = document.getElementById('dsm-img-stage');
+  const imEl = document.getElementById('dsm-img-target');
+  const pctEl = document.getElementById('dsm-zoom-pct');
+  const pillEl = document.getElementById('dsm-zoom-pill');
+  if (stEl && imEl) _dsmImgZoomCtrl = _dsmBindImageZoom(stEl, imEl, pctEl, pillEl);
+  if (_dsmImgSlideshowRunning) _dsmScheduleSlideshowNext();
+}
+
+function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
+  let scale = 1, posX = 0, posY = 0, dragging = false, sx = 0, sy = 0, pillTimer = 0;
+  const showPill = () => {
+    if (!pillEl) return;
+    pillEl.classList.remove('pill-hidden');
+    clearTimeout(pillTimer);
+    pillTimer = setTimeout(() => pillEl.classList.add('pill-hidden'), 2000);
+  };
+  const apply = (smooth) => {
+    const sw = Math.max(80, stage.clientWidth), sh = Math.max(80, stage.clientHeight);
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
+    if (iw * scale <= sw) posX = (sw - iw * scale) / 2;
+    if (ih * scale <= sh) posY = (sh - ih * scale) / 2;
+    img.style.transition = smooth ? 'transform 0.14s ease-out' : 'none';
+    img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
+    img.style.opacity = '1';
+    if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
+    showPill();
+  };
+  const fit = () => {
+    const pane = document.getElementById('preview-pane');
+    const isFs = !!(pane && pane.classList.contains('dsm-fullscreen'));
+    const pad = isFs ? 4 : 20;
+    const sw = Math.max(80, stage.clientWidth - pad), sh = Math.max(80, stage.clientHeight - pad);
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
+    scale = Math.min(sw / iw, sh / ih, isFs ? 4.0 : 1.5);
+    posX = (stage.clientWidth - iw * scale) / 2;
+    posY = (stage.clientHeight - ih * scale) / 2;
+    apply(false);
+  };
+  const zoomBy = (delta) => {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const next = Math.max(0.1, Math.min(8, scale * (1 + delta)));
+    const cx = sw / 2, cy = sh / 2;
+    posX = cx - ((cx - posX) / scale) * next;
+    posY = cy - ((cy - posY) / scale) * next;
+    scale = next;
+    apply(true);
+  };
+  const oneToOne = () => {
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
+    scale = 1;
+    posX = (stage.clientWidth - iw) / 2;
+    posY = (stage.clientHeight - ih) / 2;
+    apply(true);
+  };
+  const onWheel = (e) => {
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const next = Math.max(0.1, Math.min(8, scale * factor));
+    posX = mx - ((mx - posX) / scale) * next;
+    posY = my - ((my - posY) / scale) * next;
+    scale = next;
+    apply(false);
+  };
+  const onDown = (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    sx = e.clientX - posX;
+    sy = e.clientY - posY;
+    stage.style.cursor = 'grabbing';
+  };
+  const onMove = (e) => {
+    if (!dragging) return;
+    posX = e.clientX - sx;
+    posY = e.clientY - sy;
+    apply(false);
+  };
+  const onUp = () => {
+    dragging = false;
+    stage.style.cursor = 'grab';
+  };
+  const onDbl = () => fit();
+  stage.addEventListener('wheel', onWheel, { passive: false });
+  stage.addEventListener('mousedown', onDown);
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  stage.addEventListener('dblclick', onDbl);
+  const ro = new ResizeObserver(() => fit());
+  ro.observe(stage);
+  if (img.complete && img.naturalWidth > 0) fit();
+  else img.onload = () => fit();
+  return {
+    fit, zoomBy, oneToOne,
+    destroy: () => {
+      clearTimeout(pillTimer);
+      ro.disconnect();
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      stage.removeEventListener('dblclick', onDbl);
+    }
+  };
+}
+
+// ============================================================================
+// VIDEO-PLAYER (STREAMING + VOLLBILD)
+// ============================================================================
+function dsmRenderVideoPreview(stage, path, fileObj) {
+  const url = '/api/preview?path=' + encodeURIComponent(path);
+  stage.innerHTML = `
+    <div class="w-full h-full flex flex-col items-center justify-center p-2 bg-slate-950 rounded-xl relative gap-2">
+      <div class="dsm-float-btns">
+        <button id="dsm-mp-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
+      </div>
+      <video controls playsinline preload="metadata" src="${url}" class="w-full flex-1 min-h-0 max-h-full object-contain rounded-lg bg-black shadow-lg"></video>
+    </div>`;
+  _dsmRefreshOverlayIcons();
+}

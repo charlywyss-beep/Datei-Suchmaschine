@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.7.59"
+APP_VERSION = "v1.8.0"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -4067,6 +4067,16 @@ def get_rich_file_preview_info(path: str) -> dict:
     if ext == ".pdf":
         info["kind"] = "pdf"
         info["badge"] = "PDF-Dokument"
+        return info
+
+    if ext in {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus"}:
+        info["kind"] = "audio"
+        info["badge"] = f"Audio ({ext.lstrip('.').upper()})"
+        return info
+
+    if ext in {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}:
+        info["kind"] = "video"
+        info["badge"] = f"Video ({ext.lstrip('.').upper()})"
         return info
 
     if ext in {".txt", ".log", ".py", ".js", ".ts", ".json", ".html", ".css", ".md", ".csv", ".xml", ".yaml", ".yml", ".bat", ".ps1", ".ini", ".cfg"}:
