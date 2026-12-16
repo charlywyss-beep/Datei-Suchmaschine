@@ -3021,3 +3021,50 @@ html.light #scope-selector-group .scope-btn.active {
 html.light #scope-selector-group .scope-btn.active .font-bold {
   color: #1d4ed8 !important;
 }
+
+/* V1.9.2: Mini-Cover in Titel-Zeilen & Front/Back-Cover-Wechsel im Musik-Player */
+.dsm-track-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+  background: #0f172a;
+}
+#dsm-mp-cover-img {
+  transition: opacity 0.22s ease;
+}
+.dsm-cover-pager {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
+  z-index: 6;
+}
+.dsm-cover-pager button {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.12s ease;
+}
+.dsm-cover-pager button:hover {
+  background: rgba(37, 99, 235, 0.65);
+}

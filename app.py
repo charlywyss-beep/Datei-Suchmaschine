@@ -840,11 +840,36 @@ def _extract_embedded_cover_bytes(audio_path: str):
     return None, None
 
 
-def _find_folder_image_file(folder_path: str, track_stem: str = ""):
-    """Findet passendes Cover-Bild (track_stem.jpg, cover.jpg, folder.jpg, front.jpg oder erstes Bild) im Ordner."""
+def _sort_cover_images(imgs: list, folder_name: str = "", track_stem: str = "") -> list:
+    """Sortiert Cover-Bilder intelligent: Track-/Ordnername & Front/Cover zuerst, Back/Inlay/Disc danach."""
+    fn_low = (folder_name or "").strip().lower()
+    ts_low = (track_stem or "").strip().lower()
+    front_keys = ("front", "cover", "folder", "album", "artwork")
+    back_keys = ("back", "rear", "inlay", "tray", "disc", "cd", "matrix", "inside", "booklet", "obi")
+
+    def _score(p: str):
+        bn = os.path.splitext(os.path.basename(p))[0].strip().lower()
+        if ts_low and bn == ts_low:
+            rank = 0
+        elif fn_low and bn == fn_low:
+            rank = 1
+        elif any(k in bn for k in front_keys) and not any(k in bn for k in back_keys):
+            rank = 2
+        elif fn_low and (fn_low in bn or bn in fn_low) and not any(k in bn for k in back_keys):
+            rank = 3
+        elif not any(k in bn for k in back_keys):
+            rank = 4
+        else:
+            rank = 5
+        return (rank, bn)
+
+    return sorted(imgs, key=_score)
+
+
+def _list_dir_cover_images(folder_path: str) -> list:
     if not folder_path or not os.path.isdir(folder_path):
-        return None
-    img_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+        return []
+    img_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
     imgs = []
     try:
         for entry in os.scandir(folder_path):
@@ -853,38 +878,139 @@ def _find_folder_image_file(folder_path: str, track_stem: str = ""):
                 if ext in img_exts:
                     imgs.append(entry.path)
     except Exception:
-        return None
+        return []
+    return _sort_cover_images(imgs, folder_name=os.path.basename(folder_path.rstrip("\\/")))
+
+
+def _find_folder_image_file(folder_path: str, track_stem: str = ""):
+    """Findet das beste Cover-Bild (Trackname, Ordnername, Front/Cover/Folder oder erstes Bild) im Ordner."""
+    imgs = _list_dir_cover_images(folder_path)
     if not imgs:
         return None
-    imgs.sort(key=lambda p: os.path.basename(p).lower())
-    if track_stem:
-        tl = track_stem.strip().lower()
-        for p in imgs:
-            if os.path.splitext(os.path.basename(p))[0].strip().lower() == tl:
-                return p
-    prio_keys = ("cover", "folder", "front", "album", "artwork", "scan")
-    for p in imgs:
-        bn = os.path.splitext(os.path.basename(p))[0].lower()
-        if any(k in bn for k in prio_keys):
-            return p
-    return imgs[0]
+    ordered = _sort_cover_images(imgs, folder_name=os.path.basename(folder_path.rstrip("\\/")), track_stem=track_stem)
+    return ordered[0] if ordered else None
+
+
+def _is_disc_subfolder_name(folder_name: str) -> bool:
+    import re
+    return bool(re.match(r"^(cd|disc|disk|part|vol|seite|side)\s*\d*\b", (folder_name or "").strip().lower()))
 
 
 @app.route("/api/audio-cover", methods=["GET"])
 def api_audio_cover():
     from flask import Response
     path = request.args.get("path") or ""
+    only_embedded = request.args.get("embedded") in ("1", "true", "yes")
     if not path or not os.path.isfile(path):
         return ("", 204)
     img_data, mime = _extract_embedded_cover_bytes(path)
     if img_data:
         return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    if only_embedded:
+        return ("", 204)
     stem = os.path.splitext(os.path.basename(path))[0]
-    img_file = _find_folder_image_file(os.path.dirname(path), track_stem=stem)
+    track_dir = os.path.dirname(path)
+    img_file = _find_folder_image_file(track_dir, track_stem=stem)
+    if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
+        img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
     if img_file:
         mt, _ = mimetypes.guess_type(img_file)
         return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
     return ("", 204)
+
+
+@app.route("/api/audio-covers", methods=["GET"])
+def api_audio_covers():
+    """Liefert alle eindeutigen Cover-Bilder eines Songs/Albums (eingebettet + Ordner + Front/Back/Booklet/Sleeves)."""
+    import hashlib
+    import urllib.parse
+
+    path = (request.args.get("path") or "").strip()
+    if not path or not os.path.isfile(path):
+        return jsonify({"covers": []})
+
+    covers = []
+    seen_hashes = set()
+    seen_paths = set()
+
+    def _hash_bytes(data: bytes) -> str:
+        return hashlib.md5(data).hexdigest()
+
+    def _hash_file(fp: str) -> str:
+        try:
+            h = hashlib.md5()
+            with open(fp, "rb") as fh:
+                while True:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+            return h.hexdigest()
+        except Exception:
+            return fp.lower()
+
+    def _add_file_cover(fp: str):
+        if len(covers) >= 20:
+            return
+        np = os.path.normcase(os.path.abspath(fp))
+        if np in seen_paths:
+            return
+        seen_paths.add(np)
+        fh = _hash_file(fp)
+        if fh in seen_hashes:
+            return
+        seen_hashes.add(fh)
+        label = os.path.splitext(os.path.basename(fp))[0]
+        covers.append({
+            "url": "/api/preview?path=" + urllib.parse.quote(fp),
+            "label": label,
+        })
+
+    # 1) Eingebettetes Cover aus MP3/FLAC (falls vorhanden)
+    try:
+        emb_data, _ = _extract_embedded_cover_bytes(path)
+        if emb_data:
+            seen_hashes.add(_hash_bytes(emb_data))
+            covers.append({
+                "url": "/api/audio-cover?path=" + urllib.parse.quote(path) + "&embedded=1",
+                "label": "Album-Cover",
+            })
+    except Exception:
+        pass
+
+    track_dir = os.path.dirname(path)
+    track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
+    stem = os.path.splitext(os.path.basename(path))[0]
+
+    # 2) Bilder direkt im Ordner des Titels
+    for img_p in _sort_cover_images(_list_dir_cover_images(track_dir), folder_name=track_dir_name, track_stem=stem):
+        _add_file_cover(img_p)
+
+    # 3) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): auch Bilder des Eltern-Albumordners!
+    parent_dir = os.path.dirname(track_dir)
+    is_disc_sub = _is_disc_subfolder_name(track_dir_name) and bool(parent_dir) and os.path.isdir(parent_dir)
+    if is_disc_sub:
+        parent_name = os.path.basename(parent_dir.rstrip("\\/"))
+        for img_p in _sort_cover_images(_list_dir_cover_images(parent_dir), folder_name=parent_name):
+            _add_file_cover(img_p)
+
+    # 4) Typische Cover-/Booklet-Unterordner (sleeves, scans, artwork, covers, booklet, inlay)
+    art_sub_names = {"sleeves", "scans", "artwork", "covers", "cover", "booklet", "inlay", "art"}
+    search_bases = [track_dir] + ([parent_dir] if is_disc_sub else [])
+    for base_d in search_bases:
+        if len(covers) >= 20:
+            break
+        try:
+            for entry in sorted(os.scandir(base_d), key=lambda e: e.name.lower()):
+                if entry.is_dir() and entry.name.lower() in art_sub_names:
+                    for img_p in _list_dir_cover_images(entry.path):
+                        _add_file_cover(img_p)
+                        if len(covers) >= 20:
+                            break
+        except Exception:
+            pass
+
+    return jsonify({"covers": covers})
 
 
 @app.route("/api/folder-cover", methods=["GET"])
@@ -897,7 +1023,7 @@ def api_folder_cover():
     if img_file:
         mt, _ = mimetypes.guess_type(img_file)
         return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
-    # Fallback: eingebettetes Cover der ersten MP3/FLAC-Datei im Ordner
+    # Fallback: eingebettetes Cover der ersten MP3/FLAC-Datei direkt im Ordner
     try:
         audio_files = sorted(
             (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac"}),

@@ -1717,15 +1717,19 @@ function startColumnResize(e, key) {
 function _renderFileCellByKey(key, file, ctx) {
   const escPath = ctx.escPath;
   switch (key) {
-    case 'name':
+    case 'name': {
+      const leadingVisual = _dsmIsAudioFile(file)
+        ? `<img class="dsm-track-thumb" src="/api/audio-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'">`
+        : ctx.fileIcon;
       return `
         <td class="py-1.5 px-3 font-medium text-slate-100 truncate" title="${escapeHtml(file.name)} (Doppelklick: öffnen · Klick: Vorschau)">
-          <span class="inline-flex items-center gap-1.5 max-w-full truncate">
-            ${ctx.fileIcon}
+          <span class="inline-flex items-center gap-2 max-w-full truncate">
+            ${leadingVisual}
             <span class="truncate">${escapeHtml(file.name)}</span>
           </span>
           ${ctx.cloudTag}
         </td>`;
+    }
     case 'ext':
       return `
         <td class="py-1.5 px-2 text-center whitespace-nowrap">
@@ -1827,10 +1831,13 @@ function renderResults() {
         row.onclick = () => dsmNavigateToDir(file.path);
         const escDir = escapeJs(file.path);
         const hasAudio = Boolean(file._hasDirectAudio || file._hasSubAudio);
-        const thumbHtml = file._coverGif
-          ? `<img class="dsm-folder-thumb is-gif" src="${file._coverGif}" alt="" loading="lazy">`
-          : (file._tryCover
-              ? `<img class="dsm-folder-thumb" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-lg\\'></i>'">`
+        const fallbackIconHtml = file._fallbackGif
+          ? `<img class=\\'dsm-folder-thumb is-gif\\' src=\\'${file._fallbackGif}\\' alt=\\'\\'>`
+          : `<i class=\\'fa-solid fa-folder text-amber-400 text-lg\\'></i>`;
+        const thumbHtml = file._tryCover
+          ? `<img class="dsm-folder-thumb" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='${fallbackIconHtml}'">`
+          : (file._fallbackGif
+              ? `<img class="dsm-folder-thumb is-gif" src="${file._fallbackGif}" alt="" loading="lazy">`
               : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
         const playBtnHtml = hasAudio
           ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="Dieses Album / diesen Ordner abspielen"><i class="fa-solid fa-play text-xs"></i></button>`
@@ -1947,10 +1954,11 @@ function renderResults() {
 
       const fallbackIcon = getCategoryIconHtml(isFolder ? 'folder' : file.category, isFolder ? 'ORDNER' : file.ext, true);
       let visualHtml = fallbackIcon;
-      if (isVirt && file._coverGif) {
-        visualHtml = `<img class="dsm-grid-cover is-gif" src="${file._coverGif}" alt="" loading="lazy">`;
-      } else if (isFolder) {
-        visualHtml = `<img class="dsm-grid-cover" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-3xl\\'></i>'">`;
+      if (isFolder) {
+        const gridFb = (isVirt && file._fallbackGif)
+          ? `<img class=\\'dsm-grid-cover is-gif\\' src=\\'${file._fallbackGif}\\' alt=\\'\\'>`
+          : `<i class=\\'fa-solid fa-folder text-amber-400 text-3xl\\'></i>`;
+        visualHtml = `<img class="dsm-grid-cover" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='${gridFb}'">`;
       } else if (_dsmIsImageFile(file)) {
         visualHtml = `<img class="dsm-grid-cover" src="/api/preview?path=${encodeURIComponent(file.path)}" alt="" loading="lazy">`;
       } else if (_dsmIsAudioFile(file)) {
@@ -5476,6 +5484,10 @@ const _dsmNav = {
 const _dsmMusic = {
   currentPath: '',
   playlist: [],
+  covers: [],
+  coverIdx: 0,
+  coverAutoRotate: true,
+  coverTimer: 0,
   shuffle: false,
   repeat: 'off', // 'off' | 'all' | 'one'
   autoNext: true,
@@ -5722,11 +5734,13 @@ function dsmGetDisplayRows() {
   const folders = Array.from(childMap.values()).map(g => {
     g.size_formatted = typeof formatBytes === 'function' ? formatBytes(g.size) : `${g.size} B`;
     g.modified_formatted = g._modStr || '—';
-    // Übergeordneter Musik-Sammelordner (wie 1_Music) -> Astronauten-GIF! Einzelnes Album -> Ordner-Cover!
-    if (!g._hasDirectAudio && g._hasSubAudio) {
-      g._coverGif = '/static/music-folder.gif';
-    } else if (g._hasDirectAudio) {
+    // Immer zuerst echtes Ordner-JPG versuchen (z. B. Prince Box-Set mit eigenem JPG!),
+    // erst wenn im Ordner KEIN eigenes Cover liegt -> Astronauten-GIF für reine Musik-Sammelordner (z. B. 1_Music)!
+    if (g._hasDirectAudio || g._hasSubAudio) {
       g._tryCover = true;
+      if (!g._hasDirectAudio && g._hasSubAudio) {
+        g._fallbackGif = '/static/music-folder.gif';
+      }
     }
     return g;
   });
@@ -5924,9 +5938,11 @@ function dsmRenderMediaBanner(displayList) {
 
     const targetTracks = useSel ? selAudio : scopeAudio;
     const totalBytes = targetTracks.reduce((s, f) => s + (f.size || 0), 0);
+    // Immer zuerst echtes Ordner-/Album-Cover versuchen; erst wenn keines im Ordner liegt (z. B. 1_Music) -> Astronauten-GIF!
     const coverSrc = isCollection
-      ? '/static/music-folder.gif'
+      ? `/api/folder-cover?path=${encodeURIComponent(_dsmNav.curDir)}`
       : `/api/audio-cover?path=${encodeURIComponent(scopeAudio[0].path)}`;
+    const fallbackBannerGif = isCollection ? '/static/music-folder.gif' : '/static/default-cover.gif';
 
     let subText = '';
     let primaryBtnLabel = 'Abspielen';
@@ -5957,7 +5973,7 @@ function dsmRenderMediaBanner(displayList) {
 
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      <img id="dsm-album-banner-img" class="dsm-banner-img ${isCollection ? 'is-gif' : ''}" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.src='/static/default-cover.gif'; this.classList.add('is-gif');">
+      <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
       <div class="flex-1 min-w-0">
         <div class="dsm-banner-title">${escapeHtml(curName)}</div>
         <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
@@ -6055,9 +6071,10 @@ function dsmRenderFolderPreview(stage, folderPath, info) {
   const audioCount = Number(info.audio_count || 0);
   const hasAudio = audioCount > 0 || Boolean(info.has_sub_audio);
   const escDir = escapeJs(folderPath);
-  const coverSrc = (!audioCount && info.has_sub_audio)
-    ? '/static/music-folder.gif'
-    : `/api/folder-cover?path=${encodeURIComponent(folderPath)}`;
+  const coverSrc = `/api/folder-cover?path=${encodeURIComponent(folderPath)}`;
+  const folderFallbackHtml = (!audioCount && info.has_sub_audio)
+    ? `<img class=\\'dsm-folder-thumb is-gif\\' src=\\'/static/music-folder.gif\\' alt=\\'\\'>`
+    : `<i class=\\'fa-solid fa-folder text-amber-400 text-2xl\\'></i>`;
 
   const playHeaderBtn = hasAudio
     ? `<button type="button" onclick="dsmPlayFolder('${escDir}')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0"><i class="fa-solid fa-play"></i><span>${audioCount > 0 ? `Abspielen (${audioCount})` : 'Abspielen'}</span></button>`
@@ -6083,7 +6100,7 @@ function dsmRenderFolderPreview(stage, folderPath, info) {
   stage.innerHTML = `
     <div class="dsm-folder-preview-wrap">
       <div class="dsm-folder-preview-hdr">
-        <img class="dsm-folder-thumb ${(!audioCount && info.has_sub_audio) ? 'is-gif' : ''}" src="${coverSrc}" alt="" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-2xl\\'></i>'">
+        <img class="dsm-folder-thumb" src="${coverSrc}" alt="" onerror="this.outerHTML='${folderFallbackHtml}'">
         <div class="flex-1 min-w-0">
           <div class="text-xs font-bold truncate" style="color:inherit;">${escapeHtml(info.name || '')}</div>
           <div class="text-[11px] opacity-70">${Number(info.total_entries || items.length)} Einträge${audioCount > 0 ? ` · ${audioCount} Musiktitel` : ''}</div>
@@ -6207,8 +6224,8 @@ function _dsmAudioEl() {
     el.volume = _dsmMusic.volume;
     el.addEventListener('timeupdate', _dsmSyncMusicUi);
     el.addEventListener('loadedmetadata', _dsmSyncMusicUi);
-    el.addEventListener('play', _dsmSyncMusicUi);
-    el.addEventListener('pause', _dsmSyncMusicUi);
+    el.addEventListener('play', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); });
+    el.addEventListener('pause', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); });
     el.addEventListener('ended', () => {
       if (_dsmMusic.repeat === 'one') {
         el.currentTime = 0;
@@ -6229,12 +6246,91 @@ function dsmIsAudioActive() {
   return !!document.getElementById('dsm-mp-card');
 }
 
+function _dsmStopCoverTimer() {
+  if (_dsmMusic.coverTimer) {
+    clearInterval(_dsmMusic.coverTimer);
+    _dsmMusic.coverTimer = 0;
+  }
+}
+
+function _dsmSyncCoverTimer() {
+  _dsmStopCoverTimer();
+  if (!_dsmMusic.coverAutoRotate || !_dsmMusic.covers || _dsmMusic.covers.length < 2) return;
+  const el = document.getElementById('dsm-global-audio');
+  if (!el || el.paused || el.ended) return;
+  if (!document.getElementById('dsm-mp-card')) return;
+  _dsmMusic.coverTimer = setInterval(() => {
+    const a = document.getElementById('dsm-global-audio');
+    if (!a || a.paused || a.ended || !document.getElementById('dsm-mp-card')) {
+      _dsmStopCoverTimer();
+      return;
+    }
+    dsmMusicStepCover(1, false);
+  }, 7000);
+}
+
+function _dsmShowCoverAtIndex(idx) {
+  const list = _dsmMusic.covers || [];
+  if (!list.length) return;
+  const safeIdx = ((idx % list.length) + list.length) % list.length;
+  _dsmMusic.coverIdx = safeIdx;
+  const item = list[safeIdx];
+  const imgEl = document.getElementById('dsm-mp-cover-img');
+  const badgeEl = document.getElementById('dsm-mp-cover-pos');
+  if (badgeEl) {
+    badgeEl.textContent = `${safeIdx + 1} / ${list.length}`;
+    badgeEl.title = item.label || '';
+  }
+  if (!imgEl) return;
+  // Vorladen + weiches Überblenden ohne Größen-Zuckeln
+  const pre = new Image();
+  pre.src = item.url;
+  const applySwap = () => {
+    const liveImg = document.getElementById('dsm-mp-cover-img');
+    if (!liveImg || _dsmMusic.coverIdx !== safeIdx) return;
+    liveImg.style.opacity = '0.25';
+    setTimeout(() => {
+      const cur = document.getElementById('dsm-mp-cover-img');
+      if (!cur || _dsmMusic.coverIdx !== safeIdx) return;
+      cur.src = item.url;
+      cur.title = item.label || 'Cover';
+      cur.style.opacity = '1';
+    }, 110);
+  };
+  if (typeof pre.decode === 'function') {
+    pre.decode().then(applySwap).catch(applySwap);
+  } else {
+    pre.onload = applySwap;
+    pre.onerror = applySwap;
+  }
+}
+
+function dsmMusicStepCover(delta, resetTimer = true) {
+  const list = _dsmMusic.covers || [];
+  if (list.length < 2) return;
+  _dsmShowCoverAtIndex(_dsmMusic.coverIdx + delta);
+  if (resetTimer) _dsmSyncCoverTimer();
+}
+
+function dsmMusicToggleCoverRotate() {
+  _dsmMusic.coverAutoRotate = !_dsmMusic.coverAutoRotate;
+  const b = document.getElementById('dsm-mp-cover-rot');
+  if (b) {
+    b.classList.toggle('on', _dsmMusic.coverAutoRotate);
+    b.textContent = `🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}`;
+  }
+  _dsmSyncCoverTimer();
+}
+
 function dsmMusicStop() {
+  _dsmStopCoverTimer();
   const el = document.getElementById('dsm-global-audio');
   if (el) {
     try { el.pause(); } catch (_) {}
   }
   _dsmMusic.currentPath = '';
+  _dsmMusic.covers = [];
+  _dsmMusic.coverIdx = 0;
 }
 
 function _dsmFmtSec(s) {
@@ -6339,6 +6435,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq) {
         <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
         <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
         <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
+        <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
         <div class="inline-flex items-center gap-1.5 ml-1">
           <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
           <input type="range" min="0" max="100" value="${volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
@@ -6348,19 +6445,39 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq) {
 
   _dsmRefreshOverlayIcons();
   _dsmSyncMusicUi();
+  _dsmStopCoverTimer();
+  _dsmMusic.covers = [];
+  _dsmMusic.coverIdx = 0;
 
-  // Cover asynchron prüfen -> echtes MP3/FLAC/Ordner-Cover, erst wenn keines existiert -> default-cover.gif!
-  fetch('/api/audio-cover?path=' + encodeURIComponent(path)).then(r => {
-    if (reqSeq !== _previewLoadSeq) return;
-    const slot = document.getElementById('dsm-mp-cover-slot');
-    if (!slot) return;
-    if (r.status === 200) {
-      slot.innerHTML = `<img class="dsm-mp-cover-img" src="/api/audio-cover?path=${encodeURIComponent(path)}" alt="Cover">`;
-    } else {
-      slot.innerHTML = `<div class="dsm-mp-cover-gif"><img id="dsm-mp-gif-img" src="/static/default-cover.gif" alt="Musik" onload="_dsmSyncMusicUi()"><canvas id="dsm-mp-gif-still" style="display:none;"></canvas></div>`;
-      _dsmSyncMusicUi();
-    }
-  }).catch(() => {});
+  // Alle verfügbaren Cover prüfen (eingebettet + Ordner-JPGs + Front/Back/Booklet/Sleeves) -> automatischer Wechsel bei >= 2 Covern!
+  fetch('/api/audio-covers?path=' + encodeURIComponent(path))
+    .then(r => (r && r.ok ? r.json() : { covers: [] }))
+    .then(d => {
+      if (reqSeq !== _previewLoadSeq) return;
+      const slot = document.getElementById('dsm-mp-cover-slot');
+      if (!slot) return;
+      const covers = (d && Array.isArray(d.covers)) ? d.covers : [];
+      _dsmMusic.covers = covers;
+      _dsmMusic.coverIdx = 0;
+      const rotBtn = document.getElementById('dsm-mp-cover-rot');
+      if (covers.length > 0) {
+        const navPill = covers.length >= 2
+          ? `<div class="dsm-cover-pager" onclick="event.stopPropagation()">
+               <button type="button" onclick="dsmMusicStepCover(-1, true)" title="Vorheriges Cover">‹</button>
+               <span id="dsm-mp-cover-pos" title="${escapeHtml(covers[0].label || '')}">1 / ${covers.length}</span>
+               <button type="button" onclick="dsmMusicStepCover(1, true)" title="Nächstes Cover">›</button>
+             </div>`
+          : '';
+        slot.innerHTML = `<img id="dsm-mp-cover-img" class="dsm-mp-cover-img" src="${covers[0].url}" alt="Cover" title="${escapeHtml(covers[0].label || 'Cover')}">${navPill}`;
+        if (rotBtn) rotBtn.classList.toggle('hidden', covers.length < 2);
+        if (covers.length >= 2) _dsmSyncCoverTimer();
+      } else {
+        if (rotBtn) rotBtn.classList.add('hidden');
+        slot.innerHTML = `<div class="dsm-mp-cover-gif"><img id="dsm-mp-gif-img" src="/static/default-cover.gif" alt="Musik" onload="_dsmSyncMusicUi()"><canvas id="dsm-mp-gif-still" style="display:none;"></canvas></div>`;
+        _dsmSyncMusicUi();
+      }
+    })
+    .catch(() => {});
 }
 
 function dsmMusicTogglePlay() {
