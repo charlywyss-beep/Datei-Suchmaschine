@@ -2815,3 +2815,24 @@ html.light .dsm-img-stage {
 #preview-pane.dsm-slideshow-active .dsm-side-arrow {
   display: none !important;
 }
+
+html.light #btn-local-reset-reload {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #btn-local-reset-reload:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light button[onclick*="restartAndResetLocalApp"] {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light button[onclick*="restartAndResetLocalApp"]:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}

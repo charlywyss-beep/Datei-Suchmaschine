@@ -6262,3 +6262,57 @@ function dsmRenderVideoPreview(stage, path, fileObj) {
     </div>`;
   _dsmRefreshOverlayIcons();
 }
+
+
+// ============================================================================
+// LOKAL AKTUALISIEREN & ALLES ZURÜCKSETZEN (SERVER-NEUSTART + CACHE-RESET)
+// ============================================================================
+async function restartAndResetLocalApp() {
+  if (typeof closeSettingsModal === 'function') closeSettingsModal();
+  showToast('🔄 Setze lokale Ansicht zurück & starte Server neu…', 'info');
+
+  // 1) Alle lokalen UI-Caches (Spalten, Vorschaubreite, Ziel-Modus) zurücksetzen (Cloud-Pfade & Theme bleiben erhalten!)
+  try {
+    localStorage.removeItem('ds_column_layout_v1');
+    localStorage.removeItem('ds_column_layout_v2');
+    localStorage.removeItem('dsm_preview_pane_width');
+    localStorage.removeItem('dsm_target_modal_mode');
+  } catch (_) {}
+
+  // 2) Laufende Wiedergabe / Diashow sauber stoppen
+  try { if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow(); } catch (_) {}
+  try { if (typeof dsmMusicStop === 'function') dsmMusicStop(); } catch (_) {}
+
+  // 3) Lokalen Server sauber neu starten
+  let serverRestarted = false;
+  try {
+    const resp = await fetch('/api/restart-local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ headless: true })
+    });
+    if (resp && resp.ok) serverRestarted = true;
+  } catch (_) {}
+
+  // 4) Warten bis der frische lokale Server wieder erreichbar ist, dann hart ohne Cache neu laden!
+  const targetUrl = `${location.origin}/?v=${Date.now()}`;
+  if (!serverRestarted) {
+    location.replace(targetUrl);
+    return;
+  }
+  const deadline = Date.now() + 12000;
+  setTimeout(async function pollReady() {
+    try {
+      const r = await fetch(`/api/system-info?_=${Date.now()}`, { cache: 'no-store' });
+      if (r && r.ok) {
+        location.replace(targetUrl);
+        return;
+      }
+    } catch (_) {}
+    if (Date.now() < deadline) {
+      setTimeout(pollReady, 400);
+    } else {
+      location.replace(targetUrl);
+    }
+  }, 1100);
+}

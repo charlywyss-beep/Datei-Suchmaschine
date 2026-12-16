@@ -1158,6 +1158,51 @@ def api_bridge_poll():
     })
 
 
+@app.route("/api/restart-local", methods=["POST"])
+def api_restart_local():
+    """Startet den lokalen Suchmaschinen-Server sauber neu (für sofortige lokale Aktualisierung ohne Task-Manager)."""
+    import subprocess
+    data = request.get_json(silent=True) or {}
+    keep_headless = ("--no-browser" in sys.argv) or bool(data.get("headless"))
+
+    def _do_restart():
+        import time
+        time.sleep(0.35)
+        try:
+            creationflags = 0
+            if os.name == "nt":
+                creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable] + (["--no-browser"] if keep_headless else [])
+                cwd = os.path.dirname(sys.executable)
+            else:
+                script = os.path.abspath(__file__)
+                cmd = [sys.executable, script] + (["--no-browser"] if keep_headless else [])
+                cwd = os.path.dirname(script)
+            # Kurz warten bis der alte Port frei wird: Helper-Delay per kurzem Python/cmd oder direkt mit Retry-Loop im neuen Prozess
+            if os.name == "nt":
+                # Kleines Start-Delay (0.7s), damit os._exit(0) Port 5005 zuerst garantiert freigibt
+                if getattr(sys, "frozen", False):
+                    ps_cmd = f"Start-Sleep -Milliseconds 800; Start-Process -FilePath '{sys.executable}'" + (" -ArgumentList '--no-browser'" if keep_headless else "") + f" -WorkingDirectory '{cwd}'"
+                else:
+                    script = os.path.abspath(__file__)
+                    args_str = f"'{script}','--no-browser'" if keep_headless else f"'{script}'"
+                    ps_cmd = f"Start-Sleep -Milliseconds 800; Start-Process -FilePath '{sys.executable}' -ArgumentList {args_str} -WorkingDirectory '{cwd}' -WindowStyle Hidden"
+                subprocess.Popen(
+                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+                    creationflags=creationflags,
+                    close_fds=True,
+                )
+            else:
+                subprocess.Popen(cmd, cwd=cwd, close_fds=True)
+        except Exception:
+            pass
+        os._exit(0)
+
+    threading.Thread(target=_do_restart, daemon=True).start()
+    return jsonify({"success": True, "restarting": True, "version": file_service.APP_VERSION})
+
+
 @app.route("/api/bridge/open-in-active", methods=["POST"])
 def api_bridge_open_in_active():
     """Übergibt einen Pfad an eine bereits offene Edge-App-/Browser-Instanz ohne neues Fenster zu öffnen."""
