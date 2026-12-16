@@ -1239,19 +1239,19 @@ function renderSearchHistoryAndSaved() {
     savedRow.classList.add('hidden');
   }
 
-  // 2. Letzte Suchen (Such-History)
+  // 2. Letzte Suchen (Such-History — bereits angepinnte Suchen NICHT doppelt darunter anzeigen!)
   recentList.innerHTML = '';
-  if (history.length > 0) {
+  const unpinnedHistory = history.filter(item => !saved.some(s =>
+    (s.query || '').toLowerCase() === (item.query || '').toLowerCase() &&
+    (s.category || 'all') === (item.category || 'all') &&
+    (s.directory || '').toLowerCase() === (item.directory || '').toLowerCase() &&
+    (s.scope || '') === (item.scope || '')
+  ));
+  if (unpinnedHistory.length > 0) {
     recentRow.classList.remove('hidden');
-    history.slice(0, 12).forEach(item => {
+    unpinnedHistory.slice(0, 12).forEach(item => {
       const catLabel = getCategoryBadgeLabel(item.category);
       const scopeLabel = getScopeBadgeLabel(item.directory, item.scope);
-      const isAlreadySaved = saved.some(s =>
-        (s.query || '').toLowerCase() === (item.query || '').toLowerCase() &&
-        (s.category || 'all') === (item.category || 'all') &&
-        (s.directory || '').toLowerCase() === (item.directory || '').toLowerCase() &&
-        (s.scope || '') === (item.scope || '')
-      );
 
       const chip = document.createElement('div');
       chip.className = 'inline-flex items-center rounded-lg border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 transition overflow-hidden';
@@ -1266,18 +1266,16 @@ function renderSearchHistoryAndSaved() {
       btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
       chip.appendChild(btnRun);
 
-      if (!isAlreadySaved) {
-        const btnPin = document.createElement('button');
-        btnPin.type = 'button';
-        btnPin.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-amber-400 hover:bg-amber-950/40 border-l border-slate-800 transition';
-        btnPin.title = 'Für wiederkehrende Suche dauerhaft speichern';
-        btnPin.innerHTML = '<i class="fa-regular fa-star"></i>';
-        btnPin.onclick = (e) => {
-          e.stopPropagation();
-          pinHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
-        };
-        chip.appendChild(btnPin);
-      }
+      const btnPin = document.createElement('button');
+      btnPin.type = 'button';
+      btnPin.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-amber-400 hover:bg-amber-950/40 border-l border-slate-800 transition';
+      btnPin.title = 'Dauerhaft anpinnen (bleibt auch bei „Verlauf leeren“ erhalten)';
+      btnPin.innerHTML = '<i class="fa-regular fa-star"></i>';
+      btnPin.onclick = (e) => {
+        e.stopPropagation();
+        pinHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
+      };
+      chip.appendChild(btnPin);
 
       const btnDel = document.createElement('button');
       btnDel.type = 'button';
