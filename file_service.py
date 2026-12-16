@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.2"
+APP_VERSION = "v1.9.3"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):

@@ -5931,6 +5931,9 @@ function dsmRenderMediaBanner(displayList) {
   if (audioDominates) {
     const uniqueDirs = new Set(scopeAudio.map(f => _dsmDirOf(f).toLowerCase()));
     const albumCount = uniqueDirs.size;
+    const curDirLow = _dsmNormPath(_dsmNav.curDir).toLowerCase();
+    const hasSubfolderRows = rows.some(r => r && r._isVirtualFolder);
+    const isParentMusicDir = (albumCount > 1) || hasSubfolderRows || (Boolean(curDirLow) && !uniqueDirs.has(curDirLow));
     const isCollection = albumCount > 1;
     const selAudio = scopeAudio.filter(f => state.selectedFilePaths.has(f.path));
     const useSel = selAudio.length > 0 && selAudio.length < scopeAudio.length;
@@ -5938,11 +5941,12 @@ function dsmRenderMediaBanner(displayList) {
 
     const targetTracks = useSel ? selAudio : scopeAudio;
     const totalBytes = targetTracks.reduce((s, f) => s + (f.size || 0), 0);
-    // Immer zuerst echtes Ordner-/Album-Cover versuchen; erst wenn keines im Ordner liegt (z. B. 1_Music) -> Astronauten-GIF!
-    const coverSrc = isCollection
+    // Bei übergeordneten Ordnern (wie 1_Music, auch wenn nur 1 Treffer-Album wie Bruce darunter liegt!):
+    // immer zuerst eigenes Ordner-JPG prüfen, sonst Astronauten-GIF! Direkt im Album -> echtes Album-Cover!
+    const coverSrc = isParentMusicDir
       ? `/api/folder-cover?path=${encodeURIComponent(_dsmNav.curDir)}`
       : `/api/audio-cover?path=${encodeURIComponent(scopeAudio[0].path)}`;
-    const fallbackBannerGif = isCollection ? '/static/music-folder.gif' : '/static/default-cover.gif';
+    const fallbackBannerGif = isParentMusicDir ? '/static/music-folder.gif' : '/static/default-cover.gif';
 
     let subText = '';
     let primaryBtnLabel = 'Abspielen';
