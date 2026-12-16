@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.8.2"
+APP_VERSION = "v1.8.3"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -2093,13 +2093,23 @@ def _self_update_exe_from_github(remote_url=None, branch="main"):
             ":end",
             'del "%~f0" >nul 2>nul',
         ]
-        with open(cmd_path, "w", encoding="utf-8", newline="\r\n") as cf:
+        with open(cmd_path, "w", encoding="utf-8", newline="\n") as cf:
             cf.write("\r\n".join(cmd_lines) + "\r\n")
 
-        flags = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.upper().startswith("_PYI_")
+            and not k.upper().startswith("_MEIPASS")
+            and k.upper() not in ("PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY")
+        }
+        flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
         subprocess.Popen(
             ["cmd.exe", "/c", cmd_path],
             cwd=tempfile.gettempdir(),
+            env=clean_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             creationflags=flags,
             close_fds=True,
         )

@@ -216,7 +216,38 @@ def _find_newer_local_exe(current_exe: str) -> str:
     return ""
 
 
-def _spawn_clean_restart(delay_sec: float = 0.4, keep_headless=None, sync_newer_local_exe: bool = False):
+def _ps_quote(value: str) -> str:
+    return "'" + str(value or "").replace("'", "''") + "'"
+
+
+def _build_clean_subprocess_env() -> dict:
+    """Entfernt PyInstaller-Umgebungsvariablen (_PYI_*, _MEIPASS*), damit eine neu gestartete .exe sauber entpackt."""
+    clean_env = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku.startswith("_PYI_") or ku.startswith("_MEIPASS") or ku in ("PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY"):
+            continue
+        clean_env[k] = v
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass:
+        mp_norm = os.path.normcase(os.path.abspath(meipass))
+        for pk in list(clean_env.keys()):
+            if pk.upper() == "PATH":
+                parts = []
+                for p in clean_env[pk].split(os.pathsep):
+                    if not p:
+                        continue
+                    try:
+                        if os.path.normcase(os.path.abspath(p)) == mp_norm:
+                            continue
+                    except Exception:
+                        pass
+                    parts.append(p)
+                clean_env[pk] = os.pathsep.join(parts)
+    return clean_env
+
+
+def _spawn_clean_restart(delay_sec: float = 0.35, keep_headless=None, sync_newer_local_exe: bool = False):
     """Beendet den aktuellen Prozess sauber und startet die App (inkl. Desktop-Fenster) automatisch neu."""
     import subprocess
     import tempfile
@@ -226,95 +257,98 @@ def _spawn_clean_restart(delay_sec: float = 0.4, keep_headless=None, sync_newer_
     is_frozen = bool(getattr(sys, "frozen", False))
     cur_pid = os.getpid()
     parent_pid = os.getppid() if is_frozen else 0
+    clean_env = _build_clean_subprocess_env()
 
     def _do_restart():
         import time
         time.sleep(delay_sec)
         try:
             if os.name == "nt":
-                flags = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
-                cmd_fd, cmd_path = tempfile.mkstemp(prefix="suchmaschine_restart_", suffix=".cmd")
-                os.close(cmd_fd)
+                # WICHTIG: CREATE_NO_WINDOW (0x08000000) NICHT mit DETACHED_PROCESS kombinieren,
+                # und stdin/stdout/stderr explizit auf DEVNULL setzen (sonst können Subprozesse in GUI-EXEs blockieren!).
+                flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+                ps_fd, ps_path = tempfile.mkstemp(prefix="suchmaschine_restart_", suffix=".ps1")
+                os.close(ps_fd)
                 if is_frozen:
                     target_exe = os.path.abspath(sys.executable)
                     cwd = os.path.dirname(target_exe)
-                    exe_name = os.path.basename(target_exe)
+                    exe_proc_name = os.path.splitext(os.path.basename(target_exe))[0]
                     src_exe = _find_newer_local_exe(target_exe) if sync_newer_local_exe else ""
-                    launch_line = (
-                        f'start "" /D "{cwd}" "{target_exe}" --no-browser'
+                    launch_cmd = (
+                        f"Start-Process -FilePath $target -ArgumentList '--no-browser' -WorkingDirectory $cwd -WindowStyle Hidden"
                         if keep_headless
-                        else f'start "" /D "{cwd}" "{target_exe}"'
+                        else f"Start-Process -FilePath $target -WorkingDirectory $cwd"
                     )
-                    cmd_lines = [
-                        "@echo off",
-                        "chcp 65001 >nul",
-                        "setlocal",
-                        f'set "TARGET={target_exe}"',
-                        f'set "SRC_EXE={src_exe}"',
-                        f'set "CHILD_PID={cur_pid}"',
-                        f'set "PARENT_PID={parent_pid}"',
-                        f'set "EXE_NAME={exe_name}"',
-                        "set /a tries=0",
-                        ":waitchild",
-                        "ping -n 2 127.0.0.1 >nul",
-                        'tasklist /FI "PID eq %CHILD_PID%" 2>nul | find "%CHILD_PID%" >nul',
-                        "if errorlevel 1 goto :checkparent",
-                        "set /a tries+=1",
-                        "if %tries% LSS 20 goto :waitchild",
-                        ":checkparent",
-                        'if "%PARENT_PID%"=="" goto :afterwait',
-                        'if "%PARENT_PID%"=="0" goto :afterwait',
-                        "set /a ptries=0",
-                        ":waitparent",
-                        'tasklist /FI "PID eq %PARENT_PID%" /FI "IMAGENAME eq %EXE_NAME%" 2>nul | find "%PARENT_PID%" >nul',
-                        "if errorlevel 1 goto :afterwait",
-                        "ping -n 2 127.0.0.1 >nul",
-                        "set /a ptries+=1",
-                        "if %ptries% LSS 15 goto :waitparent",
-                        ":afterwait",
-                        'if "%SRC_EXE%"=="" goto :launch',
-                        'if not exist "%SRC_EXE%" goto :launch',
-                        "set /a ctries=0",
-                        ":copytry",
-                        'copy /Y "%SRC_EXE%" "%TARGET%" >nul 2>nul',
-                        "if not errorlevel 1 goto :launch",
-                        "ping -n 2 127.0.0.1 >nul",
-                        "set /a ctries+=1",
-                        "if %ctries% LSS 6 goto :copytry",
-                        ":launch",
-                        launch_line,
-                        'del "%~f0" >nul 2>nul',
+                    ps_lines = [
+                        "$ErrorActionPreference = 'SilentlyContinue'",
+                        "Get-ChildItem Env: | Where-Object { $_.Name -like '_PYI_*' -or $_.Name -like '_MEIPASS*' } | ForEach-Object { Remove-Item \"Env:$($_.Name)\" -ErrorAction SilentlyContinue }",
+                        f"$childPid = {int(cur_pid)}",
+                        f"$parentPid = {int(parent_pid)}",
+                        f"$exeName = {_ps_quote(exe_proc_name)}",
+                        f"$target = {_ps_quote(target_exe)}",
+                        f"$src = {_ps_quote(src_exe)}",
+                        f"$cwd = {_ps_quote(cwd)}",
+                        "for ($i = 0; $i -lt 40; $i++) {",
+                        "  Start-Sleep -Milliseconds 200",
+                        "  if (-not (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) { break }",
+                        "}",
+                        "if ($parentPid -gt 0) {",
+                        "  for ($i = 0; $i -lt 30; $i++) {",
+                        "    $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue",
+                        "    if (-not $p -or $p.ProcessName -ne $exeName) { break }",
+                        "    Start-Sleep -Milliseconds 200",
+                        "  }",
+                        "}",
+                        "if ($src -and (Test-Path -LiteralPath $src)) {",
+                        "  for ($i = 0; $i -lt 10; $i++) {",
+                        "    try { Copy-Item -LiteralPath $src -Destination $target -Force -ErrorAction Stop; break }",
+                        "    catch { Start-Sleep -Milliseconds 250 }",
+                        "  }",
+                        "}",
+                        launch_cmd,
+                        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue",
                     ]
                 else:
                     script = os.path.abspath(__file__)
                     cwd = os.path.dirname(script)
                     py_exe = os.path.abspath(sys.executable)
-                    launch_line = (
-                        f'start "" /B /D "{cwd}" "{py_exe}" "{script}" --no-browser'
+                    arg_list = (
+                        f"@({_ps_quote(script)}, '--no-browser')"
                         if keep_headless
-                        else f'start "" /D "{cwd}" "{py_exe}" "{script}"'
+                        else f"@({_ps_quote(script)})"
                     )
-                    cmd_lines = [
-                        "@echo off",
-                        "chcp 65001 >nul",
-                        "setlocal",
-                        f'set "CHILD_PID={cur_pid}"',
-                        "set /a tries=0",
-                        ":waitchild",
-                        "ping -n 2 127.0.0.1 >nul",
-                        'tasklist /FI "PID eq %CHILD_PID%" 2>nul | find "%CHILD_PID%" >nul',
-                        "if errorlevel 1 goto :launch",
-                        "set /a tries+=1",
-                        "if %tries% LSS 20 goto :waitchild",
-                        ":launch",
-                        launch_line,
-                        'del "%~f0" >nul 2>nul',
+                    win_style = " -WindowStyle Hidden" if keep_headless else ""
+                    ps_lines = [
+                        "$ErrorActionPreference = 'SilentlyContinue'",
+                        "Get-ChildItem Env: | Where-Object { $_.Name -like '_PYI_*' -or $_.Name -like '_MEIPASS*' } | ForEach-Object { Remove-Item \"Env:$($_.Name)\" -ErrorAction SilentlyContinue }",
+                        f"$childPid = {int(cur_pid)}",
+                        f"$pyExe = {_ps_quote(py_exe)}",
+                        f"$cwd = {_ps_quote(cwd)}",
+                        f"$argsList = {arg_list}",
+                        "for ($i = 0; $i -lt 40; $i++) {",
+                        "  Start-Sleep -Milliseconds 200",
+                        "  if (-not (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) { break }",
+                        "}",
+                        f"Start-Process -FilePath $pyExe -ArgumentList $argsList -WorkingDirectory $cwd{win_style}",
+                        "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue",
                     ]
-                with open(cmd_path, "w", encoding="utf-8", newline="\r\n") as cf:
-                    cf.write("\r\n".join(cmd_lines) + "\r\n")
+                # UTF-8 mit BOM (utf-8-sig), damit Windows PowerShell 5.1 auch Umlaute in Pfaden sauber liest
+                with open(ps_path, "w", encoding="utf-8-sig", newline="\n") as pf:
+                    pf.write("\r\n".join(ps_lines) + "\r\n")
                 subprocess.Popen(
-                    ["cmd.exe", "/c", cmd_path],
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-WindowStyle", "Hidden",
+                        "-ExecutionPolicy", "Bypass",
+                        "-File", ps_path,
+                    ],
                     cwd=tempfile.gettempdir(),
+                    env=clean_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                     creationflags=flags,
                     close_fds=True,
                 )
@@ -326,7 +360,7 @@ def _spawn_clean_restart(delay_sec: float = 0.4, keep_headless=None, sync_newer_
                     script = os.path.abspath(__file__)
                     cmd = [sys.executable, script] + (["--no-browser"] if keep_headless else [])
                     cwd = os.path.dirname(script)
-                subprocess.Popen(cmd, cwd=cwd, close_fds=True)
+                subprocess.Popen(cmd, cwd=cwd, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         except Exception:
             pass
         os._exit(0)
