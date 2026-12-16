@@ -2500,34 +2500,44 @@ html.light #preview-pane.dsm-fullscreen.dsm-img-fs {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 10px 14px;
   box-sizing: border-box;
   overflow: hidden;
 }
 .dsm-mp-cover-wrap {
   position: relative;
-  width: min(100%, 290px);
-  aspect-ratio: 1 / 1;
-  max-height: 46%;
+  flex: 1 1 0;
+  min-height: 105px;
+  max-height: 235px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 1;
+  overflow: visible;
 }
 .dsm-mp-cover-img,
 .dsm-mp-cover-gif {
-  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
   height: 100%;
   object-fit: contain;
-  border-radius: 14px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  border-radius: 12px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
   cursor: pointer;
 }
 .dsm-mp-cover-gif {
   position: relative;
+  aspect-ratio: 1 / 1;
   overflow: hidden;
   background: #0f172a;
+}
+.dsm-mp-meta,
+.dsm-mp-progress,
+.dsm-mp-controls,
+.dsm-mp-extras {
+  flex-shrink: 0;
 }
 .dsm-mp-cover-gif img,
 .dsm-mp-cover-gif canvas {
@@ -2633,8 +2643,8 @@ html.light .dsm-mp-times { color: #334155 !important; }
 }
 .dsm-mp-btn:disabled { opacity: 0.35; cursor: default; }
 .dsm-mp-play {
-  width: 58px;
-  height: 58px;
+  width: 50px;
+  height: 50px;
   border-radius: 999px;
   border: none;
   background: #2563eb;
@@ -2726,6 +2736,7 @@ html.light .dsm-mp-mini.on {
 #preview-pane.dsm-fullscreen .dsm-mp-title { font-size: 22px; }
 #preview-pane.dsm-fullscreen .dsm-mp-progress { grid-column: 2; grid-row: 3; max-width: none; }
 #preview-pane.dsm-fullscreen .dsm-mp-controls { grid-column: 2; grid-row: 4; }
+#preview-pane.dsm-fullscreen .dsm-mp-play { width: 60px; height: 60px; }
 #preview-pane.dsm-fullscreen .dsm-mp-extras { grid-column: 2; grid-row: 5; max-width: none; }
 
 /* Foto-Zoom-Stage + schwebende Zoom-Leiste */
@@ -2886,8 +2897,8 @@ html.light #view-grid-wrapper .glass-card.ring-2 {
   justify-content: center;
 }
 #preview-pane.has-media-preview:not(.dsm-fullscreen) {
-  height: min(560px, calc(100vh - 190px)) !important;
-  min-height: 430px;
+  height: min(680px, calc(100vh - 140px)) !important;
+  min-height: 510px;
 }
 #preview-pane.dsm-fullscreen {
   height: 100vh !important;
@@ -2963,5 +2974,50 @@ html.light #results-media-banner button[onclick*="dsmStartAlbumPlayback('all')"]
 html.light #results-media-banner button[onclick*="dsmStartAlbumPlayback('all')"]:hover {
   background: #eff6ff !important;
   border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+
+/* V1.9.1: Kompaktes Suchbereich-Pfadfeld (36px Höhe passend zu Scope- & Aktionsbuttons) */
+#target-directory.dsm-compact-path-input {
+  height: 36px !important;
+  min-height: 36px !important;
+  font-size: 12.5px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-radius: 10px !important;
+}
+html.light #target-directory.dsm-compact-path-input {
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+  font-weight: 500 !important;
+}
+html.light #target-directory.dsm-compact-path-input:focus {
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+}
+html.dark #target-directory.dsm-compact-path-input {
+  background-color: #0f172a !important;
+  border: 1px solid #334155 !important;
+  color: #cbd5e1 !important;
+}
+html.dark #target-directory.dsm-compact-path-input:focus {
+  border-color: #3b82f6 !important;
+  color: #f8fafc !important;
+}
+#scope-selector-group .scope-btn {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-radius: 10px !important;
+}
+html.light #scope-selector-group .scope-btn.active {
+  background: #eff6ff !important;
+  border: 1.5px solid #2563eb !important;
+  color: #1d4ed8 !important;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.14) !important;
+}
+html.light #scope-selector-group .scope-btn.active .font-bold {
   color: #1d4ed8 !important;
 }

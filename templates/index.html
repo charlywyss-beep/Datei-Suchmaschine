@@ -97,7 +97,7 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.0' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.1' }}</span>
       </button>
 
       <!-- App komplett neu starten & alles zurücksetzen -->
@@ -281,78 +281,95 @@
         </div>
       </div>
 
-      <!-- BEREICH 3: Suchbereich (Laufwerks-Eingabe zuoberst, dann Schnellwahl & Speicherorte) -->
+      <!-- BEREICH 3: Suchbereich (kompakte 1-Zeilen-Leiste: Bereich + kompakter Pfad + Aktionen, darunter Schnellorte) -->
       <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
-        <div class="ui-section-header flex flex-col md:flex-row md:items-center justify-between gap-2">
+        <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
           <label for="target-directory" class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
             <i class="fa-solid fa-compass text-indigo-400"></i>
             <span>Suchbereich:</span>
           </label>
-          <span class="ui-readout-hint text-[11px] text-slate-400 font-medium cursor-default">Standardmäßig wird der gesamte PC mit allen Laufwerken durchsucht</span>
+          <span class="ui-readout-hint text-[11px] text-slate-400 font-medium cursor-default">Bereich wählen oder unten direkt einen Ordner / Favoriten anklicken</span>
         </div>
 
-        <!-- Laufwerks- & Pfad-Eingabe ZUOBERST (identisch zum Datei-/Ordnernamen-Feld oben) -->
-        <div class="flex flex-col lg:flex-row gap-2.5 items-stretch">
-          <div class="relative flex-1 w-full">
-            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
-              <i class="fa-solid fa-folder-open text-lg"></i>
+        <!-- Kompakte 1-Zeilen-Leiste: Scope-Buttons + schmales Pfadfeld + Aktionsbuttons (alle exakt gleich hoch!) -->
+        <div class="flex flex-wrap items-center gap-2" id="scope-selector-group">
+          <!-- 1. Ganzer PC -->
+          <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
+            <i class="fa-solid fa-laptop text-indigo-400 text-xs"></i>
+            <span class="font-bold">Ganzer PC</span>
+          </button>
+
+          <!-- 2. Nur OneDrive -->
+          <button type="button" id="scope-btn-onedrive" onclick="setSearchScope('onedrive')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="OneDrive Privat &amp; Geschäft">
+            <i class="fa-solid fa-cloud text-sky-400 text-xs"></i>
+            <span class="font-bold">Nur OneDrive</span>
+          </button>
+
+          <!-- 3. Nur Netzwerk -->
+          <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben">
+            <i class="fa-solid fa-network-wired text-emerald-400 text-xs"></i>
+            <span class="font-bold">Nur Netzwerk</span>
+          </button>
+
+          <!-- Kompaktes aktives Pfadfeld (nur so breit wie nötig, bei Bedarf editierbar) -->
+          <div class="relative flex-1 min-w-[190px] max-w-[360px]">
+            <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <i class="fa-solid fa-folder-open text-xs"></i>
             </div>
             <input 
               type="text" 
               id="target-directory" 
               value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)" 
-              placeholder="Laufwerk oder Suchverzeichnis eingeben (z.B. C:\, D:\01\Documents\...)"
-              class="ui-main-input w-full pl-12 pr-10 py-2.5 bg-slate-950/70 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-base transition shadow-inner font-medium"
+              placeholder="Aktiver Suchpfad…"
+              class="dsm-compact-path-input w-full h-9 pl-8 pr-7 bg-slate-950/70 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs transition font-medium"
               onkeydown="if(event.key === 'Enter') { event.preventDefault(); executeSearch(); }"
+              title="Aktiver Suchpfad (optional direkt anpassbar + Enter)"
             >
             <button
               type="button"
               onclick="document.getElementById('target-directory').value = ''; document.getElementById('target-directory').focus();"
-              class="ui-input-clear absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-300 transition"
+              class="ui-input-clear absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-500 hover:text-slate-300 transition text-xs"
               title="Suchpfad leeren"
             >
               <i class="fa-solid fa-xmark"></i>
             </button>
           </div>
-          
-          <div class="flex flex-wrap items-stretch gap-2 shrink-0">
-            <!-- Button: Pfad als Favorit speichern -->
+
+          <!-- Aktionsbuttons rechts (gleiche 36px-Höhe) -->
+          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
             <button 
               type="button" 
               onclick="openSavePathModal()" 
-              class="ui-action-btn px-4 py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition shadow-sm"
-              title="Diesen Pfad als eigenen Schnell-Button dauerhaft speichern"
+              class="ui-action-btn h-9 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
+              title="Aktuellen Pfad als eigenen Favoriten speichern"
             >
               <i class="fa-solid fa-star text-sky-400"></i>
               <span>Pfad speichern</span>
             </button>
 
-            <!-- Button: Netzwerk-Freigabe hinzufügen -->
             <button 
               type="button" 
               id="btn-add-network"
               onclick="openAddNetworkModal()" 
-              class="ui-action-btn px-4 py-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition shadow-sm"
+              class="ui-action-btn h-9 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
               title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)"
             >
               <i class="fa-solid fa-network-wired text-emerald-400"></i>
               <span>Netzwerk-Pfad +</span>
             </button>
 
-            <!-- Brücke: Ordner an 7-Ordner-Pro übergeben -->
             <button
               type="button"
               id="btn-handoff-folder-seven"
               onclick="sendFolderToSevenFolder()"
-              class="ui-action-btn px-4 py-3 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition shadow-sm"
+              class="ui-action-btn h-9 px-3 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
               title="Aktuellen Ordner in 7-Ordner-Pro sortieren (startet 7-Ordner-Pro automatisch)"
             >
               <i class="fa-solid fa-folder-tree text-teal-400"></i>
               <span>In 7-Ordner-Pro sortieren</span>
             </button>
 
-            <!-- Toggle Erweiterte Filter -->
-            <button type="button" onclick="toggleAdvancedFilters()" class="ui-action-btn text-xs sm:text-sm text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 transition">
+            <button type="button" onclick="toggleAdvancedFilters()" class="ui-action-btn h-9 px-3 rounded-xl text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 transition whitespace-nowrap">
               <i class="fa-solid fa-sliders"></i>
               <span>Filter</span>
               <i id="adv-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
@@ -360,44 +377,8 @@
           </div>
         </div>
 
-        <!-- Bereichs-Schnellwahl: Ganzer PC, Nur OneDrive, Nur Netzwerk -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1" id="scope-selector-group">
-          <!-- 1. Ganzer PC (Default) -->
-          <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active p-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2.5 transition shadow-md shadow-indigo-500/20">
-            <div class="w-7 h-7 rounded-lg bg-indigo-500/30 text-indigo-300 flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-laptop text-sm"></i>
-            </div>
-            <div class="text-left">
-              <div class="font-bold">Ganzer PC</div>
-              <div class="text-[11px] text-indigo-200 font-normal">Alle Laufwerke (C:, D: ...)</div>
-            </div>
-          </button>
-
-          <!-- 2. Nur OneDrive -->
-          <button type="button" id="scope-btn-onedrive" onclick="setSearchScope('onedrive')" class="scope-btn ui-action-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-medium text-xs flex items-center gap-2.5 transition">
-            <div class="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-cloud text-sm"></i>
-            </div>
-            <div class="text-left">
-              <div class="font-bold text-white">Nur OneDrive</div>
-              <div class="text-[11px] text-slate-400">Privat &amp; Geschäft</div>
-            </div>
-          </button>
-
-          <!-- 3. Nur Netzwerk -->
-          <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-medium text-xs flex items-center gap-2.5 transition">
-            <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-network-wired text-sm"></i>
-            </div>
-            <div class="text-left">
-              <div class="font-bold text-white">Nur Netzwerk</div>
-              <div class="text-[11px] text-slate-400">Netzlaufwerke &amp; Freigaben</div>
-            </div>
-          </button>
-        </div>
-
         <!-- Schnell-Speicherort Buttons & Gespeicherte Pfade -->
-        <div class="pt-2.5 border-t border-slate-800/60">
+        <div class="pt-2 border-t border-slate-800/60">
           <div class="flex flex-wrap items-center gap-1.5" id="location-shortcuts">
             <!-- Dynamisch via renderLocationShortcuts() -->
           </div>
@@ -2023,7 +2004,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <span class="font-semibold text-slate-200 block">Datei-Suchmaschine Pro</span>
-              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.0' }} • Lokal &amp; GitHub Auto-Update</span>
+              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.1' }} • Lokal &amp; GitHub Auto-Update</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="App komplett neu starten, lokale Version übernehmen &amp; Spalten/Filter/Cache zurücksetzen">

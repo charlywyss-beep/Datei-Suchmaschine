@@ -255,27 +255,27 @@ function setSearchScope(scope) {
   const btnNet = document.getElementById('scope-btn-network');
   const btnFold = document.getElementById('scope-btn-folder');
 
-  // Alle zurücksetzen
+  // Alle zurücksetzen (kompakte 36px 1-Zeilen-Leiste)
   [btnPc, btnOd, btnNet, btnFold].forEach(b => {
     if (b) {
-      b.className = 'scope-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-medium text-xs flex items-center gap-2.5 transition';
+      b.className = 'scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap';
     }
   });
 
   if (scope === 'pc') {
-    if (btnPc) btnPc.className = 'scope-btn active p-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2.5 transition shadow-md shadow-indigo-500/20';
-    if (dirInput) dirInput.value = 'Dieser PC (Alle lokalen Laufwerke: C:\\, D:\\)';
+    if (btnPc) btnPc.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
+    if (dirInput) dirInput.value = 'Dieser PC (Alle Laufwerke)';
     showToast('💻 Suchbereich: Ganzer PC (Alle Laufwerke C:, D: ...)', 'info');
   } else if (scope === 'onedrive') {
-    if (btnOd) btnOd.className = 'scope-btn active p-3 rounded-xl border border-sky-500/50 bg-sky-500/20 text-white font-bold text-xs flex items-center gap-2.5 transition shadow-md shadow-sky-500/20';
+    if (btnOd) btnOd.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-sky-500/50 bg-sky-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     if (dirInput) dirInput.value = 'OneDrive (Privat & Geschäft)';
     showToast('☁️ Suchbereich: Nur OneDrive (Privat & Geschäft)', 'info');
   } else if (scope === 'network') {
-    if (btnNet) btnNet.className = 'scope-btn active p-3 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs flex items-center gap-2.5 transition shadow-md shadow-emerald-500/20';
-    if (dirInput) dirInput.value = 'Netzwerk (Alle Netzlaufwerke & Freigaben)';
+    if (btnNet) btnNet.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
+    if (dirInput) dirInput.value = 'Netzwerk (Freigaben)';
     showToast('🌐 Suchbereich: Nur Netzwerk (Freigaben & Netzlaufwerke)', 'info');
   } else if (scope === 'folder') {
-    if (btnFold) btnFold.className = 'scope-btn active p-3 rounded-xl border border-amber-500/50 bg-amber-500/20 text-white font-bold text-xs flex items-center gap-2.5 transition shadow-md shadow-amber-500/20';
+    if (btnFold) btnFold.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-amber-500/50 bg-amber-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     const curVal = dirInput ? dirInput.value.trim() : '';
     const isScopePlaceholder = (
       !curVal ||
