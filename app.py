@@ -182,19 +182,160 @@ def save_gdrive_path_route():
 def git_info_route():
     return jsonify(file_service.get_git_info())
 
-def _schedule_server_restart():
-    import threading
-    def _restart():
+def _find_newer_local_exe(current_exe: str) -> str:
+    """Sucht optional nach einer neueren lokal gebauten Datei-Suchmaschine-Pro.exe (z. B. im Projektordner)."""
+    try:
+        cur_abs = os.path.abspath(current_exe)
+        cur_mtime = os.path.getmtime(cur_abs)
+        exe_name = os.path.basename(cur_abs)
+        candidates = [
+            os.path.join(os.path.expanduser("~"), ".gemini", "antigravity", "scratch", "Datei-Suchmaschine", exe_name),
+        ]
+        try:
+            repo_dir = file_service._get_git_repo_dir()
+            if repo_dir:
+                candidates.append(os.path.join(repo_dir, exe_name))
+        except Exception:
+            pass
+        for cand in candidates:
+            if not cand or not os.path.isfile(cand):
+                continue
+            cand_abs = os.path.abspath(cand)
+            if os.path.normcase(cand_abs) == os.path.normcase(cur_abs):
+                continue
+            if os.path.getmtime(cand_abs) <= cur_mtime + 1.0:
+                continue
+            if os.path.getsize(cand_abs) < 5 * 1024 * 1024:
+                continue
+            with open(cand_abs, "rb") as fh:
+                if fh.read(2) != b"MZ":
+                    continue
+            return cand_abs
+    except Exception:
+        pass
+    return ""
+
+
+def _spawn_clean_restart(delay_sec: float = 0.4, keep_headless=None, sync_newer_local_exe: bool = False):
+    """Beendet den aktuellen Prozess sauber und startet die App (inkl. Desktop-Fenster) automatisch neu."""
+    import subprocess
+    import tempfile
+
+    if keep_headless is None:
+        keep_headless = ("--no-browser" in sys.argv)
+    is_frozen = bool(getattr(sys, "frozen", False))
+    cur_pid = os.getpid()
+    parent_pid = os.getppid() if is_frozen else 0
+
+    def _do_restart():
         import time
-        time.sleep(1.2)
-        if getattr(sys, 'frozen', False):
-            subprocess.Popen([sys.executable, "--no-browser"], cwd=os.path.dirname(sys.executable))
-        else:
-            python_exe = sys.executable
-            app_script = os.path.abspath(__file__)
-            subprocess.Popen([python_exe, app_script, "--no-browser"], cwd=os.path.dirname(app_script))
+        time.sleep(delay_sec)
+        try:
+            if os.name == "nt":
+                flags = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
+                cmd_fd, cmd_path = tempfile.mkstemp(prefix="suchmaschine_restart_", suffix=".cmd")
+                os.close(cmd_fd)
+                if is_frozen:
+                    target_exe = os.path.abspath(sys.executable)
+                    cwd = os.path.dirname(target_exe)
+                    exe_name = os.path.basename(target_exe)
+                    src_exe = _find_newer_local_exe(target_exe) if sync_newer_local_exe else ""
+                    launch_line = (
+                        f'start "" /D "{cwd}" "{target_exe}" --no-browser'
+                        if keep_headless
+                        else f'start "" /D "{cwd}" "{target_exe}"'
+                    )
+                    cmd_lines = [
+                        "@echo off",
+                        "chcp 65001 >nul",
+                        "setlocal",
+                        f'set "TARGET={target_exe}"',
+                        f'set "SRC_EXE={src_exe}"',
+                        f'set "CHILD_PID={cur_pid}"',
+                        f'set "PARENT_PID={parent_pid}"',
+                        f'set "EXE_NAME={exe_name}"',
+                        "set /a tries=0",
+                        ":waitchild",
+                        "ping -n 2 127.0.0.1 >nul",
+                        'tasklist /FI "PID eq %CHILD_PID%" 2>nul | find "%CHILD_PID%" >nul',
+                        "if errorlevel 1 goto :checkparent",
+                        "set /a tries+=1",
+                        "if %tries% LSS 20 goto :waitchild",
+                        ":checkparent",
+                        'if "%PARENT_PID%"=="" goto :afterwait',
+                        'if "%PARENT_PID%"=="0" goto :afterwait',
+                        "set /a ptries=0",
+                        ":waitparent",
+                        'tasklist /FI "PID eq %PARENT_PID%" /FI "IMAGENAME eq %EXE_NAME%" 2>nul | find "%PARENT_PID%" >nul',
+                        "if errorlevel 1 goto :afterwait",
+                        "ping -n 2 127.0.0.1 >nul",
+                        "set /a ptries+=1",
+                        "if %ptries% LSS 15 goto :waitparent",
+                        ":afterwait",
+                        'if "%SRC_EXE%"=="" goto :launch',
+                        'if not exist "%SRC_EXE%" goto :launch',
+                        "set /a ctries=0",
+                        ":copytry",
+                        'copy /Y "%SRC_EXE%" "%TARGET%" >nul 2>nul',
+                        "if not errorlevel 1 goto :launch",
+                        "ping -n 2 127.0.0.1 >nul",
+                        "set /a ctries+=1",
+                        "if %ctries% LSS 6 goto :copytry",
+                        ":launch",
+                        launch_line,
+                        'del "%~f0" >nul 2>nul',
+                    ]
+                else:
+                    script = os.path.abspath(__file__)
+                    cwd = os.path.dirname(script)
+                    py_exe = os.path.abspath(sys.executable)
+                    launch_line = (
+                        f'start "" /B /D "{cwd}" "{py_exe}" "{script}" --no-browser'
+                        if keep_headless
+                        else f'start "" /D "{cwd}" "{py_exe}" "{script}"'
+                    )
+                    cmd_lines = [
+                        "@echo off",
+                        "chcp 65001 >nul",
+                        "setlocal",
+                        f'set "CHILD_PID={cur_pid}"',
+                        "set /a tries=0",
+                        ":waitchild",
+                        "ping -n 2 127.0.0.1 >nul",
+                        'tasklist /FI "PID eq %CHILD_PID%" 2>nul | find "%CHILD_PID%" >nul',
+                        "if errorlevel 1 goto :launch",
+                        "set /a tries+=1",
+                        "if %tries% LSS 20 goto :waitchild",
+                        ":launch",
+                        launch_line,
+                        'del "%~f0" >nul 2>nul',
+                    ]
+                with open(cmd_path, "w", encoding="utf-8", newline="\r\n") as cf:
+                    cf.write("\r\n".join(cmd_lines) + "\r\n")
+                subprocess.Popen(
+                    ["cmd.exe", "/c", cmd_path],
+                    cwd=tempfile.gettempdir(),
+                    creationflags=flags,
+                    close_fds=True,
+                )
+            else:
+                if is_frozen:
+                    cmd = [sys.executable] + (["--no-browser"] if keep_headless else [])
+                    cwd = os.path.dirname(sys.executable)
+                else:
+                    script = os.path.abspath(__file__)
+                    cmd = [sys.executable, script] + (["--no-browser"] if keep_headless else [])
+                    cwd = os.path.dirname(script)
+                subprocess.Popen(cmd, cwd=cwd, close_fds=True)
+        except Exception:
+            pass
         os._exit(0)
-    threading.Thread(target=_restart, daemon=True).start()
+
+    threading.Thread(target=_do_restart, daemon=True).start()
+
+
+def _schedule_server_restart():
+    _spawn_clean_restart(delay_sec=1.0, keep_headless=None, sync_newer_local_exe=False)
 
 
 def _schedule_clean_exit(delay_sec=0.8):
@@ -1160,47 +1301,21 @@ def api_bridge_poll():
 
 @app.route("/api/restart-local", methods=["POST"])
 def api_restart_local():
-    """Startet den lokalen Suchmaschinen-Server sauber neu (für sofortige lokale Aktualisierung ohne Task-Manager)."""
-    import subprocess
+    """Startet die lokale Datei-Suchmaschine (inkl. Desktop-Fenster bzw. Server) sauber neu und übernimmt ggf. eine neuere lokale EXE."""
     data = request.get_json(silent=True) or {}
-    keep_headless = ("--no-browser" in sys.argv) or bool(data.get("headless"))
-
-    def _do_restart():
-        import time
-        time.sleep(0.35)
-        try:
-            creationflags = 0
-            if os.name == "nt":
-                creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            if getattr(sys, "frozen", False):
-                cmd = [sys.executable] + (["--no-browser"] if keep_headless else [])
-                cwd = os.path.dirname(sys.executable)
-            else:
-                script = os.path.abspath(__file__)
-                cmd = [sys.executable, script] + (["--no-browser"] if keep_headless else [])
-                cwd = os.path.dirname(script)
-            # Kurz warten bis der alte Port frei wird: Helper-Delay per kurzem Python/cmd oder direkt mit Retry-Loop im neuen Prozess
-            if os.name == "nt":
-                # Kleines Start-Delay (0.7s), damit os._exit(0) Port 5005 zuerst garantiert freigibt
-                if getattr(sys, "frozen", False):
-                    ps_cmd = f"Start-Sleep -Milliseconds 800; Start-Process -FilePath '{sys.executable}'" + (" -ArgumentList '--no-browser'" if keep_headless else "") + f" -WorkingDirectory '{cwd}'"
-                else:
-                    script = os.path.abspath(__file__)
-                    args_str = f"'{script}','--no-browser'" if keep_headless else f"'{script}'"
-                    ps_cmd = f"Start-Sleep -Milliseconds 800; Start-Process -FilePath '{sys.executable}' -ArgumentList {args_str} -WorkingDirectory '{cwd}' -WindowStyle Hidden"
-                subprocess.Popen(
-                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
-                    creationflags=creationflags,
-                    close_fds=True,
-                )
-            else:
-                subprocess.Popen(cmd, cwd=cwd, close_fds=True)
-        except Exception:
-            pass
-        os._exit(0)
-
-    threading.Thread(target=_do_restart, daemon=True).start()
-    return jsonify({"success": True, "restarting": True, "version": file_service.APP_VERSION})
+    # Nur headless neu starten, wenn der aktuelle Prozess selbst mit --no-browser gestartet wurde
+    # (oder headless explizit per API erzwungen wird). Im normalen Desktop-Modus wird das App-Fenster sauber neu geöffnet!
+    if "headless" in data and data.get("headless") is not None:
+        keep_headless = bool(data.get("headless"))
+    else:
+        keep_headless = ("--no-browser" in sys.argv)
+    _spawn_clean_restart(delay_sec=0.35, keep_headless=keep_headless, sync_newer_local_exe=True)
+    return jsonify({
+        "success": True,
+        "restarting": True,
+        "mode": "headless" if keep_headless else "desktop",
+        "version": file_service.APP_VERSION,
+    })
 
 
 @app.route("/api/bridge/open-in-active", methods=["POST"])

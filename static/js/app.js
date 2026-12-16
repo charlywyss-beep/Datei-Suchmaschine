@@ -6265,11 +6265,11 @@ function dsmRenderVideoPreview(stage, path, fileObj) {
 
 
 // ============================================================================
-// LOKAL AKTUALISIEREN & ALLES ZURÜCKSETZEN (SERVER-NEUSTART + CACHE-RESET)
+// LOKAL AKTUALISIEREN & ALLES ZURÜCKSETZEN (APP-NEUSTART + CACHE-RESET)
 // ============================================================================
 async function restartAndResetLocalApp() {
   if (typeof closeSettingsModal === 'function') closeSettingsModal();
-  showToast('🔄 Setze lokale Ansicht zurück & starte Server neu…', 'info');
+  showToast('🔄 App wird komplett neu gestartet & zurückgesetzt…', 'info');
 
   // 1) Alle lokalen UI-Caches (Spalten, Vorschaubreite, Ziel-Modus) zurücksetzen (Cloud-Pfade & Theme bleiben erhalten!)
   try {
@@ -6283,21 +6283,43 @@ async function restartAndResetLocalApp() {
   try { if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow(); } catch (_) {}
   try { if (typeof dsmMusicStop === 'function') dsmMusicStop(); } catch (_) {}
 
-  // 3) Lokalen Server sauber neu starten
+  // 3) Lokale App / Server sauber neu starten (im Desktop-Modus inkl. automatischem Wiederöffnen des App-Fensters!)
   let serverRestarted = false;
+  let restartMode = 'desktop';
   try {
     const resp = await fetch('/api/restart-local', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ headless: true })
+      body: JSON.stringify({})
     });
-    if (resp && resp.ok) serverRestarted = true;
+    if (resp && resp.ok) {
+      serverRestarted = true;
+      try {
+        const j = await resp.json();
+        if (j && j.mode) restartMode = j.mode;
+      } catch (_) {}
+    }
   } catch (_) {}
 
-  // 4) Warten bis der frische lokale Server wieder erreichbar ist, dann hart ohne Cache neu laden!
+  // 4) Falls die Seite in einem normalen Browser-Tab läuft (headless Server), auf den Neustart warten & frisch laden
   const targetUrl = `${location.origin}/?v=${Date.now()}`;
   if (!serverRestarted) {
     location.replace(targetUrl);
+    return;
+  }
+  if (restartMode === 'desktop') {
+    // Im WebView2-Desktop-Modus schließt sich dieses Fenster gleich automatisch und öffnet sich frisch neu.
+    // Falls die App im Browser-Tab läuft (Fallback), greift nach 2.2s trotzdem das Reload-Polling.
+    setTimeout(async function pollDesktopFallback() {
+      try {
+        const r = await fetch(`/api/system-info?_=${Date.now()}`, { cache: 'no-store' });
+        if (r && r.ok) {
+          location.replace(targetUrl);
+          return;
+        }
+      } catch (_) {}
+      setTimeout(pollDesktopFallback, 500);
+    }, 2200);
     return;
   }
   const deadline = Date.now() + 12000;

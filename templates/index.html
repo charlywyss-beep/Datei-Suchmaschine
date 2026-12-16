@@ -97,11 +97,11 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.8.1' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.8.2' }}</span>
       </button>
 
-      <!-- Lokal neu starten & alles zurücksetzen -->
-      <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="Lokal neu starten, Filter/Spalten/Cache zurücksetzen &amp; Oberfläche frisch laden">
+      <!-- App komplett neu starten & alles zurücksetzen -->
+      <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="App komplett neu starten, lokale Version aktualisieren &amp; Filter/Spalten/Cache zurücksetzen">
         <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
       </button>
 
@@ -2018,12 +2018,12 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <span class="font-semibold text-slate-200 block">Datei-Suchmaschine Pro</span>
-              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.8.1' }} • Lokal &amp; GitHub Auto-Update</span>
+              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.8.2' }} • Lokal &amp; GitHub Auto-Update</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
-              <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="Lokalen Server neu starten, Spalten/Filter/Cache zurücksetzen und Oberfläche frisch laden">
+              <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="App komplett neu starten, lokale Version übernehmen &amp; Spalten/Filter/Cache zurücksetzen">
                 <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
-                <span>Lokal aktualisieren &amp; Reset</span>
+                <span>Lokal aktualisieren &amp; Neustart</span>
               </button>
               <button type="button" onclick="closeSettingsModal(); openGitUpdateModal();" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition shadow-sm">
                 Updates prüfen
@@ -2031,7 +2031,7 @@
             </div>
           </div>
           <p class="text-[11px] text-slate-400 leading-relaxed">
-            <strong>Lokal aktualisieren &amp; Reset</strong> startet den lokalen Hintergrund-Server neu, setzt Spaltenbreite, Filter &amp; Cache sauber zurück und lädt die Oberfläche frisch (deine gespeicherten Pfade &amp; Cloud-Einstellungen bleiben erhalten).
+            <strong>Lokal aktualisieren &amp; Neustart</strong> schließt und startet die komplette App automatisch neu, übernimmt bei Bedarf eine neuere lokale Version und setzt Spaltenbreite, Filter &amp; Cache sauber zurück (gespeicherte Pfade &amp; Cloud-Einstellungen bleiben erhalten).
           </p>
         </div>
       </div>
