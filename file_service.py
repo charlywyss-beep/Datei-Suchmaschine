@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.3"
+APP_VERSION = "v1.9.4"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -400,21 +400,33 @@ def get_search_history():
     cfg = load_config()
     return cfg.get("search_history", [])
 
-def add_search_history(query, category="all"):
-    """Speichert eine ausgeführte Suche automatisch im Verlauf (max. 15 Einträge)"""
+def add_search_history(query, category="all", directory="", scope=""):
+    """Speichert eine ausgeführte Suche inkl. Suchbereich (OneDrive / Ordner / PC) automatisch im Verlauf (max. 15 Einträge)"""
     q = (query or "").strip()
     if not q:
         return get_search_history()
     cfg = load_config()
     history = cfg.get("search_history", [])
     cat = (category or "all").strip().lower()
+    dir_val = (directory or "").strip()
+    scope_val = (scope or "").strip().lower()
     # Vorhandenen identischen Eintrag entfernen (damit er nach vorne rückt)
-    history = [h for h in history if not (h.get("query", "").lower() == q.lower() and h.get("category", "all") == cat)]
+    history = [
+        h for h in history
+        if not (
+            h.get("query", "").lower() == q.lower()
+            and h.get("category", "all") == cat
+            and (h.get("directory") or "").strip().lower() == dir_val.lower()
+            and (h.get("scope") or "").strip().lower() == scope_val
+        )
+    ]
     import uuid
     new_entry = {
         "id": f"hist_{uuid.uuid4().hex[:8]}",
         "query": q,
         "category": cat,
+        "directory": dir_val,
+        "scope": scope_val,
         "timestamp": datetime.now().strftime("%d.%m. %H:%M")
     }
     history.insert(0, new_entry)
@@ -439,26 +451,37 @@ def get_saved_searches():
     cfg = load_config()
     return cfg.get("saved_searches", [])
 
-def add_saved_search(query, category="all", name=""):
-    """Speichert eine wiederkehrende Dateisuche dauerhaft ab"""
+def add_saved_search(query, category="all", name="", directory="", scope=""):
+    """Speichert eine wiederkehrende Dateisuche (inkl. Suchbereich/OneDrive) dauerhaft ab"""
     q = (query or "").strip()
     if not q:
         return {"success": False, "error": "Bitte zuerst einen Suchbegriff eingeben"}
     cfg = load_config()
     saved = cfg.get("saved_searches", [])
     cat = (category or "all").strip().lower()
+    dir_val = (directory or "").strip()
+    scope_val = (scope or "").strip().lower()
     for s in saved:
-        if s.get("query", "").lower() == q.lower() and s.get("category", "all") == cat:
+        if (
+            s.get("query", "").lower() == q.lower()
+            and s.get("category", "all") == cat
+            and (s.get("directory") or "").strip().lower() == dir_val.lower()
+            and (s.get("scope") or "").strip().lower() == scope_val
+        ):
             if name.strip():
                 s["name"] = name.strip()
-                save_config(cfg)
+            s["directory"] = dir_val
+            s["scope"] = scope_val
+            save_config(cfg)
             return {"success": True, "saved_searches": saved, "updated": True}
     import uuid
     new_item = {
         "id": f"ssearch_{uuid.uuid4().hex[:8]}",
         "name": name.strip() or q,
         "query": q,
-        "category": cat
+        "category": cat,
+        "directory": dir_val,
+        "scope": scope_val,
     }
     saved.append(new_item)
     cfg["saved_searches"] = saved

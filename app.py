@@ -142,7 +142,9 @@ def save_search_route():
     query = data.get("query", "")
     category = data.get("category", "all")
     name = data.get("name", "")
-    res = file_service.add_saved_search(query=query, category=category, name=name)
+    directory = data.get("directory", "")
+    scope = data.get("scope", "")
+    res = file_service.add_saved_search(query=query, category=category, name=name, directory=directory, scope=scope)
     return jsonify(res)
 
 @app.route("/api/delete-saved-search", methods=["POST"])
@@ -511,7 +513,13 @@ def search():
 
     total_bytes = sum(f["size"] for f in results)
     if query and query.strip():
-        search_history = file_service.add_search_history(query.strip(), category)
+        search_scope = (data.get("scope") or ("onedrive" if only_onedrive else "")).strip().lower()
+        search_history = file_service.add_search_history(
+            query.strip(),
+            category,
+            directory=str(directory or ""),
+            scope=search_scope,
+        )
     else:
         search_history = file_service.get_search_history()
 

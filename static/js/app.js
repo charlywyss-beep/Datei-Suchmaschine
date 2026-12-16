@@ -247,7 +247,7 @@ function formatBytes(bytes) {
 }
 
 // Suchbereich (Scope) umschalten: pc, onedrive, network, folder
-function setSearchScope(scope) {
+function setSearchScope(scope, silent = false) {
   state.searchScope = scope;
   const dirInput = document.getElementById('target-directory');
   const btnPc = document.getElementById('scope-btn-pc');
@@ -265,15 +265,15 @@ function setSearchScope(scope) {
   if (scope === 'pc') {
     if (btnPc) btnPc.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     if (dirInput) dirInput.value = 'Dieser PC (Alle Laufwerke)';
-    showToast('💻 Suchbereich: Ganzer PC (Alle Laufwerke C:, D: ...)', 'info');
+    if (!silent) showToast('💻 Suchbereich: Ganzer PC (Alle Laufwerke C:, D: ...)', 'info');
   } else if (scope === 'onedrive') {
     if (btnOd) btnOd.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-sky-500/50 bg-sky-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     if (dirInput) dirInput.value = 'OneDrive (Privat & Geschäft)';
-    showToast('☁️ Suchbereich: Nur OneDrive (Privat & Geschäft)', 'info');
+    if (!silent) showToast('☁️ Suchbereich: Nur OneDrive (Privat & Geschäft)', 'info');
   } else if (scope === 'network') {
     if (btnNet) btnNet.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     if (dirInput) dirInput.value = 'Netzwerk (Freigaben)';
-    showToast('🌐 Suchbereich: Nur Netzwerk (Freigaben & Netzlaufwerke)', 'info');
+    if (!silent) showToast('🌐 Suchbereich: Nur Netzwerk (Freigaben & Netzlaufwerke)', 'info');
   } else if (scope === 'folder') {
     if (btnFold) btnFold.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-amber-500/50 bg-amber-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
     const curVal = dirInput ? dirInput.value.trim() : '';
@@ -1068,6 +1068,7 @@ async function executeSearch() {
       signal: controller.signal,
       body: JSON.stringify({
         directory: directory,
+        scope: state.searchScope || 'pc',
         query: query,
         category: state.currentCategory,
         extensions: customExts,
@@ -1161,7 +1162,27 @@ function getCategoryBadgeLabel(cat) {
     setup: 'Program',
     code: 'Text'
   };
-  return map[cat] || '';
+  const parts = String(cat || '').split(',').map(s => s.trim().toLowerCase()).filter(c => c && c !== 'all');
+  if (!parts.length) return '';
+  const labels = parts.map(c => map[c] || c.toUpperCase());
+  return labels.length <= 2 ? labels.join('+') : `${labels[0]}+${labels.length - 1}`;
+}
+
+function getScopeBadgeLabel(directory, scope) {
+  const sc = String(scope || '').trim().toLowerCase();
+  const dir = String(directory || '').trim();
+  const low = dir.toLowerCase();
+  if (sc === 'onedrive' || low === 'onedrive (privat & geschäft)' || low === 'onedrive_all') {
+    return '☁ OneDrive';
+  }
+  if (sc === 'network' || low.startsWith('netzwerk')) {
+    return 'Netzwerk';
+  }
+  if (dir && !_isScopePlaceholderPath(dir)) {
+    const nice = _suggestFavoriteName(dir);
+    return nice.length > 22 ? nice.slice(0, 20) + '…' : nice;
+  }
+  return '';
 }
 
 function renderSearchHistoryAndSaved() {
@@ -1187,16 +1208,18 @@ function renderSearchHistoryAndSaved() {
     savedRow.classList.remove('hidden');
     saved.forEach(item => {
       const catLabel = getCategoryBadgeLabel(item.category);
+      const scopeLabel = getScopeBadgeLabel(item.directory, item.scope);
       const chip = document.createElement('div');
       chip.className = 'inline-flex items-center rounded-lg border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 transition overflow-hidden';
 
       const btnRun = document.createElement('button');
       btnRun.type = 'button';
       btnRun.className = 'flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:text-white transition';
-      btnRun.title = `Gespeicherte Suche ausführen: "${item.query}"`;
+      btnRun.title = `Gespeicherte Suche ausführen: "${item.query}"${item.directory ? ' in ' + item.directory : ''}`;
       btnRun.innerHTML = `<i class="fa-solid fa-star text-amber-400 text-[10px]"></i><span>${escapeHtml(item.name || item.query)}</span>` +
-        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">${catLabel}</span>` : '');
-      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all');
+        (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold">${escapeHtml(scopeLabel)}</span>` : '') +
+        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">${escapeHtml(catLabel)}</span>` : '');
+      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
 
       const btnDel = document.createElement('button');
       btnDel.type = 'button';
@@ -1222,9 +1245,12 @@ function renderSearchHistoryAndSaved() {
     recentRow.classList.remove('hidden');
     history.slice(0, 12).forEach(item => {
       const catLabel = getCategoryBadgeLabel(item.category);
+      const scopeLabel = getScopeBadgeLabel(item.directory, item.scope);
       const isAlreadySaved = saved.some(s =>
         (s.query || '').toLowerCase() === (item.query || '').toLowerCase() &&
-        (s.category || 'all') === (item.category || 'all')
+        (s.category || 'all') === (item.category || 'all') &&
+        (s.directory || '').toLowerCase() === (item.directory || '').toLowerCase() &&
+        (s.scope || '') === (item.scope || '')
       );
 
       const chip = document.createElement('div');
@@ -1233,10 +1259,11 @@ function renderSearchHistoryAndSaved() {
       const btnRun = document.createElement('button');
       btnRun.type = 'button';
       btnRun.className = 'flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white transition';
-      btnRun.title = `Erneut suchen: "${item.query}"`;
+      btnRun.title = `Erneut suchen: "${item.query}"${item.directory ? ' in ' + item.directory : ''}`;
       btnRun.innerHTML = `<i class="fa-solid fa-magnifying-glass text-slate-500 text-[10px]"></i><span>${escapeHtml(item.query)}</span>` +
-        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${catLabel}</span>` : '');
-      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all');
+        (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold">${escapeHtml(scopeLabel)}</span>` : '') +
+        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${escapeHtml(catLabel)}</span>` : '');
+      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
       chip.appendChild(btnRun);
 
       if (!isAlreadySaved) {
@@ -1247,7 +1274,7 @@ function renderSearchHistoryAndSaved() {
         btnPin.innerHTML = '<i class="fa-regular fa-star"></i>';
         btnPin.onclick = (e) => {
           e.stopPropagation();
-          pinHistorySearch(item.query, item.category || 'all');
+          pinHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
         };
         chip.appendChild(btnPin);
       }
@@ -1270,7 +1297,7 @@ function renderSearchHistoryAndSaved() {
   }
 }
 
-function applySavedOrHistorySearch(query, category) {
+function applySavedOrHistorySearch(query, category, directory = '', scope = '') {
   const input = document.getElementById('search-query');
   if (input) input.value = query || '';
 
@@ -1279,6 +1306,21 @@ function applySavedOrHistorySearch(query, category) {
   state.selectedCategories = new Set(parts.length ? parts : ['all']);
   state.currentCategory = state.selectedCategories.has('all') ? 'all' : Array.from(state.selectedCategories).join(',');
   _syncCategoryPillsUI();
+
+  // Gespeicherten Suchbereich (z. B. Nur OneDrive, Netzwerk oder konkreten Ordner) wiederherstellen!
+  const sc = String(scope || '').trim().toLowerCase();
+  const dir = String(directory || '').trim();
+  const dirInput = document.getElementById('target-directory');
+  if (sc === 'onedrive' || dir.toLowerCase() === 'onedrive (privat & geschäft)') {
+    setSearchScope('onedrive', true);
+  } else if (sc === 'network' || dir.toLowerCase().startsWith('netzwerk')) {
+    setSearchScope('network', true);
+  } else if (dir && !_isScopePlaceholderPath(dir)) {
+    setSearchScope('folder', true);
+    if (dirInput) dirInput.value = dir;
+  } else if (sc === 'pc') {
+    setSearchScope('pc', true);
+  }
 
   executeSearch();
 }
@@ -1290,15 +1332,21 @@ async function saveCurrentSearch() {
     document.getElementById('search-query')?.focus();
     return;
   }
-  await pinHistorySearch(query, state.currentCategory || 'all');
+  const curDir = document.getElementById('target-directory')?.value.trim() || '';
+  await pinHistorySearch(query, state.currentCategory || 'all', curDir, state.searchScope || 'pc');
 }
 
-async function pinHistorySearch(query, category) {
+async function pinHistorySearch(query, category, directory = '', scope = '') {
   try {
     const res = await fetch('/api/save-search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: query, category: category || 'all' })
+      body: JSON.stringify({
+        query: query,
+        category: category || 'all',
+        directory: directory || '',
+        scope: scope || ''
+      })
     });
     const d = await res.json();
     if (d.success) {
