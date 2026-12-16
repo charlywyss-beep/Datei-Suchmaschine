@@ -97,7 +97,7 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.8.3' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.0' }}</span>
       </button>
 
       <!-- App komplett neu starten & alles zurücksetzen -->
@@ -210,70 +210,71 @@
 
       <!-- BEREICH 2: Dateityp-Schnellfilter -->
       <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
-        <div class="ui-section-header flex items-center justify-between gap-2">
+        <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
           <label class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
             <i class="fa-solid fa-filter text-indigo-400"></i>
             <span>Dateityp-Schnellfilter:</span>
           </label>
+          <span class="text-[11px] text-slate-400">Mehrfachauswahl möglich (z. B. Ordner + Audio + Bilder + Video)</span>
         </div>
         <div class="flex flex-wrap items-stretch w-full gap-1.5" id="category-filter-group">
-          <button type="button" onclick="setCategoryFilter('all', this)" class="cat-pill ui-action-btn active flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center shadow-sm" title="Alle Dateitypen durchsuchen">
+          <button type="button" data-cat="all" onclick="setCategoryFilter('all', this)" class="cat-pill ui-action-btn active flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center shadow-sm" title="Alle Dateitypen durchsuchen (setzt Mehrfachauswahl zurück)">
             <i class="fa-solid fa-layer-group"></i>
             <span>Alle</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('folder', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-300 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Nur Ordner / Verzeichnisse durchsuchen">
+          <button type="button" data-cat="folder" onclick="setCategoryFilter('folder', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-300 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Ordner / Verzeichnisse (kombinierbar mit Dateitypen)">
             <i class="fa-solid fa-folder text-amber-400"></i>
             <span>Ordner</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('pdf', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-red-400 hover:bg-red-500/10 border-slate-700/80 text-center shadow-sm" title="PDF-Dokumente (.pdf)">
+          <button type="button" data-cat="pdf" onclick="setCategoryFilter('pdf', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-red-400 hover:bg-red-500/10 border-slate-700/80 text-center shadow-sm" title="PDF-Dokumente (.pdf) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-pdf text-red-500"></i>
             <span>PDF</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('word', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-blue-400 hover:bg-blue-500/10 border-slate-700/80 text-center shadow-sm" title="Word-Dokumente (.docx, .doc, .rtf, .odt)">
+          <button type="button" data-cat="word" onclick="setCategoryFilter('word', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-blue-400 hover:bg-blue-500/10 border-slate-700/80 text-center shadow-sm" title="Word-Dokumente (.docx, .doc, .rtf, .odt) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-word text-blue-500"></i>
             <span>Word</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('excel', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-emerald-400 hover:bg-emerald-500/10 border-slate-700/80 text-center shadow-sm" title="Excel-Tabellen (.xlsx, .xls, .csv, .ods)">
+          <button type="button" data-cat="excel" onclick="setCategoryFilter('excel', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-emerald-400 hover:bg-emerald-500/10 border-slate-700/80 text-center shadow-sm" title="Excel-Tabellen (.xlsx, .xls, .csv, .ods) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-excel text-emerald-500"></i>
             <span>Excel</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('powerpoint', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-orange-400 hover:bg-orange-500/10 border-slate-700/80 text-center shadow-sm" title="PowerPoint-Präsentationen (.pptx, .ppt, .pps, .odp)">
+          <button type="button" data-cat="powerpoint" onclick="setCategoryFilter('powerpoint', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-orange-400 hover:bg-orange-500/10 border-slate-700/80 text-center shadow-sm" title="PowerPoint-Präsentationen (.pptx, .ppt, .pps, .odp) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-powerpoint text-orange-500"></i>
             <span>PowerPoint</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('access', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-rose-400 hover:bg-rose-500/10 border-slate-700/80 text-center shadow-sm" title="Access-Datenbanken (.accdb, .mdb)">
+          <button type="button" data-cat="access" onclick="setCategoryFilter('access', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-rose-400 hover:bg-rose-500/10 border-slate-700/80 text-center shadow-sm" title="Access-Datenbanken (.accdb, .mdb) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-database text-rose-500"></i>
             <span>Access</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('office', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-400 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Alle Office-Dokumente (PDF, Word, Excel, PowerPoint, Access)">
+          <button type="button" data-cat="office" onclick="setCategoryFilter('office', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-400 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Alle Office-Dokumente (PDF, Word, Excel, PowerPoint, Access) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-briefcase text-amber-500"></i>
             <span>Office</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('image', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-purple-400 hover:bg-purple-500/10 border-slate-700/80 text-center shadow-sm" title="Bilder &amp; Fotos (.jpg, .png, .webp, .svg, .heic...)">
+          <button type="button" data-cat="image" onclick="setCategoryFilter('image', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-purple-400 hover:bg-purple-500/10 border-slate-700/80 text-center shadow-sm" title="Bilder &amp; Fotos (.jpg, .png, .webp, .svg, .heic...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-image text-purple-500"></i>
             <span>Bilder</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('video', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-pink-400 hover:bg-pink-500/10 border-slate-700/80 text-center shadow-sm" title="Videos (.mp4, .mkv, .avi, .mov, .wmv...)">
+          <button type="button" data-cat="video" onclick="setCategoryFilter('video', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-pink-400 hover:bg-pink-500/10 border-slate-700/80 text-center shadow-sm" title="Videos (.mp4, .mkv, .avi, .mov, .wmv...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-film text-pink-500"></i>
             <span>Video</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('audio', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-teal-400 hover:bg-teal-500/10 border-slate-700/80 text-center shadow-sm" title="Audio &amp; Musik (.mp3, .wav, .flac, .m4a, .aac...)">
+          <button type="button" data-cat="audio" onclick="setCategoryFilter('audio', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-teal-400 hover:bg-teal-500/10 border-slate-700/80 text-center shadow-sm" title="Audio &amp; Musik (.mp3, .wav, .flac, .m4a, .aac...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-music text-teal-400"></i>
             <span>Audio</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('email', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-sky-400 hover:bg-sky-500/10 border-slate-700/80 text-center shadow-sm" title="E-Mails &amp; Kontakte (.msg, .eml, .pst, .vcf, .ics)">
+          <button type="button" data-cat="email" onclick="setCategoryFilter('email', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-sky-400 hover:bg-sky-500/10 border-slate-700/80 text-center shadow-sm" title="E-Mails &amp; Kontakte (.msg, .eml, .pst, .vcf, .ics) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-envelope text-sky-400"></i>
             <span>E-Mail</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('archive', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-yellow-400 hover:bg-yellow-500/10 border-slate-700/80 text-center shadow-sm" title="Archive (.zip, .rar, .7z, .tar, .gz...)">
+          <button type="button" data-cat="archive" onclick="setCategoryFilter('archive', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-yellow-400 hover:bg-yellow-500/10 border-slate-700/80 text-center shadow-sm" title="Archive (.zip, .rar, .7z, .tar, .gz...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-zipper text-yellow-500"></i>
             <span>Archive</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('setup', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-emerald-300 hover:bg-emerald-500/10 border-slate-700/80 text-center shadow-sm" title="Programme &amp; Anwendungen (.exe, .msi, .iso, .bat...)">
+          <button type="button" data-cat="setup" onclick="setCategoryFilter('setup', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-emerald-300 hover:bg-emerald-500/10 border-slate-700/80 text-center shadow-sm" title="Programme &amp; Anwendungen (.exe, .msi, .iso, .bat...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-box text-emerald-400"></i>
             <span>Program</span>
           </button>
-          <button type="button" onclick="setCategoryFilter('code', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-cyan-400 hover:bg-cyan-500/10 border-slate-700/80 text-center shadow-sm" title="Textdateien &amp; Skripte (.txt, .md, .py, .srt...)">
+          <button type="button" data-cat="code" onclick="setCategoryFilter('code', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-cyan-400 hover:bg-cyan-500/10 border-slate-700/80 text-center shadow-sm" title="Textdateien &amp; Skripte (.txt, .md, .py, .srt...) — Mehrfachauswahl per Klick">
             <i class="fa-solid fa-file-code text-cyan-500"></i>
             <span>Text</span>
           </button>
@@ -628,7 +629,7 @@
 
       <!-- Ergebnis-Tabelle / Grid + Seiten-Vorschau Container -->
       <div id="results-container" class="space-y-4">
-        <div id="results-split-layout" class="flex items-stretch">
+        <div id="results-split-layout" class="flex items-start">
           <div id="results-left-col" class="flex-1 min-w-[260px] flex flex-col gap-2">
             <!-- Explorer-Ordner-Navigationsleiste (übernommen aus Dokumenten-Suche Pro Web) -->
             <div id="explorer-nav-bar" class="hidden dsm-explorer-bar rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-lg px-3 py-2 flex flex-col gap-2">
@@ -651,12 +652,16 @@
                   <i class="fa-regular fa-copy"></i>
                   <span>Pfad</span>
                 </button>
+                <button id="btn-nav-save-fav" type="button" onclick="dsmSaveCurrentDirAsFavorite()" class="dsm-addr-btn" title="Aktuellen Ordner als Favorit speichern (z. B. OneDrive \ 1_Music)">
+                  <i class="fa-solid fa-star text-amber-400"></i>
+                  <span>Favorit</span>
+                </button>
               </div>
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
             </div>
 
-            <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Doppelklick-Optimalbreite) -->
-            <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden flex flex-col" style="height: calc(100vh - 190px); min-height: 440px;">
+            <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Doppelklick-Optimalbreite, Höhe passt sich Inhalt an) -->
+            <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden flex flex-col" style="max-height: calc(100vh - 190px); height: auto;">
               <!-- Album- / Foto-Diashow-Banner direkt über der Liste -->
               <div id="results-media-banner" class="hidden dsm-media-banner shrink-0"></div>
               <div class="flex-1 min-h-0 overflow-x-auto overflow-y-auto">
@@ -683,8 +688,8 @@
             <div class="w-1 h-12 rounded-full bg-slate-300/80 group-hover:bg-blue-500 transition"></div>
           </div>
 
-          <!-- Rechte Seiten-Vorschau (einzige Dateivorschau, identisch zu 7-Ordner-Pro) -->
-          <aside id="preview-pane" class="hidden shrink-0 rounded-2xl border border-slate-800/80 bg-slate-900/70 shadow-xl overflow-hidden flex flex-col" style="width: clamp(380px, 44vw, 680px); height: calc(100vh - 190px); min-height: 440px;">
+          <!-- Rechte Seiten-Vorschau (Höhe passt sich Inhalt an; bei Medien komfortable Player-/Bildhöhe) -->
+          <aside id="preview-pane" class="hidden shrink-0 rounded-2xl border border-slate-800/80 bg-slate-900/70 shadow-xl overflow-hidden flex flex-col sticky top-3" style="width: clamp(380px, 44vw, 680px); max-height: calc(100vh - 190px); height: auto;">
             <div id="preview-pane-header" class="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/80 bg-slate-950/60 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <i class="fa-regular fa-eye text-blue-500 text-xs shrink-0"></i>
@@ -707,7 +712,7 @@
                 </button>
               </div>
             </div>
-            <div id="preview-pane-stage" class="relative p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
+            <div id="preview-pane-stage" class="is-empty-stage relative p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
               Klicken Sie eine Zeile in der Tabelle an, um eine direkte Vorschau zu sehen.
             </div>
             <div id="preview-pane-meta" class="p-3 border-t border-slate-800/80 space-y-1.5 text-[11px] bg-slate-900/80">
@@ -2018,7 +2023,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <span class="font-semibold text-slate-200 block">Datei-Suchmaschine Pro</span>
-              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.8.3' }} • Lokal &amp; GitHub Auto-Update</span>
+              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.0' }} • Lokal &amp; GitHub Auto-Update</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="App komplett neu starten, lokale Version übernehmen &amp; Spalten/Filter/Cache zurücksetzen">

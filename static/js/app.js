@@ -8,6 +8,7 @@ let state = {
   selectedFilePaths: new Set(),
   lastSelectedPath: null,
   currentCategory: 'all',
+  selectedCategories: new Set(['all']),
   activeTab: 'search',
   viewMode: 'table',
   sortCol: 'name',
@@ -520,24 +521,107 @@ async function deleteNetworkPath(pathId, name, event) {
   }
 }
 
-function openSavePathModal() {
-  const cur = document.getElementById('target-directory').value.trim();
-  document.getElementById('save-path-dir').value = cur;
-  // Default Name Vorschlag aus letztem Ordnernamen
-  let nameSuggest = '';
-  if (cur) {
-    const parts = cur.replace(/\\+$/, '').split('\\');
-    nameSuggest = parts[parts.length - 1] || cur;
-    if (nameSuggest.toLowerCase() === 'documents') {
-      nameSuggest = 'Dokumente';
-    }
-    if (cur.toLowerCase().includes('d:\\')) {
-      nameSuggest += ' (D:)';
-    } else if (cur.toLowerCase().includes('c:\\')) {
-      nameSuggest += ' (C:)';
+function _sanitizePathClient(raw) {
+  let s = String(raw || '').trim().replace(/^["']+|["']+$/g, '');
+  if (!s) return '';
+  const re = /[A-Za-z]:[\\/]/g;
+  const matches = [];
+  let m;
+  while ((m = re.exec(s)) !== null) matches.push(m.index);
+  if (matches.length >= 2) {
+    return s.slice(matches[matches.length - 1]).trim();
+  }
+  if (matches.length === 1 && matches[0] > 0) {
+    return s.slice(matches[0]).trim();
+  }
+  return s;
+}
+
+function _isScopePlaceholderPath(raw) {
+  const low = String(raw || '').trim().toLowerCase();
+  return !low || [
+    'onedrive (privat & geschäft)',
+    'dieser pc',
+    'ganzer pc',
+    'alle laufwerke',
+    'nur netzwerk',
+    'netzwerk',
+    'onedrive_all',
+    'this_pc'
+  ].includes(low);
+}
+
+function _suggestFavoriteName(dirPath) {
+  const clean = _sanitizePathClient(dirPath).replace(/[\\/]+$/, '');
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+  const od = state.onedriveInfo || {};
+  const cloudRoots = [
+    ['OneDrive Geschäft', od.business?.path],
+    ['OneDrive', od.personal?.path || state.onedrivePath],
+    ['iCloud Drive', od.icloud?.path],
+    ['Google Drive', od.gdrive?.path]
+  ];
+  for (const [label, rootPath] of cloudRoots) {
+    if (!rootPath) continue;
+    const rClean = String(rootPath).replace(/[\\/]+$/, '');
+    const rLow = rClean.toLowerCase();
+    if (low === rLow) return label;
+    if (low.startsWith(rLow + '\\')) {
+      const rel = clean.slice(rClean.length + 1).replace(/^[\\/]+/, '');
+      return rel ? `${label} \\ ${rel}` : label;
     }
   }
-  document.getElementById('save-path-name').value = nameSuggest;
+  // Fallback-Erkennung für typische Cloud-Ordnernamen
+  const odIdx = low.indexOf('\\onedrive\\');
+  if (odIdx >= 0) {
+    const rel = clean.slice(odIdx + '\\onedrive\\'.length);
+    return rel ? `OneDrive \\ ${rel}` : 'OneDrive';
+  }
+  const icIdx = low.indexOf('\\iclouddrive\\');
+  if (icIdx >= 0) {
+    const rel = clean.slice(icIdx + '\\iclouddrive\\'.length);
+    return rel ? `iCloud Drive \\ ${rel}` : 'iCloud Drive';
+  }
+  const parts = clean.split('\\').filter(Boolean);
+  let nameSuggest = parts[parts.length - 1] || clean;
+  if (nameSuggest.toLowerCase() === 'documents') {
+    nameSuggest = 'Dokumente';
+  }
+  const drv = clean.match(/^([A-Za-z]:)/);
+  if (drv && !nameSuggest.endsWith(`(${drv[1].toUpperCase()})`)) {
+    nameSuggest += ` (${drv[1].toUpperCase()})`;
+  }
+  return nameSuggest;
+}
+
+function dsmSaveCurrentDirAsFavorite() {
+  const curDir = typeof _dsmNormPath === 'function' ? _dsmNormPath(_dsmNav.curDir) : '';
+  if (!curDir) {
+    showToast('Kein konkreter Ordner aktiv.', 'info');
+    return;
+  }
+  openSavePathModal(curDir);
+}
+
+function openSavePathModal(overridePath) {
+  let cur = overridePath ? String(overridePath).trim() : (document.getElementById('target-directory')?.value.trim() || '');
+  const explorerDir = (typeof _dsmNormPath === 'function' && _dsmNav && _dsmNav.curDir) ? _dsmNormPath(_dsmNav.curDir) : '';
+  if (!overridePath) {
+    cur = _sanitizePathClient(cur);
+    if (_isScopePlaceholderPath(cur) && explorerDir) {
+      cur = explorerDir;
+    } else if (explorerDir && cur && explorerDir.toLowerCase().startsWith(cur.replace(/[\\/]+$/, '').toLowerCase() + '\\')) {
+      // Wenn im Explorer tiefer navigiert wurde (z. B. OneDrive -> 1_Music), diesen konkreten Ordner vorschlagen
+      cur = explorerDir;
+    }
+  } else {
+    cur = _sanitizePathClient(cur);
+  }
+  if (_isScopePlaceholderPath(cur)) cur = '';
+
+  document.getElementById('save-path-dir').value = cur;
+  document.getElementById('save-path-name').value = _suggestFavoriteName(cur);
   document.getElementById('modal-save-custom-path').classList.remove('hidden');
   setTimeout(() => document.getElementById('save-path-name').focus(), 100);
 }
@@ -547,11 +631,12 @@ function closeSavePathModal() {
 }
 
 async function submitSaveCustomPath() {
-  const name = document.getElementById('save-path-name').value.trim();
-  const dirPath = document.getElementById('save-path-dir').value.trim();
+  const rawDir = document.getElementById('save-path-dir').value.trim();
+  const dirPath = _sanitizePathClient(rawDir);
+  const name = document.getElementById('save-path-name').value.trim() || _suggestFavoriteName(dirPath);
 
-  if (!dirPath) {
-    showToast('Bitte einen Pfad eingeben', 'error');
+  if (!dirPath || _isScopePlaceholderPath(dirPath)) {
+    showToast('Bitte einen konkreten Ordnerpfad angeben (z. B. C:\\Users\\01\\OneDrive\\1_Music).', 'error');
     return;
   }
 
@@ -627,42 +712,53 @@ function switchTab(tabName) {
 // ==========================================
 // FILTER & SPEICHERORT-LOGIK
 // ==========================================
+function _getSelectedCategoriesList() {
+  if (!(state.selectedCategories instanceof Set) || state.selectedCategories.size === 0) {
+    const parsed = String(state.currentCategory || 'all').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    state.selectedCategories = new Set(parsed.length ? parsed : ['all']);
+  }
+  return Array.from(state.selectedCategories);
+}
+
+function _syncCategoryPillsUI() {
+  const cats = state.selectedCategories instanceof Set ? state.selectedCategories : new Set(['all']);
+  document.querySelectorAll('#category-filter-group .cat-pill').forEach(btn => {
+    const c = (btn.dataset.cat || '').toLowerCase();
+    btn.classList.toggle('active', cats.has(c));
+  });
+}
+
+function _fileMatchesSingleCategory(f, cat) {
+  if (!f) return false;
+  const ext = (f.ext || '').replace(/^\./, '').toUpperCase();
+  switch (cat) {
+    case 'all': return true;
+    case 'folder': return f.category === 'folder' || ext === 'ORDNER' || Boolean(f.is_dir);
+    case 'pdf': return f.category === 'pdf' || ext === 'PDF';
+    case 'word': return f.category === 'word' || ['DOCX', 'DOC', 'ODT', 'RTF'].includes(ext);
+    case 'excel': return f.category === 'excel' || ['XLSX', 'XLS', 'CSV', 'ODS', 'XLSM'].includes(ext);
+    case 'access': return f.category === 'access' || ['ACCDB', 'MDB', 'ACCDE', 'ACCDR'].includes(ext);
+    case 'powerpoint': return f.category === 'powerpoint' || ['PPTX', 'PPT', 'PPSX', 'PPS', 'ODP'].includes(ext);
+    case 'office': return ['pdf', 'word', 'excel', 'access', 'powerpoint'].includes(f.category) || ['PDF', 'DOCX', 'DOC', 'XLSX', 'XLS', 'CSV', 'ACCDB', 'MDB', 'ACCDE', 'ACCDR', 'PPTX', 'PPT', 'ODT', 'ODS'].includes(ext);
+    case 'image': return f.category === 'image' || ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'BMP', 'SVG', 'HEIC', 'TIFF', 'TIF'].includes(ext);
+    case 'video': return f.category === 'video' || ['MP4', 'MKV', 'AVI', 'MOV', 'WMV', 'FLV', 'WEBM', 'M4V', 'MPG', 'MPEG', 'TS', 'M2TS', '3GP', 'VOB'].includes(ext);
+    case 'audio': return f.category === 'audio' || ['MP3', 'WAV', 'FLAC', 'M4A', 'AAC', 'OGG', 'WMA', 'OPUS'].includes(ext);
+    case 'email': return f.category === 'email' || ['MSG', 'EML', 'PST', 'OST', 'VCF', 'ICS'].includes(ext);
+    case 'archive': return f.category === 'archive' || ['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(ext);
+    case 'setup': return f.category === 'setup' || ['EXE', 'MSI', 'ISO', 'BAT', 'CMD', 'APPX', 'MSIX'].includes(ext);
+    case 'code': return f.category === 'code' || ['TXT', 'SRT', 'VTT', 'SUB', 'NFO', 'CFG', 'INI', 'CONF', 'LOG', 'MD', 'PY', 'JS', 'JSON', 'HTML', 'CSS', 'XML', 'PS1', 'SQL', 'YML', 'YAML'].includes(ext);
+    default: return f.category === cat;
+  }
+}
+
 function applyClientCategoryFilter() {
   if (!state.allRawFiles || state.allRawFiles.length === 0) return;
 
-  const cat = state.currentCategory;
-  if (!cat || cat === 'all') {
+  const cats = _getSelectedCategoriesList();
+  if (cats.includes('all') || cats.length === 0) {
     state.currentFiles = [...state.allRawFiles];
-  } else if (cat === 'folder') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'folder' || f.ext === 'ORDNER' || f.is_dir);
-  } else if (cat === 'pdf') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'pdf' || f.ext === 'PDF');
-  } else if (cat === 'word') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'word' || ['DOCX', 'DOC', 'ODT', 'RTF'].includes(f.ext));
-  } else if (cat === 'excel') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'excel' || ['XLSX', 'XLS', 'CSV', 'ODS', 'XLSM'].includes(f.ext));
-  } else if (cat === 'access') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'access' || ['ACCDB', 'MDB', 'ACCDE', 'ACCDR'].includes(f.ext));
-  } else if (cat === 'powerpoint') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'powerpoint' || ['PPTX', 'PPT', 'PPSX', 'PPS', 'ODP'].includes(f.ext));
-  } else if (cat === 'office') {
-    state.currentFiles = state.allRawFiles.filter(f => ['pdf', 'word', 'excel', 'access', 'powerpoint'].includes(f.category) || ['PDF', 'DOCX', 'DOC', 'XLSX', 'XLS', 'CSV', 'ACCDB', 'MDB', 'ACCDE', 'ACCDR', 'PPTX', 'PPT', 'ODT', 'ODS'].includes(f.ext));
-  } else if (cat === 'image') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'image' || ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'BMP', 'SVG', 'HEIC', 'TIFF', 'TIF'].includes(f.ext));
-  } else if (cat === 'video') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'video' || ['MP4', 'MKV', 'AVI', 'MOV', 'WMV', 'FLV', 'WEBM', 'M4V', 'MPG', 'MPEG', 'TS', 'M2TS', '3GP', 'VOB'].includes(f.ext));
-  } else if (cat === 'audio') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'audio' || ['MP3', 'WAV', 'FLAC', 'M4A', 'AAC', 'OGG', 'WMA'].includes(f.ext));
-  } else if (cat === 'email') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'email' || ['MSG', 'EML', 'PST', 'OST', 'VCF', 'ICS'].includes(f.ext));
-  } else if (cat === 'archive') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'archive' || ['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(f.ext));
-  } else if (cat === 'setup') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'setup' || ['EXE', 'MSI', 'ISO', 'BAT', 'CMD', 'APPX', 'MSIX'].includes(f.ext));
-  } else if (cat === 'code') {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === 'code' || ['TXT', 'SRT', 'VTT', 'SUB', 'NFO', 'CFG', 'INI', 'CONF', 'LOG', 'MD', 'PY', 'JS', 'JSON', 'HTML', 'CSS', 'XML', 'PS1', 'SQL', 'YML', 'YAML'].includes(f.ext));
   } else {
-    state.currentFiles = state.allRawFiles.filter(f => f.category === cat);
+    state.currentFiles = state.allRawFiles.filter(f => cats.some(c => _fileMatchesSingleCategory(f, c)));
   }
 
   // Zähler sofort aktualisieren
@@ -819,21 +915,42 @@ function clearAllQuickFilters() {
 
 function setCategoryFilter(category, btnElement) {
   const prevSearchedCat = state.lastSearchedCategory || 'all';
-  state.currentCategory = category;
-
-  document.querySelectorAll('#category-filter-group .cat-pill').forEach(btn => {
-    btn.classList.remove('active');
-  });
-  if (btnElement) {
-    btnElement.classList.add('active');
+  if (!(state.selectedCategories instanceof Set)) {
+    state.selectedCategories = new Set([state.currentCategory || 'all']);
   }
 
-  // Wenn vorherige Suche bereits alle Typen ('all') geladen hat und nicht speziell nach Ordnern gesucht wird,
-  // zuerst im Speicher filtern; falls vorher ein spezifischer Filter aktiv war oder 'folder' gewählt wurde -> neu suchen
-  if (state.allRawFiles && state.allRawFiles.length > 0 && prevSearchedCat === 'all' && category !== 'folder') {
+  const cat = String(category || 'all').toLowerCase();
+  if (cat === 'all') {
+    state.selectedCategories = new Set(['all']);
+  } else {
+    state.selectedCategories.delete('all');
+    if (state.selectedCategories.has(cat)) {
+      state.selectedCategories.delete(cat);
+      if (state.selectedCategories.size === 0) {
+        state.selectedCategories.add('all');
+      }
+    } else {
+      state.selectedCategories.add(cat);
+    }
+  }
+
+  const activeList = Array.from(state.selectedCategories);
+  state.currentCategory = activeList.includes('all') ? 'all' : activeList.join(',');
+  _syncCategoryPillsUI();
+
+  const catLabels = {
+    all: 'Alle', folder: 'Ordner', pdf: 'PDF', word: 'Word', excel: 'Excel',
+    powerpoint: 'PowerPoint', access: 'Access', office: 'Office', image: 'Bilder',
+    video: 'Video', audio: 'Audio', email: 'E-Mail', archive: 'Archive', setup: 'Program', code: 'Text'
+  };
+  const labelText = activeList.map(c => catLabels[c] || c.toUpperCase()).join(' + ');
+
+  // Wenn vorherige Suche bereits alle Typen ('all') geladen hat und 'folder' nicht neu dazukam -> blitzschnell lokal filtern
+  const needsFolderRescan = activeList.includes('folder');
+  if (state.allRawFiles && state.allRawFiles.length > 0 && prevSearchedCat === 'all' && !needsFolderRescan) {
     applyClientCategoryFilter();
-    if (state.currentFiles.length > 0 || category === 'all') {
-      showToast(`Filter aktiv: ${category.toUpperCase()} (${state.currentFiles.length} von ${state.allRawFiles.length} Treffern)`, 'info');
+    if (state.currentFiles.length > 0 || state.currentCategory === 'all') {
+      showToast(`Filter aktiv: ${labelText} (${state.currentFiles.length} von ${state.allRawFiles.length} Treffern)`, 'info');
       return;
     }
   }
@@ -1158,14 +1275,10 @@ function applySavedOrHistorySearch(query, category) {
   if (input) input.value = query || '';
 
   const targetCat = category || 'all';
-  state.currentCategory = targetCat;
-  document.querySelectorAll('#category-filter-group .cat-pill').forEach(btn => {
-    btn.classList.remove('active');
-    const onclickAttr = btn.getAttribute('onclick') || '';
-    if (onclickAttr.includes(`'${targetCat}'`)) {
-      btn.classList.add('active');
-    }
-  });
+  const parts = String(targetCat).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  state.selectedCategories = new Set(parts.length ? parts : ['all']);
+  state.currentCategory = state.selectedCategories.has('all') ? 'all' : Array.from(state.selectedCategories).join(',');
+  _syncCategoryPillsUI();
 
   executeSearch();
 }
@@ -1438,13 +1551,28 @@ function autoFitColumnWidth(ev, key) {
   renderTableHeader();
 }
 
-function renderTableHeader() {
+function renderTableHeader(displayList) {
   const thead = document.getElementById('results-thead');
   const colgroup = document.getElementById('results-colgroup');
   if (!thead || !colgroup) return;
 
   const { order, widths } = _getColumnLayout();
-  const allChecked = state.currentFiles.length > 0 && state.currentFiles.every(f => state.selectedFilePaths.has(f.path));
+  const rows = Array.isArray(displayList)
+    ? displayList
+    : (typeof dsmGetDisplayRows === 'function' ? dsmGetDisplayRows() : state.currentFiles);
+  const hasAnyFolders = rows.some(r => r && (r._isVirtualFolder || r.is_dir));
+  const hasAnyFiles = rows.some(r => r && !r._isVirtualFolder && !r.is_dir);
+  const dynamicNameLabel = (rows.length > 0 && hasAnyFolders && !hasAnyFiles)
+    ? 'Ordnername'
+    : (hasAnyFolders && hasAnyFiles ? 'Name' : 'Dateiname');
+  const dynamicNameTitle = (dynamicNameLabel === 'Ordnername')
+    ? 'Nach Ordnername sortieren'
+    : (dynamicNameLabel === 'Name' ? 'Nach Name sortieren' : 'Nach Dateiname sortieren');
+
+  const scopeFiles = (typeof _dsmGetFilesInScope === 'function' && _dsmNav && _dsmNav.curDir)
+    ? _dsmGetFilesInScope(_dsmNav.curDir, true)
+    : state.currentFiles;
+  const allChecked = scopeFiles.length > 0 && scopeFiles.every(f => state.selectedFilePaths.has(f.path));
 
   colgroup.innerHTML = `<col style="width: 36px;">` + order.map(k => {
     const w = Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
@@ -1452,7 +1580,10 @@ function renderTableHeader() {
   }).join('');
 
   const thCells = order.map((key, idx) => {
-    const meta = COLUMN_META[key] || { label: key, sortKey: null, title: '' };
+    const baseMeta = COLUMN_META[key] || { label: key, sortKey: null, title: '' };
+    const meta = (key === 'name')
+      ? { ...baseMeta, label: dynamicNameLabel, title: dynamicNameTitle }
+      : baseMeta;
     const isLast = idx === order.length - 1;
     const thCls = isLast ? 'th-cell-last' : 'th-cell';
     const clickAttr = meta.sortKey ? `onclick="sortResults('${meta.sortKey}')"` : '';
@@ -1632,11 +1763,17 @@ function _renderFileCellByKey(key, file, ctx) {
           ${escapeHtml(dispFolder)}
         </td>`;
     }
-    case 'actions':
+    case 'actions': {
+      const playActionCall = file.is_dir
+        ? `dsmPlayFolderOrOpen('${escPath}')`
+        : (_dsmIsAudioFile(file) ? `dsmPlaySingleAudioFile('${escPath}')` : `openFile('${escPath}')`);
+      const playActionTitle = file.is_dir
+        ? 'Ordner abspielen (Musik) oder im Explorer öffnen'
+        : (_dsmIsAudioFile(file) ? 'Direkt im Musik-Player abspielen' : `In ${getAppLabelForExt(file.ext)} öffnen`);
       return `
         <td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
           <div class="flex items-center justify-end gap-0.5">
-            <button onclick="openFile('${escPath}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="In ${getAppLabelForExt(file.ext)} öffnen">
+            <button onclick="${playActionCall}" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="${playActionTitle}">
               <i class="fa-solid fa-play text-xs"></i>
             </button>
             <button onclick="openTargetFolderModal(['${escPath}'])" class="p-1.5 rounded-lg text-sky-400 hover:text-sky-300 hover:bg-sky-500/20 transition" title="Speicher-Ordner wählen &amp; kopieren/verschieben">
@@ -1656,6 +1793,7 @@ function _renderFileCellByKey(key, file, ctx) {
             </button>
           </div>
         </td>`;
+    }
     default:
       return `<td class="py-1.5 px-2"></td>`;
   }
@@ -1677,7 +1815,7 @@ function renderResults() {
     if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
     const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
     if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner(displayList);
-    renderTableHeader();
+    renderTableHeader(displayList);
     tbody.innerHTML = '';
 
     const { order } = _getColumnLayout();
@@ -1688,11 +1826,15 @@ function renderResults() {
         row.className = 'result-row dsm-folder-row transition cursor-pointer select-none';
         row.onclick = () => dsmNavigateToDir(file.path);
         const escDir = escapeJs(file.path);
+        const hasAudio = Boolean(file._hasDirectAudio || file._hasSubAudio);
         const thumbHtml = file._coverGif
           ? `<img class="dsm-folder-thumb is-gif" src="${file._coverGif}" alt="" loading="lazy">`
           : (file._tryCover
               ? `<img class="dsm-folder-thumb" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-lg\\'></i>'">`
               : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
+        const playBtnHtml = hasAudio
+          ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="Dieses Album / diesen Ordner abspielen"><i class="fa-solid fa-play text-xs"></i></button>`
+          : '';
         const folderCells = order.map(k => {
           switch (k) {
             case 'name':
@@ -1714,6 +1856,7 @@ function renderResults() {
             case 'actions':
               return `<td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-end gap-0.5">
+                  ${playBtnHtml}
                   <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
                   <button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>
                 </div>
@@ -1777,35 +1920,85 @@ function renderResults() {
       tbody.appendChild(row);
     });
   } else {
-    // Grid View
+    // Grid View (Kachelansicht — mit Ordner-Cover, lesbarer Schrift im Hell- & Dunkelmodus und direktem Abspielen!)
     tableWrapper.classList.add('hidden');
     gridWrapper.classList.remove('hidden');
+    if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+    const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
     gridWrapper.innerHTML = '';
 
-    state.currentFiles.forEach((file) => {
-      const isSelected = state.selectedFilePaths.has(file.path);
+    displayList.forEach((file) => {
+      const escP = escapeJs(file.path);
+      const isVirt = Boolean(file._isVirtualFolder);
+      const isFolder = isVirt || Boolean(file.is_dir);
+      const isSelected = isVirt ? dsmIsFolderFullySelected(file.path) : state.selectedFilePaths.has(file.path);
       const card = document.createElement('div');
-      card.className = `glass-card p-4 rounded-xl border border-slate-800/80 bg-slate-900/40 hover:border-indigo-500/50 transition flex flex-col justify-between space-y-3 cursor-pointer ${isSelected ? 'ring-2 ring-indigo-500 bg-indigo-950/20' : ''}`;
-      card.ondblclick = () => openFile(file.path);
-      
-      const fileIcon = getCategoryIconHtml(file.category, file.ext, true);
+      card.className = `glass-card p-3.5 rounded-xl border border-slate-800/80 bg-slate-900/40 hover:border-indigo-500/50 transition flex flex-col justify-between space-y-2.5 cursor-pointer ${isSelected ? 'ring-2 ring-indigo-500 bg-indigo-950/20' : ''}`;
+      card.onclick = (e) => {
+        if (isVirt) dsmNavigateToDir(file.path);
+        else handleResultRowClick(e, file);
+      };
+      card.ondblclick = () => {
+        if (isVirt) dsmNavigateToDir(file.path);
+        else if (file.is_dir) dsmPlayFolderOrOpen(file.path);
+        else if (_dsmIsAudioFile(file)) dsmPlaySingleAudioFile(file.path);
+        else openFile(file.path);
+      };
+
+      const fallbackIcon = getCategoryIconHtml(isFolder ? 'folder' : file.category, isFolder ? 'ORDNER' : file.ext, true);
+      let visualHtml = fallbackIcon;
+      if (isVirt && file._coverGif) {
+        visualHtml = `<img class="dsm-grid-cover is-gif" src="${file._coverGif}" alt="" loading="lazy">`;
+      } else if (isFolder) {
+        visualHtml = `<img class="dsm-grid-cover" src="/api/folder-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-3xl\\'></i>'">`;
+      } else if (_dsmIsImageFile(file)) {
+        visualHtml = `<img class="dsm-grid-cover" src="/api/preview?path=${encodeURIComponent(file.path)}" alt="" loading="lazy">`;
+      } else if (_dsmIsAudioFile(file)) {
+        visualHtml = `<img class="dsm-grid-cover" src="/api/audio-cover?path=${encodeURIComponent(file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-3xl\\'></i>'">`;
+      }
+
+      const chkHtml = isVirt
+        ? `<input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation()" onchange="dsmToggleSelectFolderFiles('${escP}', this.checked)" class="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer" title="Alle Treffer in diesem Ordner auswählen">`
+        : `<input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); handleFileCheckboxClick(event, '${escP}', this)" class="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer" title="Auswählen (Umschalt+Klick für Bereich)">`;
+
+      const cloudBadge = (file.is_icloud || file.cloud_type === 'icloud' || (file.path && file.path.toLowerCase().includes('\\iclouddrive')))
+        ? '<span class="text-[11px] text-sky-300 bg-sky-500/15 px-2 py-0.5 rounded border border-sky-500/30 font-semibold"><i class="fa-brands fa-apple mr-1"></i>iCloud</span>'
+        : ((file.is_onedrive || (file.path && file.path.toLowerCase().includes('\\onedrive')))
+            ? '<span class="text-[11px] text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20 font-medium"><i class="fa-solid fa-cloud mr-1"></i>OneDrive</span>'
+            : '');
+
+      const subLine = isVirt
+        ? `${file._count} Einträge &bull; ${escapeHtml(file.size_formatted)}`
+        : `${escapeHtml(file.size_formatted || '')} &bull; ${escapeHtml(file.modified_formatted || '')}`;
+
+      const playAction = isFolder
+        ? `dsmPlayFolderOrOpen('${escP}')`
+        : (_dsmIsAudioFile(file) ? `dsmPlaySingleAudioFile('${escP}')` : `openFile('${escP}')`);
+
+      const footerActions = isVirt
+        ? `
+          <button onclick="${playAction}" class="text-blue-400 hover:text-blue-300 p-1.5" title="Ordner abspielen"><i class="fa-solid fa-play"></i></button>
+          <button onclick="dsmNavigateToDir('${escP}')" class="text-indigo-400 hover:text-indigo-300 p-1.5" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket"></i></button>
+          <button onclick="openFolder('${escP}')" class="text-yellow-400 hover:text-yellow-300 p-1.5" title="Im Windows Explorer anzeigen"><i class="fa-solid fa-folder-open"></i></button>`
+        : `
+          <button onclick="${playAction}" class="text-blue-400 hover:text-blue-300 p-1.5" title="${isFolder ? 'Ordner abspielen / öffnen' : 'Öffnen / Abspielen'}"><i class="fa-solid fa-play"></i></button>
+          <button onclick="openFolder('${escP}')" class="text-yellow-400 hover:text-yellow-300 p-1.5" title="Im Windows Explorer anzeigen"><i class="fa-solid fa-folder-open"></i></button>
+          <button onclick="openShareModal('${escP}', '${escapeJs(file.name)}')" class="text-violet-400 hover:text-violet-300 p-1.5" title="Per Teams oder E-Mail senden"><i class="fa-solid fa-paper-plane"></i></button>
+          <button onclick="openSingleRename('${escP}', '${escapeJs(file.name)}')" class="text-cyan-400 hover:text-cyan-300 p-1.5" title="Umbenennen"><i class="fa-solid fa-pen"></i></button>
+          <button onclick="deleteSingleFile('${escP}')" class="text-rose-400 hover:text-rose-300 p-1.5" title="In Windows-Papierkorb löschen"><i class="fa-solid fa-trash-can"></i></button>`;
 
       card.innerHTML = `
         <div class="flex items-start justify-between">
-          <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); handleFileCheckboxClick(event, '${escapeJs(file.path)}', this)" class="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer" title="Auswählen (Umschalt+Klick für Bereich)">
-          ${(file.is_icloud || file.cloud_type === 'icloud' || (file.path && file.path.toLowerCase().includes('\\iclouddrive'))) ? '<span class="text-[11px] text-sky-300 bg-sky-500/15 px-2 py-0.5 rounded border border-sky-500/30 font-semibold"><i class="fa-brands fa-apple mr-1"></i>iCloud</span>' : (file.is_onedrive ? '<span class="text-[11px] text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20 font-medium"><i class="fa-solid fa-cloud mr-1"></i>OneDrive</span>' : '')}
+          ${chkHtml}
+          ${cloudBadge}
         </div>
-        <div class="flex flex-col items-center text-center py-2 space-y-2" onclick="openFile('${escapeJs(file.path)}')">
-          ${fileIcon}
-          <h4 class="text-xs font-bold text-white truncate w-full" title="In ${getAppLabelForExt(file.ext)} öffnen: ${file.name}">${file.name}</h4>
-          <span class="text-[11px] text-slate-300 font-mono font-medium">${file.size_formatted} &bull; ${file.modified_formatted}</span>
+        <div class="flex flex-col items-center text-center py-1.5 space-y-2">
+          ${visualHtml}
+          <h4 class="grid-card-title text-xs font-bold text-slate-100 truncate w-full" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</h4>
+          <span class="grid-card-sub text-[11px] text-slate-300 font-mono font-medium">${subLine}</span>
         </div>
         <div class="pt-2 border-t border-slate-800/80 flex items-center justify-around text-xs" onclick="event.stopPropagation()">
-          <button onclick="openFile('${escapeJs(file.path)}')" class="text-blue-400 hover:text-blue-300 p-1.5" title="In ${getAppLabelForExt(file.ext)} öffnen"><i class="fa-solid fa-play"></i></button>
-          <button onclick="openFolder('${escapeJs(file.path)}')" class="text-yellow-400 hover:text-yellow-300 p-1.5" title="Im Windows Explorer anzeigen"><i class="fa-solid fa-folder-open"></i></button>
-          <button onclick="openShareModal('${escapeJs(file.path)}', '${escapeJs(file.name)}')" class="text-violet-400 hover:text-violet-300 p-1.5" title="Per Teams oder E-Mail senden"><i class="fa-solid fa-paper-plane"></i></button>
-          <button onclick="openSingleRename('${escapeJs(file.path)}', '${escapeJs(file.name)}')" class="text-cyan-400 hover:text-cyan-300 p-1.5" title="Umbenennen"><i class="fa-solid fa-pen"></i></button>
-          <button onclick="deleteSingleFile('${escapeJs(file.path)}')" class="text-rose-400 hover:text-rose-300 p-1.5" title="In Windows-Papierkorb löschen"><i class="fa-solid fa-trash-can"></i></button>
+          ${footerActions}
         </div>
       `;
       gridWrapper.appendChild(card);
@@ -1997,10 +2190,13 @@ function toggleSelectFile(path, checkbox) {
 }
 
 function toggleSelectAll(masterCheckbox) {
+  const scopeFiles = (typeof _dsmGetFilesInScope === 'function' && _dsmNav && _dsmNav.curDir)
+    ? _dsmGetFilesInScope(_dsmNav.curDir, true)
+    : state.currentFiles;
   if (masterCheckbox.checked) {
-    state.currentFiles.forEach(f => state.selectedFilePaths.add(f.path));
+    scopeFiles.forEach(f => state.selectedFilePaths.add(f.path));
   } else {
-    state.selectedFilePaths.clear();
+    scopeFiles.forEach(f => state.selectedFilePaths.delete(f.path));
   }
   state.lastSelectedPath = null;
   updateSelectedCounter();
@@ -4404,6 +4600,7 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
 
   const pane = document.getElementById('preview-pane');
   if (pane && !isImgNow) pane.classList.remove('dsm-img-fs');
+  stage.classList.remove('is-empty-stage');
 
   if (fileObj) {
     if (nameEl) nameEl.textContent = fileObj.name || '';
@@ -4419,6 +4616,7 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
   // Direktes Audio-Rendering ohne Verzögerung (sofortiges Abspielen!)
   if (isAudNow) {
     if (badgeEl) { badgeEl.textContent = `Audio (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
+    if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
     dsmRenderAudioPreview(stage, path, fileObj, reqSeq);
     return;
@@ -4427,6 +4625,7 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
   // Direktes Video-Rendering
   if (isVidNow) {
     if (badgeEl) { badgeEl.textContent = `Video (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
+    if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
     dsmRenderVideoPreview(stage, path, fileObj);
     return;
@@ -4434,13 +4633,15 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
 
   // Seidenweicher Bildwechsel ohne Zuckeln (altes Foto bleibt ruhig stehen bis das neue decodiert ist!)
   if (isImgNow) {
+    if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
     dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl);
     return;
   }
 
+  if (pane) pane.classList.remove('has-media-preview');
   stage.classList.remove('has-media');
-  stage.innerHTML = `<div class="text-xs text-slate-400 py-8"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Vorschau...</div>`;
+  stage.innerHTML = `<div class="text-xs text-slate-400 py-5 w-full text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Vorschau...</div>`;
 
   try {
     const res = await fetch('/api/preview-info?path=' + encodeURIComponent(path));
@@ -4463,16 +4664,20 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
     if (folderEl) folderEl.textContent = toGermanDisplayPath(info.folder || '');
 
     if (info.kind === 'image') {
+      if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
       dsmRenderImagePreview(stage, path, fileObj || info, reqSeq, badgeEl);
     } else if (info.kind === 'audio') {
+      if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
       dsmRenderAudioPreview(stage, path, fileObj || info, reqSeq);
     } else if (info.kind === 'video') {
+      if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
       dsmRenderVideoPreview(stage, path, fileObj || info);
     } else if (info.kind === 'pdf') {
       const pdfUrl = '/api/preview?path=' + encodeURIComponent(path);
+      if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
       if (window.pdfjsLib) {
         pdfjsLib.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.js';
@@ -4508,10 +4713,16 @@ async function loadPreviewPaneForPath(path, fileHint = null) {
       } else {
         stage.innerHTML = `<div class="preview-media-frame w-full h-full overflow-hidden"><iframe src="${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit" class="w-full h-full border-0"></iframe></div>`;
       }
-    } else if (info.kind === 'text') {
+    } else if (info.kind === 'folder') {
+      if (pane) pane.classList.remove('has-media-preview');
       stage.classList.remove('has-media');
-      stage.innerHTML = `<pre class="w-full h-full overflow-auto text-left text-[11px] font-mono whitespace-pre-wrap break-words p-2">${escapeHtml(info.text || '')}</pre>`;
+      dsmRenderFolderPreview(stage, path, info);
+    } else if (info.kind === 'text') {
+      if (pane) pane.classList.remove('has-media-preview');
+      stage.classList.remove('has-media');
+      stage.innerHTML = `<pre class="w-full overflow-auto text-left text-[11px] font-mono whitespace-pre-wrap break-words p-2" style="max-height: 280px;">${escapeHtml(info.text || '')}</pre>`;
     } else {
+      if (pane) pane.classList.remove('has-media-preview');
       stage.classList.remove('has-media');
       stage.innerHTML = `<div class="p-4 text-xs text-slate-400 whitespace-pre-line">${escapeHtml(info.text || 'Keine direkte Vorschau.')}</div>`;
     }
@@ -5264,6 +5475,7 @@ const _dsmNav = {
 
 const _dsmMusic = {
   currentPath: '',
+  playlist: [],
   shuffle: false,
   repeat: 'off', // 'off' | 'all' | 'one'
   autoNext: true,
@@ -5461,6 +5673,8 @@ function dsmGetDisplayRows() {
           size: 0,
           _hasDirectAudio: false,
           _hasSubAudio: false,
+          _hasDirectImage: false,
+          _hasSubImage: false,
           _maxMtime: 0,
           _modStr: ''
         });
@@ -5472,17 +5686,35 @@ function dsmGetDisplayRows() {
         if (slashIdx < 0) g._hasDirectAudio = true;
         else g._hasSubAudio = true;
       }
+      if (_dsmIsImageFile(f)) {
+        if (slashIdx < 0) g._hasDirectImage = true;
+        else g._hasSubImage = true;
+      }
       if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
     }
   }
 
+  // Bei Mehrfachauswahl (z. B. Ordner + Audio + Bilder + Video) echte is_dir-Treffer nicht doppelt anzeigen,
+  // wenn derselbe Ordner bereits als gruppierter Unterordner in childMap vorhanden ist!
+  const dedupedDirect = directFiles.filter(f => {
+    if (f && f.is_dir && f.path) {
+      const k = _dsmNormPath(f.path).toLowerCase();
+      if (childMap.has(k)) {
+        const g = childMap.get(k);
+        if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
+        return false;
+      }
+    }
+    return true;
+  });
+
   // Begleitdateien (.jpg, .nfo, .m3u, .sfv, .cue, .log) in reinen Musik-Alben ausblenden (im "Alle"-Modus)
-  let filteredDirect = directFiles;
-  if (state.currentCategory === 'all' && directFiles.length > 0 && childMap.size === 0) {
-    const audioCnt = directFiles.filter(_dsmIsAudioFile).length;
+  let filteredDirect = dedupedDirect;
+  if (state.currentCategory === 'all' && dedupedDirect.length > 0 && childMap.size === 0) {
+    const audioCnt = dedupedDirect.filter(_dsmIsAudioFile).length;
     if (audioCnt > 0) {
       const sidecarExts = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'nfo', 'm3u', 'm3u8', 'sfv', 'cue', 'log', 'ini', 'txt', 'md5']);
-      const kept = directFiles.filter(f => !sidecarExts.has((f.ext || '').replace(/^\./, '').toLowerCase()));
+      const kept = dedupedDirect.filter(f => !sidecarExts.has((f.ext || '').replace(/^\./, '').toLowerCase()));
       if (kept.length === audioCnt) filteredDirect = kept;
     }
   }
@@ -5647,45 +5879,105 @@ function dsmCopyCurrentDirPath() {
 }
 
 // ============================================================================
-// ALBUM-BANNER (▶ Abspielen) & FOTO-DIASHOW-BANNER (▶ Diashow starten)
+// ALBUM-BANNER (▶ Abspielen / Auswahl) & FOTO-DIASHOW-BANNER (▶ Diashow)
 // ============================================================================
+function _dsmSortMediaTracks(list) {
+  return [...(list || [])].sort((a, b) => {
+    const da = _dsmDirOf(a).toLowerCase();
+    const db = _dsmDirOf(b).toLowerCase();
+    if (da !== db) return da.localeCompare(db, 'de', { sensitivity: 'base', numeric: true });
+    return (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base', numeric: true });
+  });
+}
+
+function _dsmGetScopeAudioFiles(dirPath) {
+  const dir = dirPath !== undefined ? dirPath : _dsmNav.curDir;
+  return _dsmSortMediaTracks(_dsmGetFilesInScope(dir, true).filter(_dsmIsAudioFile));
+}
+
+function _dsmGetScopeImageFiles(dirPath) {
+  const dir = dirPath !== undefined ? dirPath : _dsmNav.curDir;
+  return _dsmSortMediaTracks(_dsmGetFilesInScope(dir, true).filter(_dsmIsImageFile));
+}
+
 function dsmRenderMediaBanner(displayList) {
   const banner = document.getElementById('results-media-banner');
   if (!banner) return;
   const rows = displayList || [];
-  const hasFolders = rows.some(x => x._isVirtualFolder || x.is_dir);
-  const audioFiles = rows.filter(_dsmIsAudioFile);
-  const imageFiles = rows.filter(_dsmIsImageFile);
+  const allScopeFiles = _dsmGetFilesInScope(_dsmNav.curDir, true).filter(f => f && !f.is_dir);
+  const scopeAudio = _dsmGetScopeAudioFiles(_dsmNav.curDir);
+  const scopeImages = _dsmGetScopeImageFiles(_dsmNav.curDir);
   const curName = _dsmNormPath(_dsmNav.curDir).split('\\').filter(Boolean).pop() || 'Ergebnisse';
 
-  // 1) Reines Musik-Album oder Musik-Sammlung -> Album-Banner mit Cover & "▶ Abspielen"
-  if (!hasFolders && audioFiles.length > 0 && audioFiles.length === rows.length) {
-    const uniqueDirs = new Set(audioFiles.map(f => _dsmDirOf(f).toLowerCase()));
-    const isMixed = uniqueDirs.size > 1;
-    const totalBytes = audioFiles.reduce((s, f) => s + (f.size || 0), 0);
-    const coverSrc = isMixed
+  // 1) Musik-Album ODER Musik-Sammelordner (z. B. 1_Music mit Unterordnern / Alben!) -> Banner mit Cover/Astronauten-GIF!
+  const audioDominates = scopeAudio.length > 0 && (
+    scopeAudio.length === allScopeFiles.length ||
+    (scopeAudio.length >= 2 && scopeAudio.length >= allScopeFiles.length * 0.5)
+  );
+  if (audioDominates) {
+    const uniqueDirs = new Set(scopeAudio.map(f => _dsmDirOf(f).toLowerCase()));
+    const albumCount = uniqueDirs.size;
+    const isCollection = albumCount > 1;
+    const selAudio = scopeAudio.filter(f => state.selectedFilePaths.has(f.path));
+    const useSel = selAudio.length > 0 && selAudio.length < scopeAudio.length;
+    const selAlbumCount = useSel ? new Set(selAudio.map(f => _dsmDirOf(f).toLowerCase())).size : albumCount;
+
+    const targetTracks = useSel ? selAudio : scopeAudio;
+    const totalBytes = targetTracks.reduce((s, f) => s + (f.size || 0), 0);
+    const coverSrc = isCollection
       ? '/static/music-folder.gif'
-      : `/api/audio-cover?path=${encodeURIComponent(audioFiles[0].path)}`;
+      : `/api/audio-cover?path=${encodeURIComponent(scopeAudio[0].path)}`;
+
+    let subText = '';
+    let primaryBtnLabel = 'Abspielen';
+    let secondaryBtnHtml = '';
+
+    if (useSel) {
+      if (isCollection) {
+        const albumWord = selAlbumCount === 1 ? 'Album' : 'Alben';
+        subText = `${selAlbumCount} von ${albumCount} Alben gewählt · ${selAudio.length} Titel · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = `${selAlbumCount} ${albumWord} abspielen (${selAudio.length})`;
+      } else {
+        subText = `${selAudio.length} von ${scopeAudio.length} Titeln gewählt · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = `Auswahl abspielen (${selAudio.length})`;
+      }
+      secondaryBtnHtml = `
+        <button type="button" onclick="dsmStartAlbumPlayback('all')" class="px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="Alle ${scopeAudio.length} Titel aus allen Unterordnern abspielen">
+          <i class="fa-solid fa-layer-group text-[11px]"></i><span>Alle (${scopeAudio.length})</span>
+        </button>`;
+    } else {
+      if (isCollection) {
+        subText = `${albumCount} Alben · ${scopeAudio.length} Titel · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = `Alle abspielen (${scopeAudio.length})`;
+      } else {
+        subText = `${scopeAudio.length} Titel · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = 'Abspielen';
+      }
+    }
+
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      <img id="dsm-album-banner-img" class="dsm-banner-img ${isMixed ? 'is-gif' : ''}" src="${coverSrc}" alt="Album" onclick="dsmStartAlbumPlayback()" onerror="this.src='/static/default-cover.gif'; this.classList.add('is-gif');">
+      <img id="dsm-album-banner-img" class="dsm-banner-img ${isCollection ? 'is-gif' : ''}" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.src='/static/default-cover.gif'; this.classList.add('is-gif');">
       <div class="flex-1 min-w-0">
         <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-        <div class="dsm-banner-sub">${audioFiles.length} Titel · ${formatBytes(totalBytes)}</div>
+        <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
       </div>
-      <button type="button" onclick="dsmStartAlbumPlayback()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-        <i class="fa-solid fa-play"></i><span>Abspielen</span>
-      </button>`;
+      <div class="flex items-center gap-2 shrink-0 flex-wrap">
+        ${secondaryBtnHtml}
+        <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+          <i class="fa-solid fa-play"></i><span>${escapeHtml(primaryBtnLabel)}</span>
+        </button>
+      </div>`;
     return;
   }
 
-  // 2) Fotoliste (>= 2 Bilder) -> Foto-Diashow-Banner mit "▶ Diashow starten"
-  if (!hasFolders && imageFiles.length >= 2) {
-    const selImgs = imageFiles.filter(f => state.selectedFilePaths.has(f.path));
-    const useSel = selImgs.length >= 2 && selImgs.length < imageFiles.length;
-    const target = useSel ? selImgs : imageFiles;
+  // 2) Fotoliste oder Foto-Ordner (>= 2 Bilder im aktuellen Ordner/Unterordner) -> Foto-Diashow-Banner
+  if (scopeImages.length >= 2) {
+    const selImgs = scopeImages.filter(f => state.selectedFilePaths.has(f.path));
+    const useSel = selImgs.length >= 2 && selImgs.length < scopeImages.length;
+    const target = useSel ? selImgs : scopeImages;
     const totalBytes = target.reduce((s, f) => s + (f.size || 0), 0);
-    const btnLbl = useSel ? `Diashow (${selImgs.length} gewählt)` : 'Diashow starten';
+    const btnLbl = useSel ? `Diashow (${selImgs.length} gewählt)` : `Diashow starten (${scopeImages.length})`;
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <div onclick="dsmStartPhotoSlideshowFromList()" class="w-14 h-14 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-2xl shrink-0 cursor-pointer shadow-md">🖼️</div>
@@ -5694,7 +5986,7 @@ function dsmRenderMediaBanner(displayList) {
         <div class="dsm-banner-sub">${target.length} Fotos · ${formatBytes(totalBytes)}${useSel ? ' (Auswahl)' : ''}</div>
       </div>
       <button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-        <i class="fa-solid fa-play"></i><span>${btnLbl}</span>
+        <i class="fa-solid fa-play"></i><span>${escapeHtml(btnLbl)}</span>
       </button>`;
     return;
   }
@@ -5703,16 +5995,118 @@ function dsmRenderMediaBanner(displayList) {
   banner.innerHTML = '';
 }
 
-function dsmStartAlbumPlayback() {
-  const rows = dsmGetDisplayRows().filter(_dsmIsAudioFile);
-  if (!rows.length) return;
+function dsmStartAlbumPlayback(mode = 'auto') {
+  const allScopeAudio = _dsmGetScopeAudioFiles(_dsmNav.curDir);
+  if (!allScopeAudio.length) return;
+  const selAudio = allScopeAudio.filter(f => state.selectedFilePaths.has(f.path));
+  let pool = allScopeAudio;
+  if (mode !== 'all' && selAudio.length > 0 && selAudio.length < allScopeAudio.length) {
+    pool = selAudio;
+  }
+  _dsmMusic.playlist = pool;
   _dsmMusic.autoPlayPending = true;
   if (!state.previewVisible) togglePreviewPane(true);
-  selectPreviewRow(rows[0]);
+  selectPreviewRow(pool[0]);
+}
+
+async function dsmPlayFolder(folderPath, startTrackPath = '') {
+  let tracks = _dsmGetScopeAudioFiles(folderPath);
+  if (!tracks.length) {
+    try {
+      const r = await fetch('/api/folder-audio?path=' + encodeURIComponent(folderPath));
+      if (r && r.ok) {
+        const d = await r.json();
+        if (d && Array.isArray(d.tracks) && d.tracks.length > 0) {
+          tracks = _dsmSortMediaTracks(d.tracks);
+        }
+      }
+    } catch (_) {}
+  }
+  if (!tracks.length) {
+    showToast('Keine Musikdateien in diesem Ordner gefunden.', 'info');
+    return false;
+  }
+  _dsmMusic.playlist = tracks;
+  _dsmMusic.autoPlayPending = true;
+  if (!state.previewVisible) togglePreviewPane(true);
+  const startItem = startTrackPath
+    ? (tracks.find(t => t.path.toLowerCase() === startTrackPath.toLowerCase()) || tracks[0])
+    : tracks[0];
+  selectPreviewRow(startItem);
+  return true;
+}
+
+async function dsmPlayFolderOrOpen(folderPath) {
+  const ok = await dsmPlayFolder(folderPath);
+  if (!ok) openFolder(folderPath);
+}
+
+function dsmPlaySingleAudioFile(filePath) {
+  const f = (state.currentFiles || []).find(x => x.path === filePath) || { path: filePath, name: filePath.split('\\').pop() || filePath, ext: (filePath.split('.').pop() || 'MP3').toUpperCase(), category: 'audio' };
+  const scopeTracks = _dsmGetScopeAudioFiles(_dsmDirOf(f));
+  if (scopeTracks.length > 0) _dsmMusic.playlist = scopeTracks;
+  _dsmMusic.autoPlayPending = true;
+  if (!state.previewVisible) togglePreviewPane(true);
+  selectPreviewRow(f);
+}
+
+function dsmRenderFolderPreview(stage, folderPath, info) {
+  const items = Array.isArray(info.folder_items) ? info.folder_items : [];
+  const audioCount = Number(info.audio_count || 0);
+  const hasAudio = audioCount > 0 || Boolean(info.has_sub_audio);
+  const escDir = escapeJs(folderPath);
+  const coverSrc = (!audioCount && info.has_sub_audio)
+    ? '/static/music-folder.gif'
+    : `/api/folder-cover?path=${encodeURIComponent(folderPath)}`;
+
+  const playHeaderBtn = hasAudio
+    ? `<button type="button" onclick="dsmPlayFolder('${escDir}')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0"><i class="fa-solid fa-play"></i><span>${audioCount > 0 ? `Abspielen (${audioCount})` : 'Abspielen'}</span></button>`
+    : '';
+
+  const listHtml = items.length > 0
+    ? items.map(it => {
+        const escItem = escapeJs(it.path);
+        const iconCls = it.is_dir
+          ? 'fa-solid fa-folder text-amber-400'
+          : (it.category === 'audio' ? 'fa-solid fa-music text-teal-400' : (it.category === 'image' ? 'fa-solid fa-image text-purple-400' : (it.category === 'video' ? 'fa-solid fa-film text-pink-400' : 'fa-regular fa-file text-slate-400')));
+        const clickFn = it.category === 'audio'
+          ? `dsmPlayFolder('${escDir}', '${escItem}')`
+          : (it.is_dir ? `loadPreviewPaneForPath('${escItem}')` : `loadPreviewPaneForPath('${escItem}', { path: '${escItem}', name: '${escapeJs(it.name)}', folder: '${escDir}', ext: '${escapeJs(it.ext)}', category: '${escapeJs(it.category)}', size_formatted: '${escapeJs(it.size_formatted)}' })`);
+        return `<button type="button" class="dsm-folder-preview-item" onclick="${clickFn}" title="${escapeHtml(it.name)}">
+          <i class="${iconCls} text-[11px] shrink-0"></i>
+          <span class="truncate flex-1">${escapeHtml(it.name)}</span>
+          <span class="text-[10px] opacity-60 font-mono shrink-0">${escapeHtml(it.size_formatted || '')}</span>
+        </button>`;
+      }).join('')
+    : '<div class="text-xs text-slate-400 p-2">Leerer Ordner.</div>';
+
+  stage.innerHTML = `
+    <div class="dsm-folder-preview-wrap">
+      <div class="dsm-folder-preview-hdr">
+        <img class="dsm-folder-thumb ${(!audioCount && info.has_sub_audio) ? 'is-gif' : ''}" src="${coverSrc}" alt="" onerror="this.outerHTML='<i class=\\'fa-solid fa-folder text-amber-400 text-2xl\\'></i>'">
+        <div class="flex-1 min-w-0">
+          <div class="text-xs font-bold truncate" style="color:inherit;">${escapeHtml(info.name || '')}</div>
+          <div class="text-[11px] opacity-70">${Number(info.total_entries || items.length)} Einträge${audioCount > 0 ? ` · ${audioCount} Musiktitel` : ''}</div>
+        </div>
+        ${playHeaderBtn}
+      </div>
+      <div class="dsm-folder-preview-list">${listHtml}</div>
+    </div>`;
+}
+
+function _dsmGetActiveMusicPlaylist(curPath) {
+  if (_dsmMusic.playlist && _dsmMusic.playlist.length > 0) {
+    if (!curPath || _dsmMusic.playlist.some(f => f.path === curPath)) {
+      return _dsmMusic.playlist;
+    }
+  }
+  const visible = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  if (visible.length > 0) return visible;
+  return _dsmGetScopeAudioFiles(_dsmNav.curDir);
 }
 
 function _dsmGetSlideshowPool() {
-  const allImgs = dsmGetDisplayRows().filter(_dsmIsImageFile);
+  const allImgs = _dsmGetScopeImageFiles(_dsmNav.curDir);
   const selImgs = allImgs.filter(f => state.selectedFilePaths.has(f.path));
   return (selImgs.length >= 2 && selImgs.length < allImgs.length) ? selImgs : allImgs;
 }
@@ -5732,7 +6126,13 @@ function dsmStartPhotoSlideshowFromList() {
 // VORSCHAU-NAVIGATION (◀ / ▶) & VOLLBILD
 // ============================================================================
 function _dsmPreviewableFiles() {
-  return dsmGetDisplayRows().filter(f => f && !f._isVirtualFolder && !f.is_dir);
+  if (dsmIsAudioActive() && _dsmMusic.playlist && _dsmMusic.playlist.length > 0 &&
+      _dsmMusic.playlist.some(f => f.path === state.activePreviewPath)) {
+    return _dsmMusic.playlist;
+  }
+  const visible = dsmGetDisplayRows().filter(f => f && !f._isVirtualFolder && !f.is_dir);
+  if (visible.length > 0) return visible;
+  return _dsmGetFilesInScope(_dsmNav.curDir, true).filter(f => f && !f._isVirtualFolder && !f.is_dir);
 }
 
 function dsmUpdatePreviewNavHeader() {
@@ -5898,7 +6298,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq) {
     }
   }
 
-  const audioList = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  const audioList = _dsmGetActiveMusicPlaylist(path);
   const trackIdx = audioList.findIndex(f => f.path === path);
   const trackBadge = (trackIdx >= 0 && audioList.length > 1) ? `<span class="dsm-mp-track-badge">Titel ${trackIdx + 1} / ${audioList.length}</span>` : '';
   const rawName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
@@ -5971,7 +6371,7 @@ function dsmMusicTogglePlay() {
 }
 
 function dsmMusicStep(delta, manual) {
-  const list = dsmGetDisplayRows().filter(_dsmIsAudioFile);
+  const list = _dsmGetActiveMusicPlaylist(_dsmMusic.currentPath);
   if (!list.length) return;
   const el = _dsmAudioEl();
   if (manual && delta < 0 && el && el.currentTime > 3) {

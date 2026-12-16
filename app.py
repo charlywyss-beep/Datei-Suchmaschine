@@ -912,6 +912,49 @@ def api_folder_cover():
     return ("", 204)
 
 
+@app.route("/api/folder-audio", methods=["GET"])
+def api_folder_audio():
+    """Listet alle abspielbaren Musikdateien in einem Ordner (inkl. Unterordner) für sofortiges Abspielen."""
+    folder = (request.args.get("path") or "").strip()
+    if not folder or not os.path.isdir(folder):
+        return jsonify({"success": False, "tracks": []}), 404
+    audio_exts = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus"}
+    tracks = []
+    try:
+        for root, dirs, files in os.walk(folder):
+            dirs.sort(key=lambda d: d.lower())
+            for fn in sorted(files, key=lambda f: f.lower()):
+                _, ext = os.path.splitext(fn.lower())
+                if ext not in audio_exts:
+                    continue
+                fp = os.path.join(root, fn)
+                try:
+                    st = os.stat(fp)
+                    sz = st.st_size
+                    mt = st.st_mtime
+                except Exception:
+                    sz = 0
+                    mt = 0
+                tracks.append({
+                    "name": fn,
+                    "path": fp,
+                    "folder": root,
+                    "ext": ext.lstrip(".").upper(),
+                    "category": "audio",
+                    "size": sz,
+                    "size_formatted": file_service.format_size(sz),
+                    "modified_ts": mt,
+                    "modified_formatted": "",
+                })
+                if len(tracks) >= 1500:
+                    break
+            if len(tracks) >= 1500:
+                break
+    except Exception:
+        pass
+    return jsonify({"success": True, "tracks": tracks})
+
+
 @app.route("/api/preview-info", methods=["GET"])
 def api_preview_info():
     path = request.args.get("path") or ""

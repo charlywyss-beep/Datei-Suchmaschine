@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.8.3"
+APP_VERSION = "v1.9.0"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -212,13 +212,30 @@ def to_german_display_path(path_str):
     return re.sub(r'[\\/]Documents\b', lambda m: m.group(0)[0] + 'Dokumente', path_str, flags=re.IGNORECASE)
 
 def get_saved_paths():
-    r"""Gibt gespeicherte Suchpfade zurück (inkl. D:\01\Dokumente Standard-Favorit)"""
+    r"""Gibt gespeicherte Suchpfade zurück (inkl. D:\01\Dokumente Standard-Favorit & Auto-Bereinigung)"""
     cfg = load_config()
     paths = cfg.get("saved_paths", [])
+    changed = False
     if not paths and os.path.exists("D:\\01\\Documents"):
         paths = [
             {"id": "fav_d_doc", "name": "Dokumente (D:)", "path": "D:\\01\\Documents\\", "icon": "folder"}
         ]
+        changed = True
+    else:
+        for p in paths:
+            raw_p = str(p.get("path") or "").strip()
+            if not raw_p:
+                continue
+            if not os.path.exists(raw_p):
+                healed = _sanitize_windows_path_input(raw_p)
+                if healed and healed != raw_p and os.path.exists(healed):
+                    p["path"] = os.path.abspath(healed)
+                    p["exists"] = True
+                    # Falls der Name noch ein generisches "(C:)"-Muster hat -> sauberen Cloud-Namen erzeugen
+                    if re.search(r"\([A-Za-z]:\)\s*$", str(p.get("name") or "")):
+                        p["name"] = _suggest_cloud_favorite_name(p["path"])
+                    changed = True
+    if changed:
         cfg["saved_paths"] = paths
         save_config(cfg)
     return paths
@@ -282,23 +299,81 @@ def remove_network_path(path_id):
     save_config(cfg)
     return {"success": True, "network_paths": get_network_paths()}
 
+def _sanitize_windows_path_input(raw_path):
+    """Bereinigt versehentlich zusammengefügte Pfade (z. B. 'OneDrive (Privat & Geschäft)C:\\Users\\...')."""
+    s = str(raw_path or "").strip().strip('"').strip("'")
+    if not s:
+        return ""
+    # Falls vor einem echten Laufwerkspfad noch ein Platzhalter/Label klebt (z. B. '...Geschäft)C:\Users\...')
+    matches = list(re.finditer(r"[A-Za-z]:[\\/]", s))
+    if len(matches) >= 2:
+        # Letzten gültigen existierenden Laufwerkspfad bevorzugen (z. B. nach C:\Users\01\Desktop\OneDrive (...)C:\Users\01\OneDrive\1_Music)
+        for m in reversed(matches):
+            cand = s[m.start():].strip()
+            if os.path.exists(cand):
+                return cand
+        return s[matches[-1].start():].strip()
+    elif len(matches) == 1 and matches[0].start() > 0:
+        cand = s[matches[0].start():].strip()
+        if cand:
+            return cand
+    return s
+
+
+def _suggest_cloud_favorite_name(clean_path):
+    """Erzeugt sprechende Favoriten-Namen wie 'OneDrive \\ 1_Music' statt '1_Music (C:)'."""
+    norm = os.path.normcase(os.path.abspath(clean_path)).rstrip("\\")
+    od_info = detect_onedrive_paths()
+    cloud_roots = [
+        ("OneDrive Geschäft", od_info.get("business", {}).get("path")),
+        ("OneDrive", od_info.get("personal", {}).get("path")),
+        ("iCloud Drive", od_info.get("icloud", {}).get("path")),
+        ("Google Drive", od_info.get("gdrive", {}).get("path")),
+    ]
+    for label, root_p in cloud_roots:
+        if not root_p:
+            continue
+        rn = os.path.normcase(os.path.abspath(root_p)).rstrip("\\")
+        if norm == rn:
+            return label
+        if norm.startswith(rn + "\\"):
+            rel = os.path.abspath(clean_path)[len(os.path.abspath(root_p).rstrip("\\")) + 1:].strip("\\")
+            return f"{label} \\ {rel}" if rel else label
+    base = os.path.basename(clean_path.rstrip("\\/")) or clean_path
+    if base.lower() == "documents":
+        base = "Dokumente"
+    drv_m = re.match(r"^([A-Za-z]:)", clean_path)
+    if drv_m and not base.endswith(f"({drv_m.group(1).upper()})"):
+        return f"{base} ({drv_m.group(1).upper()})"
+    return base
+
+
 def add_saved_path(name, path_str):
     """Speichert einen neuen Suchpfad dauerhaft"""
     cfg = load_config()
     paths = cfg.get("saved_paths", [])
-    clean_path = os.path.abspath(path_str.strip())
-    
+    raw_in = str(path_str or "").strip()
+    raw_low = raw_in.lower()
+    if raw_low in ("onedrive (privat & geschäft)", "dieser pc", "ganzer pc", "alle laufwerke", "nur netzwerk", "netzwerk"):
+        return {"success": False, "error": "Bitte zuerst einen konkreten Ordner wählen (z. B. über die Explorer-Leiste oder einen Pfad)."}
+
+    sanitized = _sanitize_windows_path_input(raw_in)
+    sanitized = resolve_german_alias_path(sanitized)
+    clean_path = os.path.abspath(sanitized)
+    final_name = (name or "").strip() or _suggest_cloud_favorite_name(clean_path)
+
     # Prüfe ob bereits existiert
     for p in paths:
         if os.path.normcase(p["path"]) == os.path.normcase(clean_path):
-            p["name"] = name.strip()
+            p["name"] = final_name
+            p["exists"] = os.path.exists(clean_path)
             save_config(cfg)
             return {"success": True, "saved_paths": paths, "updated": True}
 
     import uuid
     new_item = {
         "id": f"fav_{uuid.uuid4().hex[:8]}",
-        "name": name.strip() or os.path.basename(clean_path) or clean_path,
+        "name": final_name,
         "path": clean_path,
         "icon": "star",
         "exists": os.path.exists(clean_path)
@@ -685,10 +760,23 @@ def fast_search(
 
     # Mehrere Start-Ordner unterstützen (z.B. Ganzer PC: C:\ und D:\ gleichzeitig)
     start_dirs = []
-    root_str_lower = str(root_dir).strip().lower()
+    root_str_raw = str(root_dir).strip() if not isinstance(root_dir, list) else ""
+    root_str_lower = root_str_raw.lower()
+
+    # Konkreten Laufwerks-/UNC-Pfad IMMER zuerst prüfen (sonst kapert "onedrive" in C:\Users\01\OneDrive\1_Music den Pfad!)
+    direct_path_candidate = ""
+    if not isinstance(root_dir, list) and root_str_raw:
+        sanitized_root = _sanitize_windows_path_input(root_str_raw)
+        if re.match(r"^[A-Za-z]:[\\/]|^\\\\", sanitized_root):
+            real_root = resolve_german_alias_path(sanitized_root)
+            abs_p = os.path.abspath(real_root)
+            if os.path.exists(abs_p):
+                direct_path_candidate = abs_p
 
     if isinstance(root_dir, list):
         start_dirs = [os.path.abspath(d) for d in root_dir if os.path.exists(d)]
+    elif direct_path_candidate:
+        start_dirs = [direct_path_candidate]
     elif root_str_lower in ("this_pc", "pc", "all_drives") or "dieser pc" in root_str_lower or "alle laufwerke" in root_str_lower:
         start_dirs = [d for d in get_all_local_drives() if os.path.exists(d)]
     elif root_str_lower in ("onedrive_all", "onedrive", "cloud", "all_cloud", "iclouddrive", "icloud") or any(k in root_str_lower for k in ("onedrive", "icloud", "cloud")):
@@ -712,7 +800,8 @@ def fast_search(
         net_list = get_network_paths()
         start_dirs = [n["path"] for n in net_list if os.path.exists(n["path"])]
     else:
-        real_root = resolve_german_alias_path(root_dir)
+        sanitized_root = _sanitize_windows_path_input(root_dir)
+        real_root = resolve_german_alias_path(sanitized_root)
         abs_p = os.path.abspath(real_root)
         if os.path.exists(abs_p):
             start_dirs = [abs_p]
@@ -721,11 +810,27 @@ def fast_search(
         return results
 
     query_parts = [q.strip().lower() for q in query.split() if q.strip()]
+    # Mehrfachauswahl für Dateitypen unterstützen (z. B. "folder,audio,image,video")
+    if isinstance(category, (list, tuple, set)):
+        raw_cats = [str(c).strip().lower() for c in category if str(c).strip()]
+    else:
+        raw_cats = [c.strip().lower() for c in str(category or "all").split(",") if c.strip()]
+    selected_cats = set(raw_cats) if raw_cats else {"all"}
+    is_all_cats = ("all" in selected_cats)
+    want_folders = ("folder" in selected_cats)
+    file_cats = selected_cats - {"all", "folder"}
+    only_folders = (not is_all_cats) and want_folders and (not file_cats) and (not custom_extensions)
+
     allowed_exts = None
     if custom_extensions:
         allowed_exts = {ext.strip().lower() if ext.startswith('.') else f".{ext.strip().lower()}" for ext in custom_extensions.split(',') if ext.strip()}
-    elif category and category != "all" and category in CATEGORY_EXTENSIONS:
-        allowed_exts = CATEGORY_EXTENSIONS[category]
+    elif (not is_all_cats) and file_cats:
+        merged_exts = set()
+        for fc in file_cats:
+            if fc in CATEGORY_EXTENSIONS:
+                merged_exts.update(CATEGORY_EXTENSIONS[fc])
+        if merged_exts:
+            allowed_exts = merged_exts
 
     norm_onedrive = os.path.normcase(os.path.abspath(ONEDRIVE_PATH)) if ONEDRIVE_PATH and os.path.exists(ONEDRIVE_PATH) else None
     od_info = detect_onedrive_paths()
@@ -748,12 +853,13 @@ def fast_search(
     )
 
     count = 0
-    stack = list(start_dirs)
+    stack = [(sd, len(sd.rstrip("\\/"))) for sd in start_dirs]
 
     while stack and count < max_results:
         if stop_event and stop_event.is_set():
             break
-        current_dir = stack.pop()
+        current_dir, root_len = stack.pop()
+        rel_dir_lower = current_dir[root_len:].lstrip("\\/").lower() if len(current_dir) > root_len else ""
 
         try:
             with os.scandir(current_dir) as entries:
@@ -779,16 +885,16 @@ def fast_search(
                             continue
                         if "\\.gemini\\antigravity-" in full_entry_path:
                             continue
-                        stack.append(entry.path)
+                        stack.append((entry.path, root_len))
 
                         # Ordner als Suchtreffer aufnehmen:
-                        # - Wenn Kategorie 'folder' gewählt ist
-                        # - Oder wenn Kategorie 'all' (ohne custom_extensions) gewählt ist und entweder nach Namen gesucht wird
+                        # - Wenn 'folder' in der Kategorie-Auswahl enthalten ist (einzeln oder Mehrfachauswahl)
+                        # - Oder wenn 'all' (ohne custom_extensions) gewählt ist und nach Namen gesucht wird
                         #   oder ein einzelner spezifischer Ordner durchsucht wird (direkte Unterordner)
                         include_folder = False
-                        if category == "folder":
+                        if want_folders:
                             include_folder = (not query_parts) or all(qp in dirname_lower for qp in query_parts)
-                        elif (not category or category == "all") and not custom_extensions and min_size_bytes is None and max_size_bytes is None:
+                        elif is_all_cats and not custom_extensions and min_size_bytes is None and max_size_bytes is None:
                             if query_parts:
                                 include_folder = all(qp in dirname_lower for qp in query_parts)
                             elif len(start_dirs) == 1 and os.path.normcase(current_dir) == os.path.normcase(start_dirs[0]) and len( current_dir ) > 3:
@@ -850,15 +956,16 @@ def fast_search(
                             })
                             count += 1
                     else:
-                        if category == "folder":
+                        if only_folders:
                             continue
                         # File matching
                         filename = entry.name
                         filename_lower = filename.lower()
 
-                        # Query match (all words must match)
+                        # Query match: prüft Dateiname UND relativen Ordnerpfad (damit Suche nach z. B. "Essentials" alle MP3s im Album-Ordner findet!)
                         if query_parts:
-                            if not all(qp in filename_lower for qp in query_parts):
+                            search_haystack = f"{rel_dir_lower}\\{filename_lower}" if rel_dir_lower else filename_lower
+                            if not all(qp in search_haystack for qp in query_parts):
                                 continue
 
                         # Extension match (interne .lnk Verknüpfungen und Office-Sperrdateien .laccdb / ~$ ignorieren)
@@ -4052,12 +4159,69 @@ def get_rich_file_preview_info(path: str) -> dict:
     }
 
     if is_dir:
+        audio_exts = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus"}
+        image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".svg"}
+        video_exts = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}
         try:
-            entries = sorted(os.listdir(path))[:40]
-            info["kind"] = "text"
-            info["badge"] = f"Ordner ({len(entries)}+ Einträge)"
-            info["text"] = "\n".join(f"• {e}" for e in entries) or "Leerer Ordner."
+            raw_entries = sorted(os.listdir(path), key=lambda x: x.lower())
+            folder_items = []
+            audio_count = 0
+            image_count = 0
+            sub_audio_found = False
+            for e_name in raw_entries[:80]:
+                full_p = os.path.join(path, e_name)
+                try:
+                    e_is_dir = os.path.isdir(full_p)
+                    e_stat = os.stat(full_p, follow_symlinks=False)
+                    e_size = 0 if e_is_dir else e_stat.st_size
+                except Exception:
+                    e_is_dir = False
+                    e_size = 0
+                _, e_ext = os.path.splitext(e_name.lower())
+                e_cat = "folder" if e_is_dir else (
+                    "audio" if e_ext in audio_exts else (
+                        "image" if e_ext in image_exts else (
+                            "video" if e_ext in video_exts else "file"
+                        )
+                    )
+                )
+                if e_cat == "audio":
+                    audio_count += 1
+                elif e_cat == "image":
+                    image_count += 1
+                folder_items.append({
+                    "name": e_name,
+                    "path": full_p,
+                    "folder": path,
+                    "is_dir": e_is_dir,
+                    "ext": "ORDNER" if e_is_dir else (e_ext.lstrip(".").upper() or "DATEI"),
+                    "category": e_cat,
+                    "size": e_size,
+                    "size_formatted": "Ordner" if e_is_dir else format_size(e_size),
+                })
+            # Falls keine direkten Audio-Dateien, kurz 1 Ebene tiefer auf Musik prüfen (z. B. 1_Music)
+            if audio_count == 0:
+                for it in folder_items[:25]:
+                    if it["is_dir"]:
+                        try:
+                            for sub_n in os.listdir(it["path"])[:30]:
+                                if os.path.splitext(sub_n.lower())[1] in audio_exts:
+                                    sub_audio_found = True
+                                    break
+                        except Exception:
+                            pass
+                    if sub_audio_found:
+                        break
+            info["kind"] = "folder"
+            info["badge"] = f"Ordner ({len(raw_entries)} Einträge)"
+            info["folder_items"] = folder_items
+            info["total_entries"] = len(raw_entries)
+            info["audio_count"] = audio_count
+            info["image_count"] = image_count
+            info["has_sub_audio"] = sub_audio_found
+            info["text"] = "\n".join(f"• {e}" for e in raw_entries[:40]) or "Leerer Ordner."
         except Exception:
+            info["kind"] = "text"
             info["text"] = "Ordnerinhalt konnte nicht gelesen werden."
         return info
 
