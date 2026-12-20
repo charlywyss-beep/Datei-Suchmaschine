@@ -3068,3 +3068,26 @@ html.light #scope-selector-group .scope-btn.active .font-bold {
 .dsm-cover-pager button:hover {
   background: rgba(37, 99, 235, 0.65);
 }
+
+/* V1.9.7: Aktualisieren-Button im Suchbereich + inline Pfad-Eingabe in der Explorer-Leiste */
+html.light #btn-scope-refresh,
+html.light #btn-nav-refresh {
+  background-color: #eff6ff !important;
+  border: 1px solid #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html.light #btn-scope-refresh:hover,
+html.light #btn-nav-refresh:hover {
+  background-color: #dbeafe !important;
+  border-color: #2563eb !important;
+  color: #1e40af !important;
+}
+html.light #btn-scope-refresh i,
+html.light #btn-nav-refresh i {
+  color: #2563eb !important;
+}
+html.light #dsm-inline-path-input {
+  background-color: #ffffff !important;
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+}

@@ -97,7 +97,7 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.6' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.7' }}</span>
       </button>
 
       <!-- App komplett neu starten & alles zurücksetzen -->
@@ -269,17 +269,20 @@
         </div>
       </div>
 
-      <!-- BEREICH 3: Suchbereich (kompakte 1-Zeilen-Leiste: Bereich + kompakter Pfad + Aktionen, darunter Schnellorte) -->
+      <!-- BEREICH 3: Suchbereich (kompakte Quellen-Auswahl ohne doppeltes Pfadfeld — aktiver Pfad steht unten in der Explorer-Leiste) -->
       <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
+        <!-- Verstecktes Sync-Feld für den aktiven Suchpfad (volle Abwärtskompatibilität für Suche & Favoriten) -->
+        <input type="hidden" id="target-directory" value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)">
+
         <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
-          <label for="target-directory" class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
             <i class="fa-solid fa-compass text-indigo-400"></i>
             <span>Suchbereich:</span>
-          </label>
-          <span class="ui-readout-hint text-[11px] text-slate-400 font-medium cursor-default">Bereich wählen oder unten direkt einen Ordner / Favoriten anklicken</span>
+          </span>
+          <span class="ui-readout-hint text-[11px] text-slate-400 font-medium cursor-default">Quelle, Laufwerk oder Favorit wählen — der aktive Pfad steht direkt in der Explorer-Leiste</span>
         </div>
 
-        <!-- Kompakte 1-Zeilen-Leiste: Scope-Buttons + schmales Pfadfeld + Aktionsbuttons (alle exakt gleich hoch!) -->
+        <!-- Kompakte 1-Zeilen-Leiste: Haupt-Quellen links + Aktionen (inkl. Aktualisieren) rechts, alle exakt 36px hoch! -->
         <div class="flex flex-wrap items-center gap-2" id="scope-selector-group">
           <!-- 1. Ganzer PC -->
           <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
@@ -299,32 +302,19 @@
             <span class="font-bold">Nur Netzwerk</span>
           </button>
 
-          <!-- Kompaktes aktives Pfadfeld (nur so breit wie nötig, bei Bedarf editierbar) -->
-          <div class="relative flex-1 min-w-[190px] max-w-[360px]">
-            <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <i class="fa-solid fa-folder-open text-xs"></i>
-            </div>
-            <input 
-              type="text" 
-              id="target-directory" 
-              value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)" 
-              placeholder="Aktiver Suchpfad…"
-              class="dsm-compact-path-input w-full h-9 pl-8 pr-7 bg-slate-950/70 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs transition font-medium"
-              onkeydown="if(event.key === 'Enter') { event.preventDefault(); executeSearch(); }"
-              title="Aktiver Suchpfad (optional direkt anpassbar + Enter)"
-            >
+          <!-- Aktionsbuttons rechts (alle exakt 36px hoch) -->
+          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
             <button
               type="button"
-              onclick="document.getElementById('target-directory').value = ''; document.getElementById('target-directory').focus();"
-              class="ui-input-clear absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-500 hover:text-slate-300 transition text-xs"
-              title="Suchpfad leeren"
+              id="btn-scope-refresh"
+              onclick="dsmRefreshCurrentDir()"
+              class="ui-action-btn h-9 px-3 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
+              title="Geladenen Ordner neu einlesen (neue/geänderte Dateien &amp; Cover sofort laden)"
             >
-              <i class="fa-solid fa-xmark"></i>
+              <i id="btn-scope-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
+              <span>Aktualisieren</span>
             </button>
-          </div>
 
-          <!-- Aktionsbuttons rechts (gleiche 36px-Höhe; Ordner-Favorit liegt übersichtlich direkt in der Explorer-Leiste) -->
-          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
             <button 
               type="button" 
               id="btn-add-network"
@@ -603,6 +593,17 @@
                   <i class="fa-solid fa-arrow-up"></i>
                 </button>
                 <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" title="Klicke auf einen Ordner im Pfad zum Wechseln"></div>
+                <input
+                  type="text"
+                  id="dsm-inline-path-input"
+                  class="hidden flex-1 min-w-[160px] h-8 px-2.5 rounded-lg border border-blue-500 bg-slate-950 text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  placeholder="Pfad eingeben (z. B. D:\Plex\Musik) + Enter…"
+                  onkeydown="dsmHandleInlinePathKey(event)"
+                  onblur="dsmCloseInlinePathEdit()"
+                >
+                <button id="btn-nav-edit-path" type="button" onclick="dsmToggleInlinePathEdit()" class="dsm-addr-btn" title="Pfad manuell eingeben oder einfügen">
+                  <i class="fa-solid fa-pen text-[11px]"></i>
+                </button>
                 <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Aktuellen Ordner neu einlesen (neue oder geänderte Dateien &amp; Cover sofort laden)">
                   <i id="btn-nav-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
                   <span>Aktualisieren</span>
@@ -1986,7 +1987,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <span class="font-semibold text-slate-200 block">Datei-Suchmaschine Pro</span>
-              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.6' }} • Lokal &amp; GitHub Auto-Update</span>
+              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.7' }} • Lokal &amp; GitHub Auto-Update</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="App komplett neu starten, lokale Version übernehmen &amp; Spalten/Filter/Cache zurücksetzen">

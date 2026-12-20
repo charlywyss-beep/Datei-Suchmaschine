@@ -135,11 +135,13 @@ async function main() {
     });
 
     // ------------------------------------------------------------------
-    // TEST 2: Kompakte 1-Zeilen-Suchbereich-Ausrichtung (36px Höhe)
+    // TEST 2: Aufgeräumter Suchbereich (kein doppeltes Pfadfeld, einheitliche 36px-Zeile inkl. Aktualisieren)
     // ------------------------------------------------------------------
-    await runTest('2. Suchbereich-Zeile: einheitliche 36px-Höhe in einer Zeile', async () => {
+    await runTest('2. Aufgeräumter Suchbereich: kein doppeltes Pfadfeld, einheitliche 36px-Zeile', async () => {
+      const targetType = await page.locator('#target-directory').getAttribute('type');
+      assert(targetType === 'hidden', `#target-directory sollte hidden sein (kein doppeltes Pfadfeld), war: ${targetType}`);
       const boxes = await page.evaluate(() => {
-        const ids = ['scope-btn-pc', 'scope-btn-onedrive', 'scope-btn-network', 'target-directory', 'btn-add-network'];
+        const ids = ['scope-btn-pc', 'scope-btn-onedrive', 'scope-btn-network', 'btn-scope-refresh', 'btn-add-network'];
         return ids.map(id => {
           const el = document.getElementById(id);
           const r = el ? el.getBoundingClientRect() : null;
@@ -153,9 +155,9 @@ async function main() {
     });
 
     // ------------------------------------------------------------------
-    // TEST 3: Live Ordner-Refresh-Button (#btn-nav-refresh) im Musik-Unterordner
+    // TEST 3: Live Ordner-Refresh-Button (#btn-scope-refresh & #btn-nav-refresh) + Inline-Pfad-Edit (✏️)
     // ------------------------------------------------------------------
-    await runTest('3. Refresh-Button aktualisiert geladenen Unterordner live ohne zurückzuspringen', async () => {
+    await runTest('3. Refresh-Button & Inline-Pfad (✏️) aktualisieren geladenen Unterordner live', async () => {
       const musikDir = path.join(tmpRoot, 'Plex', 'Musik');
       const albA = path.join(musikDir, 'Album_Alpha');
       const albB = path.join(musikDir, 'Album_Beta');
@@ -168,12 +170,15 @@ async function main() {
 
       // Root-Suche auf tmpRoot (simuliert Suche auf D:\ + Navigation in D:\Plex\Musik!)
       await page.fill('#search-query', '');
-      await page.fill('#target-directory', tmpRoot);
+      await page.evaluate(p => {
+        document.getElementById('target-directory').value = p;
+        setSearchScope('folder', true);
+      }, tmpRoot);
       await page.click('#btn-search');
       await page.waitForSelector('#explorer-nav-bar:not(.hidden)', { timeout: 10000 });
       await page.waitForSelector('#results-tbody tr', { timeout: 10000 });
 
-      // Navigiere über Explorer-Zeilen in Plex -> Musik (falls root bereits Musik ist, direkt prüfen)
+      // Navigiere über Explorer-Zeilen in Plex -> Musik
       for (const seg of ['Plex', 'Musik']) {
         const row = page.locator('#results-tbody tr', { hasText: seg }).first();
         if (await row.count() > 0) {
@@ -184,7 +189,8 @@ async function main() {
 
       const crumbsBefore = await page.locator('#dsm-breadcrumbs').textContent();
       assert(crumbsBefore && crumbsBefore.includes('Musik'), `Erwartete Breadcrumb mit "Musik", bekam: ${crumbsBefore}`);
-      assert(await page.locator('#btn-nav-refresh').isVisible(), 'Refresh-Button #btn-nav-refresh ist nicht sichtbar!');
+      assert(await page.locator('#btn-scope-refresh').isVisible(), 'Suchbereich Refresh-Button #btn-scope-refresh ist nicht sichtbar!');
+      assert(await page.locator('#btn-nav-refresh').isVisible(), 'Explorer Refresh-Button #btn-nav-refresh ist nicht sichtbar!');
 
       const col1Header = (await page.locator('#results-thead th[data-col-key="name"]').textContent() || '').trim();
       assert(col1Header.startsWith('Ordnername'), `Erwartete Spalte "Ordnername", bekam: "${col1Header}"`);
@@ -192,12 +198,11 @@ async function main() {
       const rowsBefore = await page.locator('#results-tbody tr').count();
       assert(rowsBefore === 2, `Erwartete 2 Alben vor Refresh, bekam: ${rowsBefore}`);
 
-      // LIVE-ÄNDERUNG AUF FESTPLATTE: Neues Album hinzufügen!
+      // LIVE-ÄNDERUNG AUF FESTPLATTE: Neues Album hinzufügen -> über Suchbereich-Button #btn-scope-refresh laden!
       fs.mkdirSync(albC, { recursive: true });
       fs.writeFileSync(path.join(albC, '01. Brandneuer Track.mp3'), Buffer.alloc(2048));
 
-      // Klick auf "Aktualisieren" in der Explorer-Leiste!
-      await page.click('#btn-nav-refresh');
+      await page.click('#btn-scope-refresh');
       await page.waitForFunction(
         () => document.querySelectorAll('#results-tbody tr').length === 3,
         { timeout: 10000 }
@@ -208,15 +213,27 @@ async function main() {
       const tableTextAfterAdd = await page.locator('#results-tbody').textContent();
       assert(tableTextAfterAdd.includes('Album_Gamma_Neu'), 'Neues Album Album_Gamma_Neu wurde nach Refresh nicht angezeigt!');
 
-      // LIVE-ÄNDERUNG 2: Neues Album wieder löschen -> Refresh!
+      // LIVE-ÄNDERUNG 2: Neues Album wieder löschen -> über Explorer-Button #btn-nav-refresh laden!
       fs.rmSync(albC, { recursive: true, force: true });
       await page.click('#btn-nav-refresh');
       await page.waitForFunction(
         () => document.querySelectorAll('#results-tbody tr').length === 2,
         { timeout: 10000 }
       );
-      const crumbsAfterDel = await page.locator('#dsm-breadcrumbs').textContent();
-      assert(crumbsAfterDel && crumbsAfterDel.includes('Musik'), `Nach Lösch-Refresh nicht mehr in Musik: ${crumbsAfterDel}`);
+
+      // Inline-Pfad-Editor (✏️) testen: direkt in albA springen via Tastatur!
+      await page.click('#btn-nav-edit-path');
+      await page.waitForSelector('#dsm-inline-path-input:not(.hidden)', { timeout: 3000 });
+      await page.fill('#dsm-inline-path-input', albA);
+      await page.press('#dsm-inline-path-input', 'Enter');
+      await page.waitForFunction(
+        () => (document.getElementById('dsm-breadcrumbs')?.textContent || '').includes('Album_Alpha'),
+        { timeout: 8000 }
+      );
+      // Zurück auf tmpRoot für nachfolgende Tests
+      await page.evaluate(p => { document.getElementById('target-directory').value = p; }, tmpRoot);
+      await page.click('#btn-search');
+      await page.waitForSelector('#results-tbody tr', { timeout: 8000 });
     });
 
     // ------------------------------------------------------------------
@@ -265,7 +282,10 @@ async function main() {
         await page.waitForTimeout(100);
         await page.click('#category-filter-group .cat-pill[data-cat="audio"]');
         await page.fill('#search-query', '');
-        await page.fill('#target-directory', oneDriveMusic);
+        await page.evaluate(p => {
+          document.getElementById('target-directory').value = p;
+          setSearchScope('folder', true);
+        }, oneDriveMusic);
         await page.click('#btn-search');
         await page.waitForSelector('#results-tbody tr', { timeout: 10000 });
 
@@ -325,8 +345,8 @@ async function main() {
         assert(stickyCheck.phTop >= stickyCheck.tbBottom - 2, `Preview-Header rutscht unter Toolbar! phTop=${stickyCheck.phTop} < tbBottom=${stickyCheck.tbBottom}`);
 
         if (SCREENSHOT_PATH) {
-          await page.locator('#explorer-nav-bar').scrollIntoViewIfNeeded();
-          await page.waitForTimeout(150);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.waitForTimeout(200);
           await page.screenshot({ path: SCREENSHOT_PATH, fullPage: false });
           console.log(`         Screenshot gespeichert: ${SCREENSHOT_PATH}`);
         }

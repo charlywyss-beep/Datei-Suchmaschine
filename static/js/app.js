@@ -1059,13 +1059,13 @@ async function executeSearch(opts = {}) {
   _activeSearchController = controller;
   const mySeq = ++_activeSearchSeq;
 
-  const refreshIcon = document.getElementById('btn-nav-refresh-icon');
-  const refreshBtn = document.getElementById('btn-nav-refresh');
+  const refreshIcons = [document.getElementById('btn-nav-refresh-icon'), document.getElementById('btn-scope-refresh-icon')].filter(Boolean);
+  const refreshBtns = [document.getElementById('btn-nav-refresh'), document.getElementById('btn-scope-refresh')].filter(Boolean);
   const prevSelected = silentRefresh ? new Set(state.selectedFilePaths) : null;
 
   if (silentRefresh) {
-    if (refreshIcon) refreshIcon.classList.add('fa-spin');
-    if (refreshBtn) refreshBtn.disabled = true;
+    refreshIcons.forEach(ic => ic.classList.add('fa-spin'));
+    refreshBtns.forEach(b => { b.disabled = true; });
   } else {
     // UI Vorbereiten (Loading)
     document.getElementById('search-spinner').classList.remove('hidden');
@@ -1168,8 +1168,8 @@ async function executeSearch(opts = {}) {
         _activeSearchController = null;
       }
       document.getElementById('search-spinner').classList.add('hidden');
-      if (refreshIcon) refreshIcon.classList.remove('fa-spin');
-      if (refreshBtn) refreshBtn.disabled = false;
+      refreshIcons.forEach(ic => ic.classList.remove('fa-spin'));
+      refreshBtns.forEach(b => { b.disabled = false; });
     }
   }
 }
@@ -5599,11 +5599,58 @@ function _dsmCoverUrl(endpoint, path) {
 function dsmRefreshCurrentDir() {
   const curDir = _dsmNormPath(_dsmNav.curDir);
   _dsmCoverBust = Date.now();
+  if (!state.currentFiles || state.currentFiles.length === 0) {
+    executeSearch();
+    return;
+  }
   executeSearch({
     silentRefresh: true,
     preserveDir: curDir,
     preserveAllLevels: Boolean(_dsmNav.allLevels)
   });
+}
+
+function dsmToggleInlinePathEdit() {
+  const bc = document.getElementById('dsm-breadcrumbs');
+  const inp = document.getElementById('dsm-inline-path-input');
+  if (!bc || !inp) return;
+  const opening = inp.classList.contains('hidden');
+  if (opening) {
+    inp.value = _dsmNormPath(_dsmNav.curDir) || (document.getElementById('target-directory')?.value.trim() || '');
+    bc.classList.add('hidden');
+    inp.classList.remove('hidden');
+    inp.focus();
+    inp.select();
+  } else {
+    dsmCloseInlinePathEdit();
+  }
+}
+
+function dsmCloseInlinePathEdit() {
+  const bc = document.getElementById('dsm-breadcrumbs');
+  const inp = document.getElementById('dsm-inline-path-input');
+  if (bc) bc.classList.remove('hidden');
+  if (inp) inp.classList.add('hidden');
+}
+
+function dsmHandleInlinePathKey(ev) {
+  if (ev.key === 'Escape') {
+    ev.preventDefault();
+    dsmCloseInlinePathEdit();
+    return;
+  }
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    const inp = document.getElementById('dsm-inline-path-input');
+    const raw = (inp?.value || '').trim();
+    const clean = typeof _sanitizePathClient === 'function' ? _sanitizePathClient(raw) : raw;
+    dsmCloseInlinePathEdit();
+    if (!clean) return;
+    const targetInput = document.getElementById('target-directory');
+    if (targetInput) targetInput.value = clean;
+    setSearchScope('folder', true);
+    executeSearch();
+  }
 }
 
 function _dsmNormPath(p) {
@@ -5945,6 +5992,7 @@ function dsmRenderExplorerNavBar() {
     });
   }
   bcEl.innerHTML = crumbs.join('');
+  requestAnimationFrame(() => { bcEl.scrollLeft = bcEl.scrollWidth; });
 
   // Unterordner-Chips (auf Basis des aktuellen Ordners oder seiner Geschwister, plus "Alle Ebenen" ganz rechts!)
   if (subRow) {
