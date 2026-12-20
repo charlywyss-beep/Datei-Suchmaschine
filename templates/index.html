@@ -97,7 +97,7 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.5' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.6' }}</span>
       </button>
 
       <!-- App komplett neu starten & alles zurücksetzen -->
@@ -603,6 +603,10 @@
                   <i class="fa-solid fa-arrow-up"></i>
                 </button>
                 <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" title="Klicke auf einen Ordner im Pfad zum Wechseln"></div>
+                <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Aktuellen Ordner neu einlesen (neue oder geänderte Dateien &amp; Cover sofort laden)">
+                  <i id="btn-nav-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
+                  <span>Aktualisieren</span>
+                </button>
                 <button id="btn-nav-open-explorer" type="button" onclick="dsmOpenCurrentDirInExplorer()" class="dsm-addr-btn" title="Aktuellen Ordner im Windows Explorer öffnen">
                   <i class="fa-regular fa-folder-open text-amber-400"></i>
                   <span>Explorer</span>
@@ -1982,7 +1986,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <span class="font-semibold text-slate-200 block">Datei-Suchmaschine Pro</span>
-              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.5' }} • Lokal &amp; GitHub Auto-Update</span>
+              <span class="text-[11px] text-slate-400">Version {{ version or 'v1.9.6' }} • Lokal &amp; GitHub Auto-Update</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="restartAndResetLocalApp()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition shadow-sm flex items-center gap-1.5" title="App komplett neu starten, lokale Version übernehmen &amp; Spalten/Filter/Cache zurücksetzen">
