@@ -77,7 +77,7 @@ const TINY_JPG = Buffer.from(
 function startTestServer() {
   const pyCode = [
     'import sys, app as m',
-    `m.app.run(host="127.0.0.1", port=${PORT}, debug=False, use_reloader=False)`
+    `m.app.run(host="0.0.0.0", port=${PORT}, debug=False, use_reloader=False)`
   ].join('; ');
   const proc = spawn('python', ['-c', pyCode], {
     cwd: WORKSPACE,
@@ -435,9 +435,127 @@ async function main() {
     }
 
     // ------------------------------------------------------------------
-    // TEST 7: Keine unerwarteten JS-Fehler über die gesamte Sitzung
+    // TEST 7: iPhone-Ansicht (390x844 via WLAN-IP) + Remote-PDF-Öffnung
     // ------------------------------------------------------------------
-    await runTest('7. Null unbehandelte JavaScript-Fehler während aller Aktionen', async () => {
+    await runTest('7. iPhone-Ansicht (390x844): kein Überlauf/Überlappen & PDF direkt auf Gerät', async () => {
+      const sysInfo = await fetch(`${BASE_URL}/api/system-info`).then(r => r.json());
+      const lanIp = sysInfo.local_ip && sysInfo.local_ip !== '127.0.0.1' ? sysInfo.local_ip : '127.0.0.1';
+      const lanUrl = `http://${lanIp}:${PORT}`;
+
+      // Minimale Test-PDF erzeugen
+      const pdfFile = path.join(tmpRoot, 'Test_Rechnung_iPhone.pdf');
+      fs.writeFileSync(pdfFile, '%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer<< /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF\n');
+
+      // 1) Backend /api/view-file prüft inline PDF-Auslieferung
+      const viewRes = await fetch(`${lanUrl}/api/view-file?path=${encodeURIComponent(pdfFile)}`);
+      assert(viewRes.status === 200, `/api/view-file HTTP ${viewRes.status} erwartet 200`);
+      const ct = (viewRes.headers.get('content-type') || '').toLowerCase();
+      assert(ct.includes('application/pdf'), `Content-Type erwartet application/pdf, bekam: ${ct}`);
+      const cd = (viewRes.headers.get('content-disposition') || '').toLowerCase();
+      assert(!cd.includes('attachment'), `PDF darf nicht als attachment erzwungen werden, bekam: ${cd}`);
+
+      // 2) Backend /api/open-file über LAN-IP darf NICHT am PC starten, sondern liefert remote_open=true!
+      if (lanIp !== '127.0.0.1') {
+        const openRes = await fetch(`${lanUrl}/api/open-file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: pdfFile }),
+        });
+        const openJson = await openRes.json();
+        assert(openJson.success && openJson.remote_open === true, `Remote /api/open-file erwartet remote_open=true, bekam: ${JSON.stringify(openJson)}`);
+      }
+
+      // 3) iPhone 14 Viewport (390x844, leerer localStorage wie nach QR-Code-Scan!)
+      const mCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      const mPage = await mCtx.newPage();
+      const mErrors = [];
+      mPage.on('pageerror', e => mErrors.push(e.message));
+
+      await mPage.goto(lanUrl, { waitUntil: 'networkidle' });
+      await mPage.waitForSelector('#location-shortcuts button', { timeout: 10000 });
+      await mPage.waitForTimeout(300);
+
+      const layoutMetrics = await mPage.evaluate(() => {
+        const doc = document.documentElement;
+        const locBox = document.getElementById('location-shortcuts')?.getBoundingClientRect();
+        const actBox = document.getElementById('location-shortcuts-actions')?.getBoundingClientRect();
+        const header = document.querySelector('header')?.getBoundingClientRect();
+        const mainCard = document.querySelector('#view-search .glass-card')?.getBoundingClientRect();
+        return {
+          innerWidth: window.innerWidth,
+          scrollWidth: doc.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          isRemote: doc.classList.contains('is-remote-client'),
+          isLight: doc.classList.contains('light'),
+          headerRight: header ? Math.round(header.right) : 0,
+          cardLeft: mainCard ? Math.round(mainCard.left) : 0,
+          cardRight: mainCard ? Math.round(mainCard.right) : 0,
+          locBottom: locBox ? Math.round(locBox.bottom) : 0,
+          actTop: actBox ? Math.round(actBox.top) : 0,
+        };
+      });
+      assert(layoutMetrics.scrollWidth <= 394, `iPhone Horizontal-Überlauf! scrollWidth=${layoutMetrics.scrollWidth} > 390`);
+      assert(layoutMetrics.cardLeft >= 0 && layoutMetrics.cardRight <= 392, `Karten abgeschnitten! left=${layoutMetrics.cardLeft}, right=${layoutMetrics.cardRight}`);
+      assert(layoutMetrics.actTop >= layoutMetrics.locBottom - 2, `Netzwerk-Pfad überlappt Festplatte (C:)! actTop=${layoutMetrics.actTop} < locBottom=${layoutMetrics.locBottom}`);
+      if (lanIp !== '127.0.0.1') {
+        assert(layoutMetrics.isRemote === true, 'html.is-remote-client fehlt bei Zugriff über WLAN-IP!');
+      }
+
+      const iphoneShot1 = process.env.DSM_PW_IPHONE_SHOT || '';
+      if (iphoneShot1) {
+        await mPage.screenshot({ path: iphoneShot1, fullPage: false });
+      }
+
+      // 4) Suche im tmpRoot nach der Test-PDF -> Tabelle darf nicht überlaufen + Klick öffnet Mobile-Preview-Sheet
+      await mPage.evaluate((dir) => setLocation(dir, false), tmpRoot);
+      await mPage.waitForSelector('#results-tbody tr.result-row', { timeout: 10000 });
+      await mPage.waitForTimeout(350);
+
+      const tableOverflow = await mPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        rowCount: document.querySelectorAll('#results-tbody tr.result-row').length,
+      }));
+      assert(tableOverflow.rowCount >= 1, 'Test-PDF nicht in Ergebnistabelle auf iPhone gefunden');
+      assert(tableOverflow.scrollWidth <= 394, `iPhone-Ergebnistabelle verursacht Überlauf: scrollWidth=${tableOverflow.scrollWidth}`);
+
+      // PDF-Zeile (nicht virtueller Ordner!) antippen -> Vollbild-Vorschau-Sheet mit "Auf Gerät öffnen" & "Herunterladen"
+      const pdfRowSel = '#results-tbody tr.result-row:not(.dsm-folder-row)';
+      await mPage.waitForSelector(pdfRowSel, { timeout: 10000 });
+      await mPage.click(pdfRowSel);
+      await mPage.waitForTimeout(500);
+      const previewInfo = await mPage.evaluate(() => {
+        const pane = document.getElementById('preview-pane');
+        const r = pane ? pane.getBoundingClientRect() : null;
+        return {
+          visible: pane ? !pane.classList.contains('hidden') : false,
+          width: r ? Math.round(r.width) : 0,
+          openLabel: (document.getElementById('btn-preview-open-app')?.textContent || '').trim(),
+          expLabel: (document.getElementById('btn-preview-open-exp')?.textContent || '').trim(),
+        };
+      });
+      assert(previewInfo.visible && previewInfo.width >= 380 && previewInfo.width <= 394, `Mobile Vorschau-Sheet nicht vollflächig: ${JSON.stringify(previewInfo)}`);
+      if (lanIp !== '127.0.0.1') {
+        assert(previewInfo.openLabel.includes('Gerät'), `Remote Vorschau-Button erwartet "Auf Gerät öffnen", bekam: ${previewInfo.openLabel}`);
+        assert(previewInfo.expLabel.includes('Herunterladen'), `Remote Download-Button erwartet "Herunterladen", bekam: ${previewInfo.expLabel}`);
+      }
+
+      const iphoneShot2 = process.env.DSM_PW_IPHONE_PDF_SHOT || '';
+      if (iphoneShot2) {
+        await mPage.screenshot({ path: iphoneShot2, fullPage: false });
+      }
+      assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);
+      await mCtx.close();
+      console.log(`         iPhone (${lanUrl}): scrollWidth=${layoutMetrics.scrollWidth}px | locBottom=${layoutMetrics.locBottom} <= actTop=${layoutMetrics.actTop} | Preview=${previewInfo.openLabel}/${previewInfo.expLabel}`);
+    });
+
+    // ------------------------------------------------------------------
+    // TEST 8: Keine unerwarteten JS-Fehler über die gesamte Sitzung
+    // ------------------------------------------------------------------
+    await runTest('8. Null unbehandelte JavaScript-Fehler während aller Aktionen', async () => {
       assert(pageErrors.length === 0, `Page-Errors: ${pageErrors.join(' | ')}`);
       // Filtere erwartete 204/Aborted-Netzwerk-Meldungen raus, echte Fehler bleiben hängen
       const realConsoleErrs = consoleErrors.filter(e => !/status of 204|net::ERR_ABORTED/i.test(e));

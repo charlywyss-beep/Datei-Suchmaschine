@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="de" class="dark">
+<html lang="de" class="{{ theme or 'light' }}">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Datei-Suchmaschine Pro | Lokale Suche, Duplikate & Automatisierung</title>
   <link rel="icon" type="image/png" href="/static/app_icon.png">
   
@@ -62,7 +62,7 @@
     </div>
 
     <!-- Center Navigation Tabs -->
-    <nav class="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 shadow-inner shrink-0">
+    <nav id="main-header-nav" class="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 shadow-inner shrink-0">
       <button id="tab-search" onclick="switchTab('search')" class="tab-btn active px-3 lg:px-4 py-1.5 rounded-lg text-xs lg:text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
         <i class="fa-solid fa-search"></i>
         <span>Dateisuche</span>
@@ -80,22 +80,22 @@
     </nav>
 
     <!-- Header Right Quick Actions -->
-    <div class="flex items-center space-x-2 shrink-0">
+    <div id="header-right-actions" class="flex items-center space-x-2 shrink-0">
       <!-- Mobile / iPad / iPhone Sync Button -->
-      <button onclick="openMobileSyncModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Mit iPad / iPhone oder Geschäfts-PC verbinden">
+      <button id="btn-mobile-sync" onclick="openMobileSyncModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Mit iPad / iPhone oder Geschäfts-PC verbinden">
         <i class="fa-solid fa-mobile-screen-button"></i>
         <span>iPad &amp; iPhone</span>
       </button>
 
       <!-- Transfer-Hub & Abgleich Anleitung Button -->
-      <button onclick="openTransferGuideModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Anleitung: Transfer-Hub, USB-Stick &amp; Abgleich kniffliger Fälle">
+      <button id="btn-transfer-guide" onclick="openTransferGuideModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Anleitung: Transfer-Hub, USB-Stick &amp; Abgleich kniffliger Fälle">
         <i class="fa-solid fa-book-open"></i>
         <span class="hidden sm:inline">Transfer-Hub &amp; Sync</span>
         <span class="hidden 2xl:inline">Anleitung</span>
       </button>
 
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
-      <button onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
+      <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
         <span id="header-version-tag">{{ version or 'v1.9.7' }}</span>
       </button>
@@ -277,11 +277,11 @@
 
         <!-- Schnell-Speicherort Buttons (Laufwerke, PC-Ordner & Cloud) -->
         <div class="pt-2 border-t border-slate-800/60 space-y-2">
-          <div class="flex items-start justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0" id="location-shortcuts">
+          <div class="flex flex-wrap items-start justify-between gap-2" id="location-shortcuts-row">
+            <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px]" id="location-shortcuts">
               <!-- Dynamisch via renderLocationShortcuts() (Laufwerke & PC-Ordner) -->
             </div>
-            <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0" id="location-shortcuts-actions">
               <button type="button" id="btn-add-network" onclick="openAddNetworkModal()" class="ui-action-btn h-7 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)">
                 <i class="fa-solid fa-network-wired text-emerald-400"></i>
                 <span>Netzwerk-Pfad +</span>

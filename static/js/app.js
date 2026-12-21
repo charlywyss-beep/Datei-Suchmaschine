@@ -2,6 +2,73 @@
 // DATEI-SUCHMASCHINE PRO - FRONTEND ENGINE
 // ==========================================
 
+function isRemoteClient() {
+  const h = (window.location.hostname || '').toLowerCase();
+  return Boolean(h && h !== '127.0.0.1' && h !== 'localhost' && h !== '::1' && h !== '[::1]');
+}
+
+function isMobileViewport() {
+  return window.innerWidth <= 768;
+}
+
+function _applyRemoteClientModeUI() {
+  const remote = isRemoteClient();
+  document.documentElement.classList.toggle('is-remote-client', remote);
+  if (!remote) return;
+  const openAppBtn = document.getElementById('btn-preview-open-app');
+  if (openAppBtn) {
+    openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
+    openAppBtn.title = 'Datei direkt auf diesem Gerät (iPhone / iPad / Browser) öffnen';
+  }
+  const openExpBtn = document.getElementById('btn-preview-open-exp');
+  if (openExpBtn) {
+    openExpBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Herunterladen</span>';
+    openExpBtn.title = 'Datei auf dieses Gerät herunterladen';
+  }
+  const syncBtn = document.getElementById('btn-mobile-sync');
+  if (syncBtn) {
+    const lbl = syncBtn.querySelector('span');
+    if (lbl) lbl.textContent = 'Upload zum PC';
+    syncBtn.title = 'Foto oder Datei von diesem Gerät auf den PC übertragen';
+  }
+}
+
+function downloadFileOnDevice(path) {
+  if (!path) return;
+  const url = '/api/download?path=' + encodeURIComponent(path);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => a.remove(), 800);
+  showToast('⬇️ Download gestartet…', 'info');
+}
+
+function openFileOnRemoteDevice(path) {
+  if (!path) return;
+  const ext = (path.includes('.') ? path.slice(path.lastIndexOf('.')).toLowerCase() : '');
+  // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) -> direkt in unsere Live-Transcoding-Vorschau!
+  if (['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'].includes(ext)) {
+    state.activePreviewPath = path;
+    togglePreviewPane(true);
+    loadPreviewPaneForPath(path);
+    showToast('🎬 Wird direkt im Player geöffnet…', 'info');
+    return;
+  }
+  const url = '/api/view-file?path=' + encodeURIComponent(path);
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => a.remove(), 800);
+  showToast('📄 Wird direkt auf diesem Gerät geöffnet…', 'success');
+}
+
 let state = {
   currentFiles: [],
   allRawFiles: [],
@@ -44,6 +111,7 @@ let state = {
 // Initialisierung bei DOM-Ready
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  _applyRemoteClientModeUI();
   initSystemInfo();
   updateStickyHeaderPositions();
   // Lucide icons init if available
@@ -1885,12 +1953,24 @@ function autoFitColumnWidth(ev, key) {
   renderTableHeader();
 }
 
+function _getEffectiveDisplayColumnOrder() {
+  const { order } = _getColumnLayout();
+  if (window.innerWidth <= 640) {
+    const mobilePreferred = ['name', 'size', 'actions'];
+    const filtered = mobilePreferred.filter(k => k === 'name' || k === 'actions' || order.includes(k));
+    return filtered.length ? filtered : ['name', 'actions'];
+  }
+  return order;
+}
+
 function renderTableHeader(displayList) {
   const thead = document.getElementById('results-thead');
   const colgroup = document.getElementById('results-colgroup');
   if (!thead || !colgroup) return;
 
-  const { order, widths } = _getColumnLayout();
+  const { widths } = _getColumnLayout();
+  const order = _getEffectiveDisplayColumnOrder();
+  const isCompactMobile = window.innerWidth <= 640;
   const rows = Array.isArray(displayList)
     ? displayList
     : (typeof dsmGetDisplayRows === 'function' ? dsmGetDisplayRows() : state.currentFiles);
@@ -1911,18 +1991,40 @@ function renderTableHeader(displayList) {
   // Spalten automatisch sauber auf die verfügbare Breite einpassen -> KEIN unnötiger seitlicher Scrollbalken!
   const scrollBox = document.getElementById('results-table-scroll') || document.getElementById('view-table-wrapper');
   const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
-  const fixedMinMap = { ext: 60, size: 78, modified: 118, actions: 158, dup_status: 96 };
+  const fixedMinMap = isCompactMobile
+    ? { ext: 52, size: 64, modified: 94, actions: 96, dup_status: 80 }
+    : { ext: 60, size: 78, modified: 118, actions: 158, dup_status: 96 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
   const rawWidths = {};
   let totalRaw = 36;
   order.forEach(k => {
-    const w = Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
-    rawWidths[k] = w;
-    totalRaw += w;
+    const baseW = isCompactMobile && fixedMinMap[k]
+      ? fixedMinMap[k]
+      : Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
+    rawWidths[k] = baseW;
+    totalRaw += baseW;
   });
 
   const finalWidths = { ...rawWidths };
-  if (availW > 320 && totalRaw > availW) {
+  if (isCompactMobile && availW > 220) {
+    const chkW = 32;
+    let fixedSum = chkW;
+    const activeFlex = [];
+    order.forEach(k => {
+      if (flexCols.has(k)) {
+        activeFlex.push(k);
+      } else {
+        const fw = fixedMinMap[k] || 68;
+        finalWidths[k] = fw;
+        fixedSum += fw;
+      }
+    });
+    const rem = Math.max(120, availW - fixedSum - 2);
+    if (activeFlex.length > 0) {
+      const perFlex = Math.floor(rem / activeFlex.length);
+      activeFlex.forEach(k => { finalWidths[k] = Math.max(115, perFlex); });
+    }
+  } else if (availW > 320 && totalRaw > availW) {
     // Erst kompakte Hilfsspalten auf kompaktes Soll bringen, dann Textspalten (Dateiname/Ordnerpfad) proportional anpassen
     let fixedSum = 36;
     let flexRawSum = 0;
@@ -1953,7 +2055,7 @@ function renderTableHeader(displayList) {
     }
   }
 
-  colgroup.innerHTML = `<col style="width: 36px;">` + order.map(k => {
+  colgroup.innerHTML = `<col style="width: ${isCompactMobile ? 32 : 36}px;">` + order.map(k => {
     return `<col data-col-key="${k}" style="width: ${finalWidths[k]}px;">`;
   }).join('');
 
@@ -2178,12 +2280,37 @@ function _renderFileCellByKey(key, file, ctx) {
         </td>`;
     }
     case 'actions': {
+      const remote = isRemoteClient();
+      const compactMob = window.innerWidth <= 640;
       const playActionCall = file.is_dir
-        ? `dsmPlayFolderOrOpen('${escPath}')`
+        ? (remote ? `dsmOpenTypeFolderInApp('${escPath}')` : `dsmPlayFolderOrOpen('${escPath}')`)
         : (_dsmIsAudioFile(file) ? `dsmPlaySingleAudioFile('${escPath}')` : `openFile('${escPath}')`);
       const playActionTitle = file.is_dir
-        ? (file.has_audio ? 'Alle Titel in diesem Ordner abspielen' : 'Ordner im Explorer öffnen')
-        : (_dsmIsAudioFile(file) ? 'Direkt im Musik-Player abspielen' : `In ${getAppLabelForExt(file.ext)} öffnen`);
+        ? (remote ? 'Ordner öffnen' : (file.has_audio ? 'Alle Titel in diesem Ordner abspielen' : 'Ordner im Explorer öffnen'))
+        : (_dsmIsAudioFile(file)
+            ? 'Direkt im Musik-Player abspielen'
+            : (remote ? 'Direkt auf diesem Gerät öffnen' : `In ${getAppLabelForExt(file.ext)} öffnen`));
+      const playIconCls = (remote && !file.is_dir && !_dsmIsAudioFile(file))
+        ? 'fa-solid fa-up-right-from-square text-xs'
+        : 'fa-solid fa-play text-xs';
+      if (remote || compactMob) {
+        const dlBtn = !file.is_dir
+          ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
+          : '';
+        const folderInAppBtn = file.is_dir
+          ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
+          : `<button onclick="state.activePreviewPath='${escPath}'; togglePreviewPane(true); loadPreviewPaneForPath('${escPath}');" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/15 transition" title="Vorschau anzeigen"><i class="fa-regular fa-eye text-xs"></i></button>`;
+        return `
+          <td class="py-1.5 px-2 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-end gap-0.5">
+              <button onclick="${playActionCall}" class="p-1.5 rounded-lg text-blue-500 hover:text-blue-400 hover:bg-blue-500/20 transition" title="${playActionTitle}">
+                <i class="${playIconCls}"></i>
+              </button>
+              ${dlBtn}
+              ${folderInAppBtn}
+            </div>
+          </td>`;
+      }
       const openInAppBtn = file.is_type_folder
         ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner in Suchmaschine öffnen (enthaltene Dateien anzeigen)"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
         : '';
@@ -2236,7 +2363,7 @@ function renderResults() {
     renderTableHeader(displayList);
     tbody.innerHTML = '';
 
-    const { order } = _getColumnLayout();
+    const order = _getEffectiveDisplayColumnOrder();
 
     displayList.forEach((file) => {
       if (file._isVirtualFolder) {
@@ -2609,6 +2736,21 @@ function handleResultRowClick(event, file) {
   }
 
   state.lastSelectedPath = file.path;
+  if (isMobileViewport()) {
+    if (file.is_type_folder) {
+      dsmOpenTypeFolderInApp(file.path);
+      return;
+    }
+    if (file.is_dir) {
+      setLocation(file.path, false);
+      return;
+    }
+    if (!state.previewVisible) {
+      togglePreviewPane(true);
+    }
+    selectPreviewRow(file);
+    return;
+  }
   if (!state.previewVisible && window.innerWidth >= 1100) {
     togglePreviewPane(true);
   }
@@ -2748,6 +2890,12 @@ function triggerDesktopProtocol(url) {
 }
 
 async function openFile(path) {
+  if (!path) return;
+  // Auf iPhone / iPad / Remote-Browser im WLAN IMMER direkt auf dem Gerät öffnen, niemals auf dem PC!
+  if (isRemoteClient()) {
+    openFileOnRemoteDevice(path);
+    return;
+  }
   try {
     const res = await fetch('/api/open-file', {
       method: 'POST',
@@ -2756,6 +2904,10 @@ async function openFile(path) {
     });
     const d = await res.json();
     if (d.success) {
+      if (d.remote_open && d.view_url) {
+        openFileOnRemoteDevice(path);
+        return;
+      }
       if (d.use_browser_protocol && d.protocol_url) {
         triggerDesktopProtocol(d.protocol_url);
       }
@@ -2826,6 +2978,17 @@ async function saveFileContent(path, content) {
 }
 
 async function openFolder(path) {
+  if (!path) return;
+  // Auf iPhone / iPad / Remote-Browser: Ordner direkt in der Web-Ansicht öffnen statt Windows Explorer auf dem PC!
+  if (isRemoteClient()) {
+    const hasExt = /\\[^\\]+\.[a-z0-9]{1,8}$/i.test(path);
+    const targetDir = hasExt ? path.replace(/\\[^\\]+$/, '') : path;
+    if (targetDir) {
+      setLocation(targetDir, false);
+      showToast('📂 Ordner wird direkt hier geöffnet…', 'info');
+    }
+    return;
+  }
   try {
     const res = await fetch('/api/open-folder', {
       method: 'POST',
@@ -2834,6 +2997,11 @@ async function openFolder(path) {
     });
     const d = await res.json();
     if (d.success) {
+      if (d.remote_folder && d.folder) {
+        setLocation(d.folder, false);
+        showToast('📂 Ordner wird direkt hier geöffnet…', 'info');
+        return;
+      }
       if (d.use_browser_protocol && d.protocol_url) {
         triggerDesktopProtocol(d.protocol_url);
       }
@@ -4124,7 +4292,8 @@ function getCurrentThemeName() {
 }
 
 function initTheme() {
-  const savedTheme = localStorage.getItem('suchmaschine_theme') || 'dark';
+  const serverTheme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
+  const savedTheme = localStorage.getItem('suchmaschine_theme') || serverTheme || 'light';
   applyTheme(savedTheme, false);
 }
 
@@ -4154,12 +4323,12 @@ function applyTheme(theme, showNotice = false) {
   }
   localStorage.setItem('suchmaschine_theme', theme);
   updateSettingsThemeBtns();
-  fetch('/api/bridge/theme', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ theme })
-  }).catch(() => {});
   if (showNotice) {
+    fetch('/api/bridge/theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme })
+    }).catch(() => {});
     showToast(theme === 'light' ? 'Helles Design aktiviert ☀️' : 'Dunkles Design aktiviert 🌙', 'info');
   }
 }
@@ -4915,6 +5084,10 @@ function _applySavedPreviewPaneWidth() {
   const pane = document.getElementById('preview-pane');
   const layout = document.getElementById('results-split-layout');
   if (!pane || !layout) return;
+  if (window.innerWidth <= 768) {
+    pane.style.width = '100vw';
+    return;
+  }
   const maxW = Math.max(380, layout.clientWidth - 300);
   const saved = parseInt(localStorage.getItem(PREVIEW_WIDTH_STORAGE_KEY) || '', 10);
   if (Number.isFinite(saved) && saved >= 320 && saved <= maxW) {
@@ -4974,7 +5147,10 @@ function togglePreviewPane(forceState = null) {
     if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
     if (typeof dsmMusicStop === 'function') dsmMusicStop();
     if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
-    if (pane) pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
+    if (pane) {
+      pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
+      if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, false);
+    }
   }
   if (pane) pane.classList.toggle('hidden', !next);
   if (splitter) splitter.classList.toggle('hidden', !next);
@@ -5019,6 +5195,8 @@ function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
     badgeEl.classList.remove('hidden');
   }
   const escP = escapeJs(path);
+  const remote = isRemoteClient();
+  const folderBtnLabel = remote ? 'Ordner öffnen' : 'Im Explorer zeigen';
   stage.innerHTML = `
     <div class="w-full p-5 flex flex-col items-center justify-center text-center space-y-3">
       <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 text-xl">
@@ -5030,7 +5208,7 @@ function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
       </div>
       <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
         <button type="button" onclick="openFolder('${escP}')" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/60 text-xs font-semibold transition flex items-center gap-1.5">
-          <i class="fa-regular fa-folder-open text-amber-400"></i><span>Im Explorer zeigen</span>
+          <i class="fa-regular fa-folder-open text-amber-400"></i><span>${folderBtnLabel}</span>
         </button>
         <button type="button" onclick="loadPreviewPaneForPath('${escP}', null, { allowCloud: true })" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
           <i class="fa-solid fa-cloud-arrow-down"></i><span>Nur diese Datei laden</span>
@@ -5218,7 +5396,12 @@ function previewPaneOpenApp() {
 }
 
 function previewPaneOpenExplorer() {
-  if (state.activePreviewPath) openFolder(state.activePreviewPath);
+  if (!state.activePreviewPath) return;
+  if (isRemoteClient()) {
+    downloadFileOnDevice(state.activePreviewPath);
+    return;
+  }
+  openFolder(state.activePreviewPath);
 }
 
 function escapeHtml(str) {
@@ -6979,6 +7162,32 @@ function dsmStepPreview(delta) {
   selectPreviewRow(list[nextIdx]);
 }
 
+function _dsmSyncFullscreenExitFab(pane, isFs) {
+  let fab = document.getElementById('dsm-fs-exit-fab');
+  if (!isFs || !pane) {
+    if (fab) fab.remove();
+    return;
+  }
+  // Bei Bild-/Audio-/Video-Vorschau nur anzeigen, wenn kein eigener Vollbild-Beenden-Button vorhanden ist
+  const hasOwnFsBtn = Boolean(
+    pane.querySelector('#dsm-img-fs-btn, #dsm-mp-fs-btn, .dsm-float-btns button[onclick*="dsmTogglePreviewFullscreen"]')
+  );
+  if (hasOwnFsBtn) {
+    if (fab) fab.remove();
+    return;
+  }
+  if (!fab) {
+    fab = document.createElement('button');
+    fab.id = 'dsm-fs-exit-fab';
+    fab.type = 'button';
+    fab.title = 'Vollbild beenden (Esc)';
+    fab.innerHTML = '<i class="fa-solid fa-xmark"></i><span>Vollbild beenden</span>';
+    fab.style.cssText = 'position:fixed;top:14px;right:14px;z-index:120;height:42px;padding:0 16px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.38);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
+    fab.onclick = () => dsmTogglePreviewFullscreen(true);
+    pane.appendChild(fab);
+  }
+}
+
 function dsmTogglePreviewFullscreen(forceClose = false) {
   const pane = document.getElementById('preview-pane');
   if (!pane) return;
@@ -6988,6 +7197,7 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
     dsmStopImageSlideshow();
     pane.classList.remove('dsm-img-fs');
   }
+  _dsmSyncFullscreenExitFab(pane, next);
   _dsmRefreshOverlayIcons();
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
     requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));

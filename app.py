@@ -3,6 +3,7 @@ import sys
 import time
 import threading
 import mimetypes
+import urllib.parse
 from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, abort
 
 # Wenn von PyInstaller kompiliert: Vorlagen und Static aus dem Bundle laden
@@ -41,9 +42,24 @@ def _get_asset_version():
     return f"{file_service.APP_VERSION}_{max(mtimes) if mtimes else 0}"
 
 
+def _is_remote_request() -> bool:
+    """True, wenn die Anfrage nicht lokal vom PC (127.0.0.1 / ::1), sondern z. B. vom iPhone/iPad im WLAN kommt."""
+    addr = (request.remote_addr or "").strip()
+    return addr not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "")
+
+
 @app.route("/")
 def index():
-    return render_template("index.html", version=file_service.APP_VERSION, asset_v=_get_asset_version())
+    try:
+        active_theme = file_service.get_shared_theme() or "light"
+    except Exception:
+        active_theme = "light"
+    return render_template(
+        "index.html",
+        version=file_service.APP_VERSION,
+        asset_v=_get_asset_version(),
+        theme=active_theme,
+    )
 
 @app.route("/api/system-info", methods=["GET"])
 def system_info():
@@ -601,6 +617,18 @@ def open_file_route():
     path = data.get("path")
     if not path:
         return jsonify({"error": "Pfad fehlt"}), 400
+    # Auf Remote-Geräten (iPhone / iPad / WLAN-Browser) NICHT auf dem Windows-PC öffnen!
+    if _is_remote_request() and not data.get("force_pc"):
+        if not os.path.exists(path):
+            return jsonify({"success": False, "error": "Datei nicht gefunden"}), 404
+        enc = urllib.parse.quote(path, safe="")
+        return jsonify({
+            "success": True,
+            "remote_open": True,
+            "view_url": f"/api/view-file?path={enc}",
+            "download_url": f"/api/download?path={enc}",
+            "message": "Datei wird direkt auf diesem Gerät geöffnet…",
+        })
     res = file_service.open_file_in_system(path)
     return jsonify(res)
 
@@ -610,6 +638,14 @@ def open_folder_route():
     path = data.get("path")
     if not path:
         return jsonify({"error": "Pfad fehlt"}), 400
+    if _is_remote_request() and not data.get("force_pc"):
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        return jsonify({
+            "success": True,
+            "remote_folder": True,
+            "folder": folder,
+            "message": "Ordner wird direkt auf diesem Gerät geöffnet…",
+        })
     res = file_service.open_folder_and_select(path)
     return jsonify(res)
 
@@ -692,6 +728,41 @@ def download_file_route():
         return abort(404, "File not found")
     filename = os.path.basename(path)
     return send_file(path, as_attachment=True, download_name=filename)
+
+
+@app.route("/api/view-file", methods=["GET"])
+def view_file_route():
+    """Sendet eine Datei inline für direkte Anzeige auf iPhone/iPad/Browser (PDF, Bilder, Office-QuickLook, Audio, Video, Text)."""
+    path = request.args.get("path")
+    if not path or not os.path.exists(path) or os.path.isdir(path):
+        return abort(404, "File not found")
+    ext = os.path.splitext(path)[1].lower()
+    filename = os.path.basename(path)
+    inline_mimes = {
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+        ".bmp": "image/bmp", ".heic": "image/heic", ".ico": "image/x-icon",
+        ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8",
+        ".md": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8",
+        ".json": "application/json; charset=utf-8", ".xml": "application/xml; charset=utf-8",
+        ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+        ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+        ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+        ".aac": "audio/aac", ".ogg": "audio/ogg", ".flac": "audio/flac",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".doc": "application/msword",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xls": "application/vnd.ms-excel",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ".ppt": "application/vnd.ms-powerpoint",
+        ".rtf": "application/rtf",
+    }
+    mime = inline_mimes.get(ext)
+    if mime:
+        return send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
+    guessed, _ = mimetypes.guess_type(path)
+    return send_file(path, mimetype=guessed or "application/octet-stream", as_attachment=True, download_name=filename)
 
 @app.route("/api/file-preview", methods=["GET"])
 @app.route("/api/preview", methods=["GET"])
