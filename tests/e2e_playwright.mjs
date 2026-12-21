@@ -878,7 +878,7 @@ async function main() {
         await secPage.waitForTimeout(250);
         const shared = await secPage.evaluate(() => window.__dsmSharedCalls || []);
         assert(
-          shared.length === 1 && shared[0].fileName === '7541_Grossstapelauslage.xlsx'
+          shared.length === 1 && !shared[0].title && shared[0].fileName === '7541_Grossstapelauslage.xlsx'
             && shared[0].fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             && shared[0].fileSize > 500,
           `HTTPS navigator.share({ files }) fehlgeschlagen: ${JSON.stringify(shared)}`

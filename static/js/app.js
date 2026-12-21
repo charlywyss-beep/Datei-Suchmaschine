@@ -158,7 +158,8 @@ function dsmTriggerReadyShareFile() {
   const file = _dsmReadyShareEntry;
   dsmHideShareReadyBar();
   if (!file || !navigator.share) return;
-  const shareData = { files: [file], title: file.name };
+  // Reines { files: [file] } OHNE title/text -> iOS zeigt reine Dokument-Apps (Excel, Word, Numbers, Dateien) statt Text-Apps!
+  const shareData = { files: [file] };
   try {
     navigator.share(shareData).catch((err) => {
       if (err && err.name !== 'AbortError') {
@@ -215,7 +216,7 @@ function downloadFileOnDevice(path) {
   if (_dsmCanNativeFileShare()) {
     const cachedFile = _dsmShareFileCache.get(path);
     if (cachedFile) {
-      const shareData = { files: [cachedFile], title: filename };
+      const shareData = { files: [cachedFile] };
       let canDo = true;
       try { canDo = navigator.canShare(shareData); } catch (_) { canDo = false; }
       if (canDo) {
@@ -237,7 +238,7 @@ function downloadFileOnDevice(path) {
         const buf = await resp.arrayBuffer();
         const file = _dsmCacheShareFile(path, buf);
         if (file) {
-          const shareData = { files: [file], title: filename };
+          const shareData = { files: [file] };
           if (navigator.canShare(shareData)) {
             try {
               await navigator.share(shareData);
