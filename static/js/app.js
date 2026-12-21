@@ -301,6 +301,8 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
   const openAppBtn = document.getElementById('btn-preview-open-app');
   const openExpBtn = document.getElementById('btn-preview-open-exp');
   const officeBtn = document.getElementById('btn-preview-office-app');
+  const iphoneUploadBtn = document.getElementById('btn-preview-iphone-upload');
+  const isIphoneLocal = Boolean(path && path.startsWith('iphone://'));
   const ext = (path && path.includes('.')) ? path.slice(path.lastIndexOf('.')).toLowerCase() : '';
   const isExcel = ['.xlsx', '.xlsm', '.xls', '.ods'].includes(ext);
   const isWord = ['.docx', '.doc', '.rtf'].includes(ext);
@@ -308,9 +310,14 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
   const isOffice = isExcel || isWord || isPpt;
   const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
 
+  if (iphoneUploadBtn) {
+    iphoneUploadBtn.classList.toggle('hidden', !isIphoneLocal);
+    iphoneUploadBtn.disabled = !isIphoneLocal;
+  }
+
   if (openAppBtn) {
     if (isInAppViewable) {
-      const lbl = isOffice ? 'Vollbild' : 'Im Vollbild öffnen';
+      const lbl = (isOffice || isIphoneLocal) ? 'Vollbild' : 'Im Vollbild öffnen';
       openAppBtn.innerHTML = `<i class="fa-solid fa-expand"></i><span>${lbl}</span>`;
       openAppBtn.title = 'Direkt in der App im Vollbild anzeigen (sofort lesbar mit Zurück-Button!)';
     } else {
@@ -321,7 +328,7 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
 
   if (openExpBtn) {
     if (_dsmCanNativeFileShare()) {
-      const expLbl = isOffice ? 'Teilen' : 'Teilen / Dateien';
+      const expLbl = (isOffice || isIphoneLocal) ? 'Teilen' : 'Teilen / Dateien';
       openExpBtn.innerHTML = `<i class="fa-solid fa-arrow-up-from-bracket"></i><span>${expLbl}</span>`;
       openExpBtn.title = 'Über iOS-Teilen-Menü in Dateien sichern, drucken oder versenden';
     } else {
@@ -867,22 +874,41 @@ function dsmHandleIphoneFilesPicked(fileList) {
   executeSearch();
 }
 
+function dsmUploadActiveIphoneFileToPc() {
+  if (!state.activePreviewPath || !state.activePreviewPath.startsWith('iphone://')) return;
+  dsmUploadIphoneLocalFileToPc(state.activePreviewPath);
+}
+
 async function dsmUploadIphoneLocalFileToPc(vpath) {
   const entry = _dsmIphoneFiles.get(vpath);
   if (!entry || !entry.file) return;
+  const btn = document.getElementById('btn-preview-iphone-upload');
+  const prevHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Übertrage…</span>';
+  }
   const fd = new FormData();
   fd.append('file', entry.file, entry.file.name);
-  showToast(`⬆️ Sende „${entry.file.name}“ an PC…`, 'info');
+  if (state.onedriveInfo?.transfer?.path) {
+    fd.append('target_dir', state.onedriveInfo.transfer.path);
+  }
+  showToast(`⬆️ Übertrage „${entry.file.name}“ auf PC…`, 'info');
   try {
-    const res = await fetch('/api/mobile-upload', { method: 'POST', body: fd });
+    const res = await fetch('/api/upload-file', { method: 'POST', body: fd });
     const d = await res.json();
     if (d && d.success) {
-      showToast(`✅ „${entry.file.name}“ auf PC gespeichert (${d.target_dir || 'Transfer-Ordner'})`, 'success');
+      showToast(`✅ „${d.name || entry.file.name}“ erfolgreich auf PC gespeichert (Transfer-Ordner)!`, 'success');
     } else {
       showToast(`Upload-Fehler: ${d?.error || 'Unbekannt'}`, 'error');
     }
   } catch (err) {
     showToast(`Upload-Fehler: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = prevHtml || '<i class="fa-solid fa-cloud-arrow-up"></i><span>Auf PC übertragen</span>';
+    }
   }
 }
 

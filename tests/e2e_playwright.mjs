@@ -921,11 +921,27 @@ async function main() {
         assert(ipRows === 2, `Nur iPhone erwartet 2 geladene Dateien, bekam ${ipRows}`);
         await secPage.locator('#results-tbody tr.result-row', { hasText: '7541_Grossstapelauslage.xlsx' }).first().click();
         await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
-        // Zurück zu tmpRoot für anschließenden Share-Test
+        // Grüner „Auf PC übertragen“-Button muss bei iPhone-Dateien sichtbar sein und sauber nach /api/upload-file hochladen!
+        const upBtnVis = await secPage.evaluate(() => !document.getElementById('btn-preview-iphone-upload')?.classList.contains('hidden'));
+        assert(upBtnVis, 'Button „Auf PC übertragen“ muss bei Nur-iPhone-Dateien sichtbar sein!');
+        // Temporäres Zielverzeichnis auf tmpRoot lenken, damit kein Testmüll im echten OneDrive bleibt
+        await secPage.evaluate((dir) => {
+          state.onedriveInfo = state.onedriveInfo || {};
+          state.onedriveInfo.transfer = { path: dir };
+        }, tmpRoot);
+        const [upResp] = await Promise.all([
+          secPage.waitForResponse(r => r.url().includes('/api/upload-file') && r.request().method() === 'POST', { timeout: 8000 }),
+          secPage.click('#btn-preview-iphone-upload'),
+        ]);
+        const upJson = await upResp.json();
+        assert(upResp.status() === 200 && upJson.success && upJson.path && fs.existsSync(upJson.path), `iPhone->PC Upload fehlgeschlagen: ${JSON.stringify(upJson)}`);
+        // Zurück zu tmpRoot: „Auf PC übertragen“-Button muss bei normalen PC-Dateien wieder ausgeblendet sein!
         await secPage.evaluate((dir) => { togglePreviewPane(false); setLocation(dir, false); }, tmpRoot);
         await secXlRow.waitFor({ timeout: 10000 });
         await secXlRow.click();
         await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+        const upBtnHiddenOnPc = await secPage.evaluate(() => document.getElementById('btn-preview-iphone-upload')?.classList.contains('hidden'));
+        assert(upBtnHiddenOnPc, 'Button „Auf PC übertragen“ darf bei PC-Dateien nicht sichtbar sein!');
 
         const secUrlBefore = secPage.url();
         await secPage.click('#btn-preview-open-exp');
