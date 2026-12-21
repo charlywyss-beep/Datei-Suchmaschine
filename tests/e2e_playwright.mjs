@@ -807,6 +807,18 @@ async function main() {
         await mPage.screenshot({ path: iphoneXlShot, fullPage: false });
       }
 
+      // 8) Echter Browser-Download beim Klick auf "Herunterladen" (darf App-Seite NICHT verlassen!)
+      if (lanIp !== '127.0.0.1') {
+        const urlBeforeDl = mPage.url();
+        const [dl] = await Promise.all([
+          mPage.waitForEvent('download', { timeout: 10000 }),
+          mPage.click('#btn-preview-open-exp'),
+        ]);
+        const suggestedName = dl.suggestedFilename();
+        assert(suggestedName === '7541_Grossstapelauslage.xlsx', `Download-Dateiname erwartet 7541_Grossstapelauslage.xlsx, bekam: ${suggestedName}`);
+        assert(mPage.url() === urlBeforeDl, `Download hat die App-Seite verlassen! vorher=${urlBeforeDl}, nachher=${mPage.url()}`);
+      }
+
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);
       await mCtx.close();
       console.log(`         iPhone (${lanUrl}): scrollWidth=${layoutMetrics.scrollWidth}px | locBottom=${layoutMetrics.locBottom} <= actTop=${layoutMetrics.actTop} | Preview=${previewInfo.openLabel}/${previewInfo.expLabel}`);

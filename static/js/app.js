@@ -102,43 +102,42 @@ async function hardReloadRemoteClient() {
   window.location.replace(url.toString());
 }
 
-async function downloadFileOnDevice(path) {
+function downloadFileOnDevice(path) {
   if (!path) return;
   const filename = path.split(/[\\/]/).pop() || 'datei';
   const url = '/api/download?path=' + encodeURIComponent(path);
 
   // Auf HTTPS / unterstützten iOS-Kontexten direkt den nativen iOS-Teilen-/„In Dateien sichern“-Dialog öffnen (Ordnerwahl!)
   if (window.isSecureContext && navigator.share && navigator.canShare) {
-    try {
-      const resp = await fetch(url);
-      if (resp.ok) {
-        const blob = await resp.blob();
-        const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: filename });
-          return;
+    (async () => {
+      try {
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: filename });
+            return;
+          }
         }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
       }
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-    }
+      window.location.assign(url);
+    })();
+    return;
   }
 
-  // WICHTIG für iPhone/iPad (besonders als Home-Bildschirm-App ohne Zurück-Taste!):
-  // IMMER target="_blank" nutzen (und auf iOS ohne a.download), damit iOS das Download-/„Mehr…“-Blatt
-  // mit eigenem „Fertig“-Button bzw. in einem neuen Tab öffnet und die App im Hintergrund erhalten bleibt!
-  const a = document.createElement('a');
-  a.href = url;
-  a.target = '_blank';
-  a.rel = 'noopener';
-  if (!_isAppleTouchDevice()) {
-    a.download = filename;
+  // WICHTIG: Synchroner Download-Aufruf ohne verstecktes target="_blank"-Element (das blockiert iOS Safari oft!).
+  // Da /api/download Content-Type: application/octet-stream + Content-Disposition: attachment + nosniff sendet,
+  // bleibt Safari auf der App-Seite und zeigt sofort den nativen iOS-Download-Dialog („Möchtest du … laden?“)!
+  if (window.navigator && window.navigator.standalone) {
+    const pop = window.open(url, '_blank');
+    if (!pop) window.location.assign(url);
+  } else {
+    window.location.assign(url);
   }
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => a.remove(), 1000);
-  showToast('⬇️ Download geöffnet — über „Mehr … → In Dateien sichern“ Ordner wählen, danach „Fertig“ / Tab schließen.', 'info');
+  showToast(`⬇️ Download „${filename}“ gestartet (in Safari über ↓ öffnen / in Excel oder Dateien speichern).`, 'info');
 }
 
 function _dsmUpdateRemotePreviewOpenBtn(path) {
