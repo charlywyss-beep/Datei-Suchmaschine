@@ -1102,42 +1102,197 @@ def api_office_link():
     })
 
 
-@app.route("/api/office/<token>/<path:req_filename>", methods=["GET", "HEAD", "OPTIONS"])
-def api_office_file(token, req_filename):
-    """Liefert Excel/Word/PowerPoint ohne Query-Parameter mit vollem GET/HEAD/OPTIONS-Support für Microsoft Excel/Word auf iOS."""
+_OFFICE_REQ_LOG = []
+
+
+def _log_office_req(status_code: int, note: str = ""):
+    from datetime import datetime
+    entry = {
+        "ts": datetime.now().strftime("%H:%M:%S"),
+        "method": request.method,
+        "path": request.path,
+        "status": int(status_code),
+        "ua": (request.headers.get("User-Agent") or "")[:90],
+        "depth": request.headers.get("Depth") or "",
+        "note": note,
+    }
+    with _OFFICE_TOKEN_LOCK:
+        _OFFICE_REQ_LOG.append(entry)
+        if len(_OFFICE_REQ_LOG) > 40:
+            del _OFFICE_REQ_LOG[:-40]
+
+
+@app.route("/api/office-log", methods=["GET"])
+def api_office_log():
+    with _OFFICE_TOKEN_LOCK:
+        return jsonify({"entries": list(_OFFICE_REQ_LOG)})
+
+
+def _office_etag_and_date(path: str):
+    from email.utils import formatdate
+    try:
+        st = os.stat(path)
+        fsize = int(st.st_size)
+        mtime = float(st.st_mtime)
+    except Exception:
+        fsize = 0
+        mtime = 0.0
+    etag = f'"{fsize:x}-{int(mtime):x}"'
+    last_mod = formatdate(mtime or None, usegmt=True)
+    return fsize, etag, last_mod
+
+
+def _apply_webdav_headers(resp, is_collection: bool = False):
+    resp.headers["DAV"] = "1, 2"
+    resp.headers["MS-Author-Via"] = "DAV"
+    resp.headers["Allow"] = "OPTIONS, GET, HEAD, PROPFIND"
+    resp.headers["Public"] = "OPTIONS, GET, HEAD, PROPFIND"
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "private, max-age=60"
+    if not is_collection:
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+def _build_propfind_xml(href: str, display_name: str, is_collection: bool, fsize: int = 0, mime: str = "", etag: str = "", last_mod: str = "") -> str:
+    from html import escape as _he
+    if is_collection:
+        return (
+            f"<D:response>"
+            f"<D:href>{_he(href)}</D:href>"
+            f"<D:propstat><D:prop>"
+            f"<D:displayname>{_he(display_name)}</D:displayname>"
+            f"<D:resourcetype><D:collection/></D:resourcetype>"
+            f"<D:getlastmodified>{_he(last_mod)}</D:getlastmodified>"
+            f"</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>"
+            f"</D:response>"
+        )
+    return (
+        f"<D:response>"
+        f"<D:href>{_he(href)}</D:href>"
+        f"<D:propstat><D:prop>"
+        f"<D:displayname>{_he(display_name)}</D:displayname>"
+        f"<D:resourcetype/>"
+        f"<D:getcontentlength>{int(fsize)}</D:getcontentlength>"
+        f"<D:getcontenttype>{_he(mime)}</D:getcontenttype>"
+        f"<D:getetag>{_he(etag)}</D:getetag>"
+        f"<D:getlastmodified>{_he(last_mod)}</D:getlastmodified>"
+        f"</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>"
+        f"</D:response>"
+    )
+
+
+@app.route("/api/office/", methods=["OPTIONS", "PROPFIND", "HEAD", "GET"])
+@app.route("/api/office", methods=["OPTIONS", "PROPFIND", "HEAD", "GET"])
+def api_office_root():
+    from email.utils import formatdate
+    now_http = formatdate(None, usegmt=True)
+    if request.method == "OPTIONS":
+        resp = app.response_class("", status=200)
+        resp.headers["Content-Length"] = "0"
+        _apply_webdav_headers(resp, is_collection=True)
+        _log_office_req(200, "root-options")
+        return resp
+    if request.method == "PROPFIND":
+        body = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<D:multistatus xmlns:D="DAV:">'
+            + _build_propfind_xml("/api/office/", "office", is_collection=True, last_mod=now_http)
+            + "</D:multistatus>"
+        )
+        resp = app.response_class(body, status=207, mimetype="application/xml; charset=utf-8")
+        _apply_webdav_headers(resp, is_collection=True)
+        _log_office_req(207, "root-propfind")
+        return resp
+    resp = app.response_class("", status=200)
+    _apply_webdav_headers(resp, is_collection=True)
+    _log_office_req(200, "root-other")
+    return resp
+
+
+@app.route("/api/office/<token>/", methods=["OPTIONS", "PROPFIND", "HEAD", "GET"])
+@app.route("/api/office/<token>", methods=["OPTIONS", "PROPFIND", "HEAD", "GET"])
+def api_office_token_dir(token):
+    """Elternordner-Antwort für Microsoft Excel/Word WebDAV-Handshake (OPTIONS / PROPFIND auf /api/office/<token>/)."""
     with _OFFICE_TOKEN_LOCK:
         path = _OFFICE_TOKEN_MAP.get(token)
     if not path or not os.path.exists(path) or os.path.isdir(path):
+        _log_office_req(404, "dir-missing")
+        return abort(404, "File not found")
+    fsize, etag, last_mod = _office_etag_and_date(path)
+    if request.method == "OPTIONS":
+        resp = app.response_class("", status=200)
+        resp.headers["Content-Length"] = "0"
+        _apply_webdav_headers(resp, is_collection=True)
+        _log_office_req(200, "dir-options")
+        return resp
+    if request.method == "PROPFIND":
+        depth = (request.headers.get("Depth") or "0").strip()
+        items = [_build_propfind_xml(f"/api/office/{token}/", token, is_collection=True, last_mod=last_mod)]
+        if depth != "0":
+            ext = os.path.splitext(path)[1].lower()
+            mime = _OFFICE_MIMES.get(ext, "application/octet-stream")
+            fname = os.path.basename(path)
+            fn_enc = urllib.parse.quote(fname, safe=".-_()")
+            items.append(_build_propfind_xml(f"/api/office/{token}/{fn_enc}", fname, False, fsize, mime, etag, last_mod))
+        body = '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' + "".join(items) + "</D:multistatus>"
+        resp = app.response_class(body, status=207, mimetype="application/xml; charset=utf-8")
+        _apply_webdav_headers(resp, is_collection=True)
+        _log_office_req(207, f"dir-propfind-d{depth}")
+        return resp
+    resp = app.response_class("", status=200)
+    _apply_webdav_headers(resp, is_collection=True)
+    _log_office_req(200, "dir-head-get")
+    return resp
+
+
+@app.route("/api/office/<token>/<path:req_filename>", methods=["GET", "HEAD", "OPTIONS", "PROPFIND"])
+def api_office_file(token, req_filename):
+    """Liefert Excel/Word/PowerPoint ohne Query-Parameter mit vollem WebDAV-Handshake (OPTIONS/PROPFIND/HEAD/GET) für Microsoft Excel/Word auf iOS."""
+    with _OFFICE_TOKEN_LOCK:
+        path = _OFFICE_TOKEN_MAP.get(token)
+    if not path or not os.path.exists(path) or os.path.isdir(path):
+        _log_office_req(404, "file-missing")
         return abort(404, "File not found")
     ext = os.path.splitext(path)[1].lower()
     mime = _OFFICE_MIMES.get(ext, "application/octet-stream")
     filename = os.path.basename(path)
+    fsize, etag, last_mod = _office_etag_and_date(path)
 
     if request.method == "OPTIONS":
         resp = app.response_class("", status=200)
-        resp.headers["Allow"] = "GET, HEAD, OPTIONS"
-        resp.headers["Accept-Ranges"] = "bytes"
         resp.headers["Content-Length"] = "0"
-        resp.headers["Cache-Control"] = "private, max-age=60"
+        _apply_webdav_headers(resp, is_collection=False)
+        _log_office_req(200, "file-options")
+        return resp
+
+    if request.method == "PROPFIND":
+        body = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<D:multistatus xmlns:D="DAV:">'
+            + _build_propfind_xml(request.path, filename, False, fsize, mime, etag, last_mod)
+            + "</D:multistatus>"
+        )
+        resp = app.response_class(body, status=207, mimetype="application/xml; charset=utf-8")
+        _apply_webdav_headers(resp, is_collection=False)
+        _log_office_req(207, "file-propfind")
         return resp
 
     if request.method == "HEAD":
-        try:
-            fsize = os.path.getsize(path)
-        except Exception:
-            fsize = 0
         resp = app.response_class("", status=200, mimetype=mime)
         resp.headers["Content-Length"] = str(fsize)
-        resp.headers["Accept-Ranges"] = "bytes"
-        resp.headers["Allow"] = "GET, HEAD, OPTIONS"
+        resp.headers["ETag"] = etag
+        resp.headers["Last-Modified"] = last_mod
         resp.headers["Content-Disposition"] = f'inline; filename="{filename.encode("ascii", "ignore").decode("ascii") or "document" + ext}"'
-        resp.headers["Cache-Control"] = "private, max-age=60"
+        _apply_webdav_headers(resp, is_collection=False)
+        _log_office_req(200, f"file-head-{fsize}")
         return resp
 
     resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
-    resp.headers["Accept-Ranges"] = "bytes"
-    resp.headers["Allow"] = "GET, HEAD, OPTIONS"
-    resp.headers["Cache-Control"] = "private, max-age=60"
+    resp.headers["ETag"] = etag
+    resp.headers["Last-Modified"] = last_mod
+    _apply_webdav_headers(resp, is_collection=False)
+    _log_office_req(resp.status_code, f"file-get-{fsize}")
     return resp
 
 

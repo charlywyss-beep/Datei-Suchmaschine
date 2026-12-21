@@ -147,6 +147,7 @@ async function main() {
           const group = document.getElementById('scope-selector-group');
           const btns = group
             ? Array.from(group.querySelectorAll(':scope > button, :scope > #cloud-shortcuts > *, :scope > div > button'))
+                .filter(el => !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none')
             : [];
           return btns.map(el => {
             const r = el.getBoundingClientRect();
@@ -881,14 +882,50 @@ async function main() {
         const officeHref = await secPage.locator('#btn-preview-office-app').getAttribute('href');
         const officeLabel = ((await secPage.locator('#btn-preview-office-app').textContent()) || '').trim();
         assert(officeLabel.includes('In Excel') && !officeHref.includes('?'), `Ungültiger Excel-App-Link: label=${officeLabel}, href=${officeHref}`);
-        // Server-Prüfung auf /api/office/<token>/<name> für OPTIONS, HEAD und GET (erforderlich für iOS Excel/Word!)
+        // Server-Prüfung auf /api/office/<token>/<name> + Elternordner für WebDAV (OPTIONS DAV:1,2, PROPFIND 207 XML, HEAD, GET)
         const officeRel = officeHref.replace(/^ms-excel:ofv\|u\|https?:\/\/[^/]+/, '');
+        const officeDirRel = officeRel.replace(/\/[^/]+$/, '/');
         const optRes = await fetch(`${lanUrl}${officeRel}`, { method: 'OPTIONS' });
-        assert(optRes.status === 200, `/api/office OPTIONS erwartet 200, bekam ${optRes.status}`);
+        assert(optRes.status === 200 && (optRes.headers.get('dav') || '').includes('1'), `/api/office OPTIONS DAV erwartet 200+DAV, bekam ${optRes.status}`);
+        const dirOptRes = await fetch(`${lanUrl}${officeDirRel}`, { method: 'OPTIONS' });
+        assert(dirOptRes.status === 200 && (dirOptRes.headers.get('dav') || '').includes('1'), `/api/office dir OPTIONS fehlerhaft: ${dirOptRes.status}`);
+        const pfRes = await fetch(`${lanUrl}${officeRel}`, { method: 'PROPFIND', headers: { Depth: '0' } });
+        const pfXml = await pfRes.text();
+        assert(pfRes.status === 207 && pfXml.includes('getcontentlength') && pfXml.includes('getetag'), `/api/office PROPFIND erwartet 207 XML, bekam ${pfRes.status}`);
+        const dirPfRes = await fetch(`${lanUrl}${officeDirRel}`, { method: 'PROPFIND', headers: { Depth: '1' } });
+        const dirPfXml = await dirPfRes.text();
+        assert(dirPfRes.status === 207 && dirPfXml.includes('7541_Grossstapelauslage.xlsx'), `/api/office dir PROPFIND erwartet 207 + Datei, bekam ${dirPfRes.status}`);
         const headRes = await fetch(`${lanUrl}${officeRel}`, { method: 'HEAD' });
         assert(headRes.status === 200 && Number(headRes.headers.get('content-length') || 0) > 500 && (headRes.headers.get('content-type') || '').includes('spreadsheetml.sheet'), `/api/office HEAD fehlerhaft: status=${headRes.status}, len=${headRes.headers.get('content-length')}`);
         const getRes = await fetch(`${lanUrl}${officeRel}`, { method: 'GET' });
         assert(getRes.status === 200 && (await getRes.arrayBuffer()).byteLength > 500, `/api/office GET fehlerhaft: ${getRes.status}`);
+
+        // 13) Race-Check: Beim Wechsel auf PDF darf der „In Excel“-Button NICHT stehen bleiben!
+        await secPage.evaluate(() => togglePreviewPane(false));
+        const secPdfRow = secPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: 'Test_Rechnung_iPhone.pdf' }).first();
+        await secPdfRow.click();
+        await secPage.waitForTimeout(250);
+        const officeHiddenOnPdf = await secPage.evaluate(() => document.getElementById('btn-preview-office-app')?.classList.contains('hidden'));
+        assert(officeHiddenOnPdf, 'In Excel-Button muss bei PDF wieder ausgeblendet sein!');
+        await secPage.evaluate(() => togglePreviewPane(false));
+        await secXlRow.click();
+        await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+
+        // 14) „Nur iPhone“-Button auf iPhone sichtbar & lädt lokale iPhone-Dateien direkt in Tabelle + Vorschau!
+        await secPage.evaluate(() => togglePreviewPane(false));
+        const iphoneBtnVisible = await secPage.evaluate(() => !document.getElementById('scope-btn-iphone')?.classList.contains('hidden'));
+        assert(iphoneBtnVisible, '„Nur iPhone“-Button muss auf iPhone sichtbar sein!');
+        await secPage.setInputFiles('#iphone-local-file-input', [xlsxFile, pdfFile]);
+        await secPage.waitForTimeout(300);
+        const ipRows = await secPage.locator('#results-tbody tr.result-row').count();
+        assert(ipRows === 2, `Nur iPhone erwartet 2 geladene Dateien, bekam ${ipRows}`);
+        await secPage.locator('#results-tbody tr.result-row', { hasText: '7541_Grossstapelauslage.xlsx' }).first().click();
+        await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+        // Zurück zu tmpRoot für anschließenden Share-Test
+        await secPage.evaluate((dir) => { togglePreviewPane(false); setLocation(dir, false); }, tmpRoot);
+        await secXlRow.waitFor({ timeout: 10000 });
+        await secXlRow.click();
+        await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
 
         const secUrlBefore = secPage.url();
         await secPage.click('#btn-preview-open-exp');
