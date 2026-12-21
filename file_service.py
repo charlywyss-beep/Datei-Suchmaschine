@@ -4312,7 +4312,7 @@ def undo_transfer_job(job_id: str) -> dict:
     return {"success": True}
 
 
-def get_rich_file_preview_info(path: str) -> dict:
+def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
     """Liefert schnelle, strukturierte Metadaten & Vorschau-Inhalte für die Seiten-Vorschau."""
     if not path or not os.path.exists(path):
         return {"success": False, "error": "Datei nicht gefunden"}
@@ -4416,7 +4416,8 @@ def get_rich_file_preview_info(path: str) -> dict:
         return info
 
     # Cloud-Platzhalter (iCloud / OneDrive Files-on-Demand / Google Drive Stream) NIEMALS automatisch herunterladen!
-    if not is_dir and is_cloud_placeholder_or_stream(path):
+    # Nur wenn der Nutzer explizit "Nur diese Datei laden" klickt (allow_cloud=True), echten Dateityp zurückgeben.
+    if not is_dir and not allow_cloud and is_cloud_placeholder_or_stream(path):
         info["kind"] = "cloud_placeholder"
         info["is_cloud_placeholder"] = True
         info["badge"] = "Cloud (nur online)"

@@ -1466,7 +1466,8 @@ def api_folder_audio():
 @app.route("/api/preview-info", methods=["GET"])
 def api_preview_info():
     path = request.args.get("path") or ""
-    return jsonify(file_service.get_rich_file_preview_info(path))
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    return jsonify(file_service.get_rich_file_preview_info(path, allow_cloud=allow_cloud))
 
 
 @app.route("/api/browse-folder", methods=["POST"])

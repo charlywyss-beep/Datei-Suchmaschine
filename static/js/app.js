@@ -5349,6 +5349,9 @@ function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
   const pane = document.getElementById('preview-pane');
   if (pane) pane.classList.remove('has-media-preview');
   stage.classList.remove('has-media');
+  _dsmPreviewKind = 'cloud_placeholder';
+  const rotBtn = document.getElementById('btn-preview-rotate');
+  if (rotBtn) rotBtn.classList.add('hidden');
   if (badgeEl) {
     badgeEl.textContent = 'Cloud (nur online)';
     badgeEl.classList.remove('hidden');
@@ -5457,7 +5460,8 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   stage.innerHTML = `<div class="text-xs text-slate-400 py-5 w-full text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Vorschau...</div>`;
 
   try {
-    const res = await fetch('/api/preview-info?path=' + encodeURIComponent(path));
+    const infoUrl = '/api/preview-info?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+    const res = await fetch(infoUrl);
     const info = await res.json();
     if (reqSeq !== _previewLoadSeq) return;
     if (!info || !info.success) {
@@ -5519,6 +5523,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
           if (reqSeq !== _previewLoadSeq) return;
           _dsmPdfState.doc = pdfDoc;
           _dsmPdfState.path = path;
+          if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
           await _dsmRenderPdfCurrentPage(stage, badgeEl);
         } catch (_pdfErr) {
           if (reqSeq !== _previewLoadSeq) return;
