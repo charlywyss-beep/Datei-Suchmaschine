@@ -3227,6 +3227,17 @@ html.is-remote-client #btn-nav-open-explorer,
 html.is-remote-client #btn-git-update {
   display: none !important;
 }
+html.is-remote-client #btn-remote-hard-reload {
+  display: inline-flex !important;
+}
+html.light #btn-remote-hard-reload {
+  background-color: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html.light #btn-remote-hard-reload i {
+  color: #2563eb !important;
+}
 
 @media (max-width: 768px) {
   html, body {

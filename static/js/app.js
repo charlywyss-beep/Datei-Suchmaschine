@@ -38,6 +38,26 @@ function _isAppleTouchDevice() {
   return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+async function hardReloadRemoteClient() {
+  const icon = document.getElementById('remote-hard-reload-icon');
+  if (icon) icon.classList.add('fa-spin');
+  showToast('🔄 Harte Aktualisierung: Cache wird geleert…', 'info');
+  try {
+    if ('caches' in window && caches.keys) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k).catch(() => {})));
+    }
+    if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
+    }
+  } catch (_) {}
+  // Cache-Busting-Parameter an URL hängen -> zwingt iOS Safari zu komplett frischem Reload!
+  const url = new URL(window.location.href);
+  url.searchParams.set('_r', String(Date.now()));
+  window.location.replace(url.toString());
+}
+
 async function downloadFileOnDevice(path) {
   if (!path) return;
   const filename = path.split(/[\\/]/).pop() || 'datei';
@@ -77,15 +97,18 @@ async function downloadFileOnDevice(path) {
   showToast('⬇️ Download geöffnet — über „Mehr … → In Dateien sichern“ Ordner wählen, danach „Fertig“ / Tab schließen.', 'info');
 }
 
-function openFileOnRemoteDevice(path) {
+function openFileOnRemoteDevice(path, forceBrowserTab = false) {
   if (!path) return;
   const ext = (path.includes('.') ? path.slice(path.lastIndexOf('.')).toLowerCase() : '');
-  // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) -> direkt in unsere Live-Transcoding-Vorschau!
-  if (['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'].includes(ext)) {
+  // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) IMMER in unsere Live-Transcoding-Vorschau!
+  const alwaysInAppExts = ['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'];
+  // Auf iPhone/iPad beim Tippen in der Liste: PDF & Bilder direkt in unserer sicheren App-Vorschau laden
+  // (verhindert eingebettete PDF-Auto-Druck-Popups, hält Drehen + 2-Finger-Zoom + ×-Zurück immer griffbereit!)
+  const safeInAppExts = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'];
+  if (alwaysInAppExts.includes(ext) || (!forceBrowserTab && safeInAppExts.includes(ext))) {
     state.activePreviewPath = path;
-    togglePreviewPane(true);
-    loadPreviewPaneForPath(path);
-    showToast('🎬 Wird direkt im Player geöffnet…', 'info');
+    if (!state.previewVisible) togglePreviewPane(true);
+    loadPreviewPaneForPath(path, null, { allowCloud: true });
     return;
   }
   const url = '/api/view-file?path=' + encodeURIComponent(path);
@@ -97,7 +120,7 @@ function openFileOnRemoteDevice(path) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => a.remove(), 800);
-  showToast('📄 Wird direkt auf diesem Gerät geöffnet…', 'success');
+  showToast('📄 Wird im neuen Tab geöffnet…', 'success');
 }
 
 let state = {
@@ -5555,7 +5578,12 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
 }
 
 function previewPaneOpenApp() {
-  if (state.activePreviewPath) openFile(state.activePreviewPath);
+  if (!state.activePreviewPath) return;
+  if (isRemoteClient()) {
+    openFileOnRemoteDevice(state.activePreviewPath, true);
+    return;
+  }
+  openFile(state.activePreviewPath);
 }
 
 function previewPaneOpenExplorer() {

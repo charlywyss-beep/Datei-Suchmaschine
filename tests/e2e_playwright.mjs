@@ -511,6 +511,14 @@ async function main() {
       assert(layoutMetrics.actTop >= layoutMetrics.locBottom - 2, `Netzwerk-Pfad überlappt Festplatte (C:)! actTop=${layoutMetrics.actTop} < locBottom=${layoutMetrics.locBottom}`);
       if (lanIp !== '127.0.0.1') {
         assert(layoutMetrics.isRemote === true, 'html.is-remote-client fehlt bei Zugriff über WLAN-IP!');
+        const remVer = await mPage.evaluate(() => {
+          const b = document.getElementById('btn-remote-hard-reload');
+          return {
+            visible: b ? getComputedStyle(b).display !== 'none' : false,
+            text: (b?.textContent || '').trim(),
+          };
+        });
+        assert(remVer.visible && /^v\d+\.\d+\.\d+/.test(remVer.text), `iPhone Versions-/Hard-Reload-Button fehlt: ${JSON.stringify(remVer)}`);
       }
 
       const iphoneShot1 = process.env.DSM_PW_IPHONE_SHOT || '';
