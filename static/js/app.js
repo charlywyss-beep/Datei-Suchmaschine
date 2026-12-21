@@ -3511,10 +3511,12 @@ async function saveFileContent(path, content) {
 
 async function openFolder(path) {
   if (!path) return;
-  // Auf iPhone / iPad / Remote-Browser: Ordner direkt in der Web-Ansicht öffnen statt Windows Explorer auf dem PC!
+  // Auf iPhone / iPad / Remote-Browser: Vollbild/Vorschau schließen und Ordner direkt in der Web-Ansicht öffnen!
   if (isRemoteClient()) {
     const hasExt = /\\[^\\]+\.[a-z0-9]{1,8}$/i.test(path);
     const targetDir = hasExt ? path.replace(/\\[^\\]+$/, '') : path;
+    if (typeof dsmTogglePreviewFullscreen === 'function') dsmTogglePreviewFullscreen(true);
+    if (state.previewVisible && typeof togglePreviewPane === 'function') togglePreviewPane(false);
     if (targetDir) {
       setLocation(targetDir, false);
       showToast('📂 Ordner wird direkt hier geöffnet…', 'info');
@@ -5718,7 +5720,7 @@ function togglePreviewPane(forceState = null) {
   });
 }
 
-function selectPreviewRow(file) {
+function selectPreviewRow(file, opts = null) {
   if (!file || !file.path) return;
   state.activePreviewPath = file.path;
   // Zeilen-Highlight schnell aktualisieren ohne DOM komplett neu aufzubauen
@@ -5731,8 +5733,105 @@ function selectPreviewRow(file) {
   });
   if (typeof dsmUpdatePreviewNavHeader === 'function') dsmUpdatePreviewNavHeader();
   if (state.previewVisible) {
-    loadPreviewPaneForPath(file.path, file);
+    const allowCloud = Boolean((opts && opts.allowCloud) || (_dsmImgSlideshowRunning && _dsmSlideshowAllowCloud));
+    loadPreviewPaneForPath(file.path, file, allowCloud ? { allowCloud: true } : null);
   }
+}
+
+let _dsmCloudFolderLoadAbort = false;
+
+function dsmCancelCloudFolderLoad() {
+  _dsmCloudFolderLoadAbort = true;
+}
+
+async function dsmPreloadCloudSlideshowFolder() {
+  const imgs = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  if (!imgs.length) return;
+  const totalBytes = imgs.reduce((s, f) => s + (f.size || 0), 0);
+  const sizeStr = (typeof formatBytes === 'function') ? formatBytes(totalBytes) : '';
+  if (imgs.length > 60 || totalBytes > 150 * 1024 * 1024) {
+    const ok = window.confirm(`Wirklich alle ${imgs.length} Bilder (${sizeStr}) aus der Cloud laden und als Diashow starten?`);
+    if (!ok) return;
+  }
+  _dsmCloudFolderLoadAbort = false;
+  const stage = document.getElementById('preview-pane-stage');
+  const pane = document.getElementById('preview-pane');
+  if (pane && pane.classList.contains('dsm-fullscreen') && typeof _dsmSyncFullscreenExitFab === 'function') {
+    _dsmSyncFullscreenExitFab(pane, true);
+  }
+  const renderProgress = (done, total, curName) => {
+    if (!stage) return;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    stage.innerHTML = `
+      <div class="w-full p-5 flex flex-col items-center justify-center text-center space-y-3">
+        <div class="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 text-xl">
+          <i class="fa-solid fa-cloud-arrow-down fa-bounce"></i>
+        </div>
+        <div class="space-y-1 max-w-xs w-full">
+          <div class="text-xs font-bold" style="color:inherit;">Ordner wird aus der Cloud geladen…</div>
+          <div class="text-[11px] opacity-80 tabular-nums">${done} / ${total} Bilder (${pct}%)${sizeStr ? ' · ' + sizeStr : ''}</div>
+          <div class="text-[10px] opacity-60 truncate">${escapeHtml(curName || '')}</div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden mt-2 border border-slate-700">
+            <div class="h-full bg-blue-500 transition-all duration-150" style="width:${pct}%"></div>
+          </div>
+        </div>
+        <div class="flex items-center justify-center gap-2 pt-1">
+          <button type="button" onclick="dsmCancelCloudFolderLoad(); dsmTogglePreviewFullscreen(true);" class="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white border border-slate-500/70 text-xs font-semibold transition flex items-center gap-1.5">
+            <i class="fa-solid fa-xmark"></i><span>Abbrechen &amp; Zurück</span>
+          </button>
+        </div>
+      </div>`;
+  };
+
+  let done = 0;
+  let nextIdx = 0;
+  renderProgress(0, imgs.length, imgs[0]?.name || '');
+
+  const worker = async () => {
+    while (nextIdx < imgs.length && !_dsmCloudFolderLoadAbort) {
+      const idx = nextIdx++;
+      const f = imgs[idx];
+      if (!f || !f.path) { done++; continue; }
+      try {
+        const res = await fetch('/api/preview?path=' + encodeURIComponent(f.path) + '&allow_cloud=1');
+        if (res.ok) {
+          await res.blob();
+          f.is_cloud_placeholder = false;
+        }
+      } catch (_) {}
+      done++;
+      if (!_dsmCloudFolderLoadAbort) renderProgress(done, imgs.length, f.name || '');
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(3, imgs.length) }, () => worker());
+  await Promise.all(workers);
+
+  if (_dsmCloudFolderLoadAbort) {
+    showToast(`Cloud-Laden abgebrochen (${done}/${imgs.length} geladen).`, 'info');
+    return;
+  }
+
+  _dsmSlideshowAllowCloud = true;
+  _dsmImgSlideshowRunning = true;
+  if (pane) {
+    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+  }
+  showToast(`✅ Alle ${imgs.length} Bilder geladen — Diashow gestartet!`, 'success');
+  selectPreviewRow(imgs[0], { allowCloud: true });
+}
+
+function dsmEnableCloudSlideshow(path) {
+  _dsmSlideshowAllowCloud = true;
+  _dsmImgSlideshowRunning = true;
+  const pane = document.getElementById('preview-pane');
+  if (pane) {
+    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+  }
+  showToast('☁️ Cloud-Diashow gestartet (lädt immer nur 1 Bild pro Schritt)', 'info');
+  loadPreviewPaneForPath(path, null, { allowCloud: true });
 }
 
 function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
@@ -5746,9 +5845,35 @@ function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
     badgeEl.textContent = 'Cloud (nur online)';
     badgeEl.classList.remove('hidden');
   }
+  const isFs = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
+  if (isFs && typeof _dsmSyncFullscreenExitFab === 'function') {
+    _dsmSyncFullscreenExitFab(pane, true);
+  }
   const escP = escapeJs(path);
   const remote = isRemoteClient();
   const folderBtnLabel = remote ? 'Ordner öffnen' : 'Im Explorer zeigen';
+  const extLow = ((fileObj && fileObj.ext) || (path.split('.').pop() || '')).toLowerCase().replace(/^\./, '');
+  const isImg = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(extLow);
+  const ssPool = (isImg && typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  const showCloudSlideshowBtn = isImg && (_dsmImgSlideshowRunning || ssPool.length >= 2);
+  const ssCount = ssPool.length;
+  const ssBytes = ssPool.reduce((s, f) => s + (f.size || 0), 0);
+  const ssSizeTxt = (ssBytes > 0 && typeof formatBytes === 'function') ? ` · ${formatBytes(ssBytes)}` : '';
+  const backBtnHtml = isFs
+    ? `<button type="button" onclick="dsmTogglePreviewFullscreen(true)" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white border border-slate-500/70 text-xs font-semibold transition flex items-center gap-1.5">
+         <i class="fa-solid fa-arrow-left"></i><span>Zurück</span>
+       </button>`
+    : '';
+  const cloudFolderBtnHtml = (showCloudSlideshowBtn && ssCount >= 2)
+    ? `<button type="button" onclick="dsmPreloadCloudSlideshowFolder()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+         <i class="fa-solid fa-cloud-arrow-down"></i><span>Ganzen Ordner laden (${ssCount} Bilder${ssSizeTxt}) &amp; Diashow</span>
+       </button>`
+    : '';
+  const cloudSlideshowBtnHtml = showCloudSlideshowBtn
+    ? `<button type="button" onclick="dsmEnableCloudSlideshow('${escP}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+         <i class="fa-solid fa-play"></i><span>Diashow (Bild für Bild)</span>
+       </button>`
+    : '';
   stage.innerHTML = `
     <div class="w-full p-5 flex flex-col items-center justify-center text-center space-y-3">
       <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 text-xl">
@@ -5758,13 +5883,16 @@ function _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl) {
         <div class="text-xs font-bold" style="color:inherit;">Nur in der Cloud abgelegt</div>
         <div class="text-[11px] opacity-75">Kein automatischer Download von iCloud, OneDrive oder Google Drive.</div>
       </div>
-      <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-1 max-w-md">
+        ${backBtnHtml}
         <button type="button" onclick="openFolder('${escP}')" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/60 text-xs font-semibold transition flex items-center gap-1.5">
           <i class="fa-regular fa-folder-open text-amber-400"></i><span>${folderBtnLabel}</span>
         </button>
         <button type="button" onclick="loadPreviewPaneForPath('${escP}', null, { allowCloud: true })" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
           <i class="fa-solid fa-cloud-arrow-down"></i><span>Nur diese Datei laden</span>
         </button>
+        ${cloudSlideshowBtnHtml}
+        ${cloudFolderBtnHtml}
       </div>
     </div>`;
 }
@@ -6721,6 +6849,8 @@ const _dsmMusic = {
 let _dsmImgZoomCtrl = null;
 let _dsmImgSlideshowRunning = false;
 let _dsmImgSlideshowTimer = 0;
+let _dsmSlideshowAllowCloud = false;
+let _dsmSlideshowOpenedPane = false;
 let _dsmImgHudTimer = 0;
 let _dsmCoverBust = 0;
 let _dsmPendingNavPreserve = null;
@@ -7685,10 +7815,15 @@ function _dsmGetSlideshowPool() {
 function dsmStartPhotoSlideshowFromList() {
   const imgs = _dsmGetSlideshowPool();
   if (!imgs.length) return;
+  _dsmSlideshowOpenedPane = !state.previewVisible;
+  _dsmSlideshowAllowCloud = false;
   if (!state.previewVisible) togglePreviewPane(true);
   _dsmImgSlideshowRunning = true;
   const pane = document.getElementById('preview-pane');
-  if (pane) pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+  if (pane) {
+    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+  }
   _dsmPokeSlideshowHud();
   selectPreviewRow(imgs[0]);
 }
@@ -7697,6 +7832,10 @@ function dsmStartPhotoSlideshowFromList() {
 // VORSCHAU-NAVIGATION (◀ / ▶) & VOLLBILD
 // ============================================================================
 function _dsmPreviewableFiles() {
+  if (_dsmImgSlideshowRunning) {
+    const ssPool = _dsmGetSlideshowPool();
+    if (ssPool.length > 0) return ssPool;
+  }
   if (dsmIsAudioActive() && _dsmMusic.playlist && _dsmMusic.playlist.length > 0 &&
       _dsmMusic.playlist.some(f => f.path === state.activePreviewPath)) {
     return _dsmMusic.playlist;
@@ -7746,7 +7885,7 @@ function _dsmPokeFsHud(delayMs = 2000) {
   clearTimeout(_dsmFsHudTimer);
   if (wrap) wrap.classList.remove('dsm-fs-hud-faded');
   if (pager) pager.classList.remove('dsm-fs-hud-faded');
-  if (isFs) {
+  if (isFs && _dsmPreviewKind !== 'cloud_placeholder') {
     _dsmFsHudTimer = setTimeout(() => {
       const pNow = document.getElementById('preview-pane');
       if (pNow && pNow.classList.contains('dsm-fullscreen')) {
@@ -8265,21 +8404,29 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
   fab.onclick = (ev) => { ev.stopPropagation(); dsmTogglePreviewFullscreen(true); };
   wrap.appendChild(fab);
   pane.appendChild(wrap);
-  // Nach 1,8 Sekunden automatisch sanft ausblenden -> freie Sicht auf das gesamte PDF/Dokument! (1 Tipp zeigt sie wieder!)
-  _dsmPokeFsHud(1800);
+  // Nach 1,8 Sekunden automatisch sanft ausblenden (außer auf dem Cloud-Hinweis-Dialog, dort Zurück IMMER sichtbar!)
+  if (_dsmPreviewKind !== 'cloud_placeholder') {
+    _dsmPokeFsHud(1800);
+  }
 }
 
 function dsmTogglePreviewFullscreen(forceClose = false) {
   const pane = document.getElementById('preview-pane');
   if (!pane) return;
   const next = forceClose ? false : !pane.classList.contains('dsm-fullscreen');
+  const shouldClosePaneAfterSlideshow = !next && _dsmSlideshowOpenedPane && isRemoteClient();
   pane.classList.toggle('dsm-fullscreen', next);
   if (!next) {
     dsmStopImageSlideshow();
+    _dsmSlideshowOpenedPane = false;
     pane.classList.remove('dsm-img-fs');
   }
   _dsmSyncFullscreenExitFab(pane, next);
   _dsmRefreshOverlayIcons();
+  if (shouldClosePaneAfterSlideshow) {
+    togglePreviewPane(false);
+    return;
+  }
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
     requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
   }
@@ -8687,6 +8834,8 @@ function _dsmScheduleSlideshowNext() {
 
 function dsmStopImageSlideshow() {
   _dsmImgSlideshowRunning = false;
+  _dsmSlideshowAllowCloud = false;
+  _dsmCloudFolderLoadAbort = true;
   clearTimeout(_dsmImgSlideshowTimer);
   _dsmImgSlideshowTimer = 0;
   clearTimeout(_dsmImgHudTimer);
@@ -8707,7 +8856,10 @@ function dsmToggleImageSlideshow() {
   }
   _dsmImgSlideshowRunning = true;
   const pane = document.getElementById('preview-pane');
-  if (pane) pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+  if (pane) {
+    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
+    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+  }
   _dsmRefreshOverlayIcons();
   _dsmPokeSlideshowHud();
   if (_dsmImgZoomCtrl) requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
@@ -8760,6 +8912,9 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
     </div>`;
 
   _dsmRefreshOverlayIcons();
+  if (pane && typeof _dsmSyncFullscreenExitFab === 'function') {
+    _dsmSyncFullscreenExitFab(pane, pane.classList.contains('dsm-fullscreen'));
+  }
   const stEl = document.getElementById('dsm-img-stage');
   const imEl = document.getElementById('dsm-img-target');
   const pctEl = document.getElementById('dsm-zoom-pct');
