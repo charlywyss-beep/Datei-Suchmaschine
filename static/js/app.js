@@ -146,10 +146,10 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
   const openAppBtn = document.getElementById('btn-preview-open-app');
   if (!openAppBtn) return;
   const ext = (path && path.includes('.')) ? path.slice(path.lastIndexOf('.')).toLowerCase() : '';
-  const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'].includes(ext);
+  const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
   if (isInAppViewable) {
     openAppBtn.innerHTML = '<i class="fa-solid fa-expand"></i><span>Im Vollbild öffnen</span>';
-    openAppBtn.title = 'Direkt in der App im Vollbild öffnen (mit Drehen, Zoomen, Anpassen & Zurück — kein Druck-Popup!)';
+    openAppBtn.title = 'Direkt in der App im Vollbild anzeigen (sofort lesbar mit Zurück-Button!)';
   } else {
     openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
     openAppBtn.title = 'Datei direkt auf diesem Gerät (iPhone / iPad / Browser) öffnen';
@@ -161,9 +161,8 @@ function openFileOnRemoteDevice(path, forceBrowserTab = false) {
   const ext = (path.includes('.') ? path.slice(path.lastIndexOf('.')).toLowerCase() : '');
   // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) IMMER in unsere Live-Transcoding-Vorschau!
   const alwaysInAppExts = ['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'];
-  // Auf iPhone/iPad: PDF & Bilder IMMER in unserer sicheren App-Vorschau öffnen
-  // (verhindert eingebettete PDF-Auto-Druck-Popups wie bei LS8.pdf, hält Drehen + Anpassen + 2-Finger-Zoom + Zurück immer griffbereit!)
-  const safeInAppExts = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'];
+  // Auf iPhone/iPad: PDF, Bilder, Excel (.xlsx/.xls/.ods) & Word (.docx) IMMER in unserer sicheren App-Vorschau öffnen!
+  const safeInAppExts = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'];
   if (alwaysInAppExts.includes(ext) || safeInAppExts.includes(ext)) {
     const wantFullscreen = Boolean(forceBrowserTab && safeInAppExts.includes(ext));
     state.activePreviewPath = path;
@@ -175,6 +174,8 @@ function openFileOnRemoteDevice(path, forceBrowserTab = false) {
     const alreadyLoadedSame = (
       (_dsmPreviewKind === 'pdf' && _dsmPdfState.path === path && document.getElementById('preview-pdf-canvas'))
       || (_dsmPreviewKind === 'image' && document.getElementById('dsm-img-target'))
+      || (_dsmPreviewKind === 'excel' && document.getElementById('dsm-excel-viewer') && document.getElementById('dsm-excel-viewer').dataset.path === path)
+      || (_dsmPreviewKind === 'word' && document.getElementById('dsm-word-viewer') && document.getElementById('dsm-word-viewer').dataset.path === path)
     );
     if (!alreadyLoadedSame) {
       loadPreviewPaneForPath(path, null, { allowCloud: true });
@@ -5721,6 +5722,14 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
       } else {
         stage.innerHTML = `<div class="preview-media-frame w-full h-full overflow-hidden"><iframe src="${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit" class="w-full h-full border-0"></iframe></div>`;
       }
+    } else if (info.kind === 'excel') {
+      if (pane) pane.classList.add('has-media-preview');
+      stage.classList.add('has-media');
+      await dsmRenderExcelPreview(stage, path, fileObj || info, reqSeq, badgeEl, allowCloud);
+    } else if (info.kind === 'word') {
+      if (pane) pane.classList.add('has-media-preview');
+      stage.classList.add('has-media');
+      await dsmRenderWordPreview(stage, path, fileObj || info, reqSeq, badgeEl, allowCloud);
     } else if (info.kind === 'folder') {
       if (pane) pane.classList.remove('has-media-preview');
       stage.classList.remove('has-media');
@@ -7787,6 +7796,119 @@ function _dsmBindPdfZoomPan(stage, canvas) {
     }
   };
   return _dsmPdfZoomCtrl;
+}
+
+let _dsmExcelWb = null;
+
+function dsmSelectExcelSheet(idx) {
+  if (!_dsmExcelWb) return;
+  const names = _dsmExcelWb.SheetNames || [];
+  const safeIdx = Math.max(0, Math.min(names.length - 1, Number(idx) || 0));
+  const sheetName = names[safeIdx];
+  const sheet = _dsmExcelWb.Sheets[sheetName];
+  const bodyEl = document.getElementById('dsm-excel-table-wrap');
+  if (!bodyEl || !sheet || !window.XLSX) return;
+
+  // Aktiven Tab hervorheben
+  document.querySelectorAll('#dsm-excel-tabs .dsm-excel-tab').forEach((b, i) => {
+    b.classList.toggle('active', i === safeIdx);
+  });
+
+  const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+  if (!rows || rows.length === 0) {
+    bodyEl.innerHTML = '<div class="p-4 text-xs text-slate-400">Dieses Tabellenblatt ist leer.</div>';
+    return;
+  }
+  const maxRows = 400;
+  const maxCols = Math.min(35, Math.max(1, ...rows.slice(0, maxRows).map(r => (Array.isArray(r) ? r.length : 0))));
+  const sliceRows = rows.slice(0, maxRows);
+  const colLetters = (n) => {
+    let s = '';
+    let x = n + 1;
+    while (x > 0) { const rem = (x - 1) % 26; s = String.fromCharCode(65 + rem) + s; x = Math.floor((x - 1) / 26); }
+    return s;
+  };
+  let html = '<table class="dsm-excel-table"><thead><tr><th class="dsm-xl-rn">#</th>';
+  for (let c = 0; c < maxCols; c++) html += `<th>${colLetters(c)}</th>`;
+  html += '</tr></thead><tbody>';
+  sliceRows.forEach((r, ri) => {
+    html += `<tr><td class="dsm-xl-rn">${ri + 1}</td>`;
+    for (let c = 0; c < maxCols; c++) {
+      const val = (Array.isArray(r) && r[c] !== undefined && r[c] !== null) ? String(r[c]) : '';
+      html += `<td>${escapeHtml(val)}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  if (rows.length > maxRows) {
+    html += `<div class="p-2 text-[11px] text-slate-400 text-center">… ${rows.length - maxRows} weitere Zeilen (zum vollständigen Bearbeiten „Herunterladen“)</div>`;
+  }
+  bodyEl.innerHTML = html;
+}
+
+async function dsmRenderExcelPreview(stage, path, fileObj, reqSeq, badgeEl, allowCloud = false) {
+  stage.innerHTML = '<div class="text-xs text-slate-400 py-6 w-full text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Excel-Tabelle…</div>';
+  if (!window.XLSX) {
+    stage.innerHTML = '<div class="p-4 text-xs text-slate-400">Excel-Vorschau-Bibliothek wird noch geladen — bitte kurz erneut tippen.</div>';
+    return;
+  }
+  try {
+    const url = '/api/preview?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    if (reqSeq !== _previewLoadSeq) return;
+    const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array' });
+    _dsmExcelWb = wb;
+    if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
+    const names = wb.SheetNames || [];
+    if (badgeEl) {
+      badgeEl.textContent = names.length > 1 ? `Excel · ${names.length} Blätter` : 'Excel-Tabelle';
+      badgeEl.classList.remove('hidden');
+    }
+    const tabsHtml = names.length > 1
+      ? `<div id="dsm-excel-tabs" class="dsm-excel-tabs">${names.map((n, i) => `<button type="button" class="dsm-excel-tab ${i === 0 ? 'active' : ''}" onclick="dsmSelectExcelSheet(${i})">${escapeHtml(n)}</button>`).join('')}</div>`
+      : '';
+    stage.innerHTML = `
+      <div id="dsm-excel-viewer" data-path="${escapeHtml(path)}" class="dsm-office-viewer" onclick="if(document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen')) _dsmPokeFsHud(2200);">
+        ${tabsHtml}
+        <div id="dsm-excel-table-wrap" class="dsm-excel-table-wrap"></div>
+      </div>`;
+    dsmSelectExcelSheet(0);
+  } catch (err) {
+    if (reqSeq !== _previewLoadSeq) return;
+    stage.innerHTML = `<div class="p-4 text-xs text-rose-400">Excel-Vorschau konnte nicht geladen werden (${escapeHtml(err.message)}). Bitte „Herunterladen“ verwenden.</div>`;
+  }
+}
+
+async function dsmRenderWordPreview(stage, path, fileObj, reqSeq, badgeEl, allowCloud = false) {
+  stage.innerHTML = '<div class="text-xs text-slate-400 py-6 w-full text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade Word-Dokument…</div>';
+  if (!window.mammoth) {
+    stage.innerHTML = '<div class="p-4 text-xs text-slate-400">Word-Vorschau-Bibliothek wird noch geladen — bitte kurz erneut tippen.</div>';
+    return;
+  }
+  try {
+    const url = '/api/preview?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    if (reqSeq !== _previewLoadSeq) return;
+    const result = await window.mammoth.convertToHtml({ arrayBuffer: buf });
+    if (reqSeq !== _previewLoadSeq) return;
+    if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
+    if (badgeEl) {
+      badgeEl.textContent = 'Word-Dokument';
+      badgeEl.classList.remove('hidden');
+    }
+    const htmlContent = (result && result.value) ? result.value : '<p class="text-slate-400">Leeres Dokument.</p>';
+    stage.innerHTML = `
+      <div id="dsm-word-viewer" data-path="${escapeHtml(path)}" class="dsm-office-viewer dsm-word-viewer" onclick="if(document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen')) _dsmPokeFsHud(2200);">
+        <div class="dsm-word-paper">${htmlContent}</div>
+      </div>`;
+  } catch (err) {
+    if (reqSeq !== _previewLoadSeq) return;
+    stage.innerHTML = `<div class="p-4 text-xs text-rose-400">Word-Vorschau konnte nicht geladen werden (${escapeHtml(err.message)}). Bitte „Herunterladen“ verwenden.</div>`;
+  }
 }
 
 async function dsmStepPdfPage(delta) {

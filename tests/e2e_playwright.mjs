@@ -446,6 +446,21 @@ async function main() {
       const pdfFile = path.join(tmpRoot, 'Test_Rechnung_iPhone.pdf');
       fs.writeFileSync(pdfFile, '%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\n4 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000121 00000 n \n0000000195 00000 n \ntrailer<< /Size 5 /Root 1 0 R >>\nstartxref\n269\n%%EOF\n');
 
+      // Echte 2-Blatt Excel-Testdatei (.xlsx) via gebündeltem SheetJS erzeugen
+      const XLSX = require(path.join(WORKSPACE, 'static', 'vendor', 'xlsx.full.min.js'));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+        ['Artikel-Nr', 'Bezeichnung', 'Menge'],
+        ['7541.00001', 'Grossstapelauslage', 2],
+        ['7531.00030', 'Antriebswelle', 4],
+      ]), 'Stueckliste');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+        ['Pruefpunkt', 'Status'],
+        ['Riemenspanner', 'OK'],
+      ]), 'Checkliste');
+      const xlsxFile = path.join(tmpRoot, '7541_Grossstapelauslage.xlsx');
+      fs.writeFileSync(xlsxFile, Buffer.from(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
+
       // 1) Backend /api/view-file prüft inline PDF-Auslieferung
       const viewRes = await fetch(`${lanUrl}/api/view-file?path=${encodeURIComponent(pdfFile)}`);
       assert(viewRes.status === 200, `/api/view-file HTTP ${viewRes.status} erwartet 200`);
@@ -578,10 +593,10 @@ async function main() {
       await mPage.click('#btn-reset-columns');
       await mPage.waitForTimeout(120);
 
-      // PDF-Zeile (nicht virtueller Ordner!) antippen -> Vollbild-Vorschau-Sheet mit "Auf Gerät öffnen" & "Herunterladen"
-      const pdfRowSel = '#results-tbody tr.result-row:not(.dsm-folder-row)';
-      await mPage.waitForSelector(pdfRowSel, { timeout: 10000 });
-      await mPage.click(pdfRowSel);
+      // PDF-Zeile (nicht virtueller Ordner!) antippen -> Vollbild-Vorschau-Sheet mit "Im Vollbild öffnen" & "Herunterladen"
+      const pdfRow = mPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: 'Test_Rechnung_iPhone.pdf' }).first();
+      await pdfRow.waitFor({ timeout: 10000 });
+      await pdfRow.click();
       await mPage.waitForTimeout(500);
       const previewInfo = await mPage.evaluate(() => {
         const pane = document.getElementById('preview-pane');
@@ -765,6 +780,31 @@ async function main() {
       const iphoneLandListShot = process.env.DSM_PW_IPHONE_LAND_LIST_SHOT || '';
       if (iphoneLandListShot) {
         await mPage.screenshot({ path: iphoneLandListShot, fullPage: false });
+      }
+
+      // 7) Direkte In-App-Excel-Vorschau (.xlsx) im iPhone-Hochkant testen!
+      await mPage.setViewportSize({ width: 390, height: 844 });
+      await mPage.waitForTimeout(250);
+      const xlRow = mPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: '7541_Grossstapelauslage.xlsx' }).first();
+      await xlRow.waitFor({ timeout: 10000 });
+      await xlRow.click();
+      await mPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+      await mPage.waitForTimeout(200);
+      const xlCheck = await mPage.evaluate(() => ({
+        tabs: Array.from(document.querySelectorAll('#dsm-excel-tabs .dsm-excel-tab')).map(b => b.textContent.trim()),
+        bodyText: (document.getElementById('dsm-excel-table-wrap')?.textContent || ''),
+      }));
+      assert(xlCheck.tabs.length === 2 && xlCheck.bodyText.includes('Grossstapelauslage') && xlCheck.bodyText.includes('7541.00001'), `In-App Excel-Vorschau fehlgeschlagen: ${JSON.stringify(xlCheck)}`);
+      // Zweites Tabellenblatt anklicken
+      await mPage.click('#dsm-excel-tabs .dsm-excel-tab:nth-child(2)');
+      await mPage.waitForTimeout(150);
+      const xlSheet2 = await mPage.evaluate(() => (document.getElementById('dsm-excel-table-wrap')?.textContent || ''));
+      assert(xlSheet2.includes('Riemenspanner'), `Excel-Tabellenblatt-Wechsel fehlgeschlagen: ${xlSheet2}`);
+      const iphoneXlShot = process.env.DSM_PW_IPHONE_XL_SHOT || '';
+      if (iphoneXlShot) {
+        await mPage.click('#dsm-excel-tabs .dsm-excel-tab:nth-child(1)');
+        await mPage.waitForTimeout(150);
+        await mPage.screenshot({ path: iphoneXlShot, fullPage: false });
       }
 
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);

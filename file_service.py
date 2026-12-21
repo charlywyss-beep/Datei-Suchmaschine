@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.12"
+APP_VERSION = "v1.9.13"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -4462,7 +4462,17 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
             info["text"] = f"Vorschau nicht lesbar: {exc}"
         return info
 
-    if ext in {".docx", ".xlsx", ".pptx", ".zip"}:
+    if ext in {".xlsx", ".xls", ".xlsm", ".ods"}:
+        info["kind"] = "excel"
+        info["badge"] = f"Excel ({ext.lstrip('.').upper()})"
+        return info
+
+    if ext == ".docx":
+        info["kind"] = "word"
+        info["badge"] = "Word (DOCX)"
+        return info
+
+    if ext in {".pptx", ".zip"}:
         try:
             import zipfile
             import xml.etree.ElementTree as ET

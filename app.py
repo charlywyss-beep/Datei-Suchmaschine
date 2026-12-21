@@ -815,6 +815,17 @@ def file_preview():
     if ext == ".pdf":
         return send_file(path, mimetype="application/pdf", conditional=True)
 
+    # Office-Dokumente (Excel & Word) für direkte In-App-Vorschau via SheetJS / Mammoth ausliefern
+    office_mimes = {
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        ".xls": "application/vnd.ms-excel",
+        ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    if ext in office_mimes:
+        return send_file(path, mimetype=office_mimes[ext], conditional=True)
+
     # Audio & Video streaming with HTTP Range support
     audio_mimes = {
         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac",
