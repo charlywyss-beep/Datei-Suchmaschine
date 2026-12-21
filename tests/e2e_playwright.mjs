@@ -135,22 +135,42 @@ async function main() {
     });
 
     // ------------------------------------------------------------------
-    // TEST 2: Aufgeräumter Suchbereich (kein doppeltes Pfadfeld, einheitliche 36px-Zeile inkl. Aktualisieren)
+    // TEST 2: Aufgeräumter Suchbereich (kein doppeltes Pfadfeld, einheitliche 36px-Zeile inkl. Aktualisieren — auch bei Minimalbreite)
     // ------------------------------------------------------------------
-    await runTest('2. Aufgeräumter Suchbereich: kein doppeltes Pfadfeld, einheitliche 36px-Zeile', async () => {
+    await runTest('2. Aufgeräumter Suchbereich: kein doppeltes Pfadfeld, einheitliche 36px-Zeile (auch bei Minimalbreite)', async () => {
       const targetType = await page.locator('#target-directory').getAttribute('type');
       assert(targetType === 'hidden', `#target-directory sollte hidden sein (kein doppeltes Pfadfeld), war: ${targetType}`);
-      const boxes = await page.evaluate(() => {
-        const ids = ['scope-btn-pc', 'scope-btn-onedrive', 'scope-btn-network', 'btn-scope-refresh', 'btn-add-network'];
-        return ids.map(id => {
-          const el = document.getElementById(id);
-          const r = el ? el.getBoundingClientRect() : null;
-          return { id, h: r ? Math.round(r.height) : 0, y: r ? Math.round(r.top) : 0 };
+      const checkScopeRow = async (label) => {
+        const boxes = await page.evaluate(() => {
+          const group = document.getElementById('scope-selector-group');
+          const btns = group
+            ? Array.from(group.querySelectorAll(':scope > button, :scope > #cloud-shortcuts > *, :scope > div > button'))
+            : [];
+          return btns.map(el => {
+            const r = el.getBoundingClientRect();
+            return {
+              id: el.id || (el.textContent || '').trim(),
+              h: Math.round(r.height),
+              y: Math.round(r.top),
+            };
+          });
         });
-      });
-      for (const b of boxes) {
-        assert(b.h >= 34 && b.h <= 38, `${b.id} Höhe=${b.h}px (erwartet ~36px)`);
-        assert(Math.abs(b.y - boxes[0].y) <= 2, `${b.id} y=${b.y} weicht von Zeile y=${boxes[0].y} ab (Umbruch!)`);
+        assert(boxes.length >= 6, `${label}: Erwartet >=6 Quellen-Buttons in #scope-selector-group, gefunden: ${boxes.length}`);
+        assert(!(await page.locator('#scope-btn-onedrive').count()), 'Button „Nur OneDrive“ sollte entfernt sein!');
+        for (const b of boxes) {
+          assert(b.h >= 34 && b.h <= 38, `${label}: ${b.id} Höhe=${b.h}px (erwartet ~36px)`);
+          assert(Math.abs(b.y - boxes[0].y) <= 2, `${label}: ${b.id} y=${b.y} weicht von Zeile y=${boxes[0].y} ab (Umbruch!)`);
+        }
+      };
+      await checkScopeRow('1600px');
+      try {
+        // Entspricht min_size=(1085, 660) abzüglich Windows-Rahmen (~16px) & Scrollbar (~17px)
+        await page.setViewportSize({ width: 1050, height: 860 });
+        await page.waitForTimeout(80);
+        await checkScopeRow('1050px Minimalbreite');
+      } finally {
+        await page.setViewportSize({ width: 1600, height: 960 });
+        await page.waitForTimeout(60);
       }
     });
 
@@ -221,26 +241,87 @@ async function main() {
         { timeout: 10000 }
       );
 
-      // Inline-Pfad-Editor (✏️) testen: direkt in albA springen via Tastatur!
+      // Inline-Pfad-Editor (✏️ + ✓ Öffnen-Button!) testen: direkt in albA springen per Button-Klick!
       await page.click('#btn-nav-edit-path');
       await page.waitForSelector('#dsm-inline-path-input:not(.hidden)', { timeout: 3000 });
+      await page.waitForSelector('#btn-nav-apply-path:not(.hidden)', { timeout: 3000 });
       await page.fill('#dsm-inline-path-input', albA);
-      await page.press('#dsm-inline-path-input', 'Enter');
+      await page.click('#btn-nav-apply-path');
       await page.waitForFunction(
         () => (document.getElementById('dsm-breadcrumbs')?.textContent || '').includes('Album_Alpha'),
         { timeout: 8000 }
       );
+      const readoutAfterInline = (await page.locator('#scope-active-readout').textContent() || '').trim();
+      assert(readoutAfterInline.includes('Album_Alpha'), `Suchbereich-Anzeige nicht gekoppelt: ${readoutAfterInline}`);
+
+      // Nach oben (↑) über aktuellen Root hinaus -> muss live in Elternordner "Musik" laden!
+      await page.click('#btn-nav-up');
+      await page.waitForFunction(
+        () => {
+          const t = document.getElementById('dsm-breadcrumbs')?.textContent || '';
+          return t.includes('Musik') && !t.includes('Album_Alpha');
+        },
+        { timeout: 8000 }
+      );
+
+      // Direkt-Pfad-Eingabe im OBEREN Suchfeld (#search-query) testen -> öffnet albB direkt!
+      await page.fill('#search-query', albB);
+      await page.press('#search-query', 'Enter');
+      await page.waitForFunction(
+        () => (document.getElementById('dsm-breadcrumbs')?.textContent || '').includes('Album_Beta'),
+        { timeout: 8000 }
+      );
+      const queryAfterPath = await page.locator('#search-query').inputValue();
+      assert(queryAfterPath === '', `Suchfeld sollte nach Pfad-Öffnung leer sein, war: "${queryAfterPath}"`);
+
+      // Einheitliche Favoriten-Leiste testen: KEIN doppeltes #saved-searches-row oben,
+      // und 1-Klick auf einen Ordner-Favoriten lädt SOFORT (auch bei leerem Suchfeld & Filter "Alle")!
+      assert((await page.locator('#saved-searches-row').count()) === 0, 'Doppeltes #saved-searches-row oben sollte entfernt sein!');
+      const favCount = await page.locator('#unified-favorites-list .fav-chip-folder').count();
+      if (favCount > 0) {
+        const firstFavBtn = page.locator('#unified-favorites-list .fav-chip-folder button:first-child').first();
+        await firstFavBtn.click();
+        await page.waitForFunction(
+          () => document.querySelectorAll('#unified-favorites-list .fav-chip-folder.is-active-loc').length > 0,
+          { timeout: 8000 }
+        );
+      }
+
       // Zurück auf tmpRoot für nachfolgende Tests
-      await page.evaluate(p => { document.getElementById('target-directory').value = p; }, tmpRoot);
-      await page.click('#btn-search');
+      await page.evaluate(p => { setLocation(p, false); }, tmpRoot);
       await page.waitForSelector('#results-tbody tr', { timeout: 8000 });
     });
 
     // ------------------------------------------------------------------
-    // TEST 4: Mehrfachauswahl im Dateityp-Schnellfilter
+    // TEST 4: Mehrfachauswahl + intelligenter „Ordner + Audio“-Filter (nur Ordner mit Audio!)
     // ------------------------------------------------------------------
-    await runTest('4. Mehrfachauswahl Dateitypen (Ordner + Bilder + Video + Audio)', async () => {
-      for (const cat of ['folder', 'image', 'video', 'audio']) {
+    await runTest('4. Mehrfachauswahl & Ordner+Audio zeigt NUR Ordner mit Audio-Inhalt', async () => {
+      // Zusätzlichen Ordner OHNE Audio anlegen -> darf bei Ordner+Audio NICHT erscheinen!
+      const nonAudioDir = path.join(tmpRoot, 'Docs_Ohne_Audio');
+      fs.mkdirSync(nonAudioDir, { recursive: true });
+      fs.writeFileSync(path.join(nonAudioDir, 'notiz.txt'), 'kein audio');
+
+      // Erst Ordner + Audio testen
+      await page.click('#category-filter-group .cat-pill[data-cat="all"]');
+      await page.waitForTimeout(100);
+      await page.click('#category-filter-group .cat-pill[data-cat="folder"]');
+      await page.waitForTimeout(150);
+      await page.click('#category-filter-group .cat-pill[data-cat="audio"]');
+      await page.waitForFunction(
+        () => (document.getElementById('category-filter-hint')?.textContent || '').includes('Audio enthalten'),
+        { timeout: 6000 }
+      );
+      await page.waitForFunction(
+        () => document.querySelectorAll('#results-tbody tr').length === 2,
+        { timeout: 8000 }
+      );
+      const tbodyTxt = await page.locator('#results-tbody').textContent();
+      assert(tbodyTxt.includes('Album_Alpha') && tbodyTxt.includes('Album_Beta'), `Erwartete Album_Alpha & Album_Beta, bekam: ${tbodyTxt}`);
+      assert(!tbodyTxt.includes('Docs_Ohne_Audio'), `Ordner ohne Audio darf nicht erscheinen: ${tbodyTxt}`);
+      assert(!tbodyTxt.includes('01. Song A.mp3'), `Einzelne MP3-Dateien dürfen bei Ordner+Audio nicht gemischt erscheinen!`);
+
+      // Danach Bilder + Video dazuschalten -> Mehrfachauswahl aktiv prüfen
+      for (const cat of ['image', 'video']) {
         await page.click(`#category-filter-group .cat-pill[data-cat="${cat}"]`);
         await page.waitForTimeout(120);
       }

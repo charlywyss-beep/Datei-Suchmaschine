@@ -57,6 +57,11 @@ def system_info():
     search_history = file_service.get_search_history()
     saved_searches = file_service.get_saved_searches()
     
+    cfg_now = file_service.load_config() or {}
+    view_presets = cfg_now.get("view_presets") if isinstance(cfg_now.get("view_presets"), dict) else {}
+    if not view_presets and isinstance(cfg_now.get("default_view"), dict):
+        view_presets = {"1": cfg_now["default_view"]}
+
     return jsonify({
         "app_version": file_service.APP_VERSION,
         "local_ip": local_ip,
@@ -73,6 +78,8 @@ def system_info():
         "usb_stick_dir": file_service.find_usb_stick_data_dir(),
         "usb_drives": file_service.list_usb_drives(),
         "seven_folder_options": file_service.get_seven_folder_options(),
+        "default_view": cfg_now.get("default_view"),
+        "view_presets": view_presets,
     })
 
 @app.route("/api/network-paths", methods=["GET"])
@@ -690,8 +697,12 @@ def download_file_route():
 @app.route("/api/preview", methods=["GET"])
 def file_preview():
     path = request.args.get("path")
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     if not path or not os.path.exists(path):
         return abort(404, "File not found")
+    # Cloud-Platzhalter (iCloud, OneDrive Online-Only, Google Drive) NIEMALS automatisch herunterladen!
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return ("Cloud-Datei (kein automatischer Download)", 423)
     
     # Check mime type
     mime_type, _ = mimetypes.guess_type(path)
@@ -727,6 +738,8 @@ def file_preview():
         ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
         ".webm": "video/webm", ".mkv": "video/x-matroska",
         ".avi": "video/x-msvideo", ".wmv": "video/x-ms-wmv",
+        ".flv": "video/x-flv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
+        ".vob": "video/mpeg", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".3gp": "video/3gpp",
     }
     if ext in video_mimes:
         return send_file(path, mimetype=video_mimes[ext], conditional=True)
@@ -739,6 +752,269 @@ def file_preview():
         "size": file_service.format_size(stat.st_size),
         "mimetype": mime_type or "application/octet-stream"
     })
+
+
+_FFMPEG_CACHE = {"checked": False, "exe": "", "vcodec": ""}
+_VIDEO_STREAM_LOCK = threading.Lock()
+_ACTIVE_VIDEO_PROCS = []
+
+
+def _find_ffmpeg_and_encoder():
+    """Findet lokal vorhandenes ffmpeg.exe (PATH, Migros Photo Service, Plex, Standard-Ordner) und wählt schnellen H.264-Encoder."""
+    if _FFMPEG_CACHE["checked"]:
+        return _FFMPEG_CACHE["exe"], _FFMPEG_CACHE["vcodec"]
+    import shutil
+    import subprocess
+
+    candidates = []
+    which_ff = shutil.which("ffmpeg")
+    if which_ff:
+        candidates.append(which_ff)
+    candidates.extend([
+        r"C:\Program Files\Migros\Migros Photo Service\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Program Files (x86)\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Program Files\Plex\Plex Media Server\Plex Transcoder.exe",
+    ])
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    if local_app:
+        candidates.append(os.path.join(local_app, "Microsoft", "WinGet", "Links", "ffmpeg.exe"))
+
+    found_exe = ""
+    found_vcodec = ""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    for cand in candidates:
+        if not cand or not os.path.isfile(cand):
+            continue
+        try:
+            res = subprocess.run(
+                [cand, "-hide_banner", "-encoders"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                creationflags=flags,
+            )
+            out = (res.stdout or "") + "\n" + (res.stderr or "")
+            for enc in ("libx264", "h264_mf", "libopenh264"):
+                if f" {enc} " in out or f" {enc}\n" in out:
+                    found_exe = cand
+                    found_vcodec = enc
+                    break
+            if found_exe:
+                break
+        except Exception:
+            continue
+
+    _FFMPEG_CACHE["checked"] = True
+    _FFMPEG_CACHE["exe"] = found_exe
+    _FFMPEG_CACHE["vcodec"] = found_vcodec
+    return found_exe, found_vcodec
+
+
+def _kill_active_video_procs():
+    with _VIDEO_STREAM_LOCK:
+        procs = list(_ACTIVE_VIDEO_PROCS)
+        _ACTIVE_VIDEO_PROCS.clear()
+    for pr in procs:
+        try:
+            if pr.poll() is None:
+                pr.kill()
+        except Exception:
+            pass
+
+
+_VIDEO_PROBE_CACHE = {}
+
+
+def _probe_video_streams(path: str):
+    """Liest blitzschnell Video-/Audio-Codec & Dauer per ffmpeg -i (ohne Cloud-Download!)."""
+    import re
+    import subprocess
+
+    try:
+        st = os.stat(path, follow_symlinks=False)
+        cache_key = (os.path.normcase(os.path.abspath(path)), st.st_size, int(st.st_mtime))
+    except Exception:
+        cache_key = None
+
+    if cache_key and cache_key in _VIDEO_PROBE_CACHE:
+        return dict(_VIDEO_PROBE_CACHE[cache_key])
+
+    ff_exe, vcodec_enc = _find_ffmpeg_and_encoder()
+    ext = os.path.splitext(path)[1].lower()
+    always_transcode_exts = {".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".3gp"}
+    info = {
+        "has_ffmpeg": bool(ff_exe and vcodec_enc),
+        "vcodec": "",
+        "acodec": "",
+        "audio_map": "0:a:0?",
+        "duration": 0.0,
+        "needs_transcode": ext in always_transcode_exts,
+        "video_copy_ok": False,
+        "reason": "container" if ext in always_transcode_exts else "",
+    }
+    if not ff_exe:
+        return info
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        res = subprocess.run(
+            [ff_exe, "-hide_banner", "-i", path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            creationflags=flags,
+        )
+        txt = (res.stderr or "") + "\n" + (res.stdout or "")
+        m_dur = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", txt)
+        if m_dur:
+            info["duration"] = int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+
+        m_v = re.search(r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([a-zA-Z0-9_]+)", txt)
+        if m_v:
+            info["vcodec"] = m_v.group(1).lower()
+
+        audio_streams = []
+        for m_a in re.finditer(r"Stream\s+#(\d+:\d+)(?:\(([^)]+)\))?[^:]*:\s*Audio:\s*([a-zA-Z0-9_]+)", txt):
+            audio_streams.append((m_a.group(1), (m_a.group(2) or "").lower(), m_a.group(3).lower()))
+        if audio_streams:
+            # Deutsch bevorzugen (z. B. GERMAN.DL MKVs), sonst erste Tonspur
+            chosen = next((s for s in audio_streams if s[1] in ("ger", "deu", "de")), audio_streams[0])
+            info["audio_map"] = chosen[0]
+            info["acodec"] = chosen[2]
+
+        vc = info["vcodec"]
+        ac = info["acodec"]
+        native_v = {"h264", "vp8", "vp9", "av1"}
+        native_a = {"", "aac", "mp3", "opus", "vorbis", "flac"}
+        info["video_copy_ok"] = (vc == "h264")
+        if ext in always_transcode_exts:
+            info["needs_transcode"] = True
+            info["reason"] = "container"
+        elif vc and vc not in native_v:
+            info["needs_transcode"] = True
+            info["reason"] = f"video:{vc}"
+        elif ac and ac not in native_a:
+            # Z. B. Dolby Digital AC3 / E-AC3 / DTS in MKV -> Chromium spielt sonst ohne Ton!
+            info["needs_transcode"] = True
+            info["reason"] = f"audio:{ac}"
+        else:
+            info["needs_transcode"] = False
+    except Exception:
+        pass
+
+    if cache_key:
+        if len(_VIDEO_PROBE_CACHE) > 256:
+            _VIDEO_PROBE_CACHE.clear()
+        _VIDEO_PROBE_CACHE[cache_key] = dict(info)
+    return info
+
+
+@app.route("/api/video-probe", methods=["GET"])
+def api_video_probe():
+    path = (request.args.get("path") or "").strip()
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    if not path or not os.path.isfile(path):
+        return jsonify({"success": False}), 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return jsonify({"success": False, "is_cloud_placeholder": True}), 423
+    info = _probe_video_streams(path)
+    info["success"] = True
+    return jsonify(info)
+
+
+@app.route("/api/video-stream", methods=["GET"])
+def api_video_stream():
+    """Live-Streaming/Remux für AVI/WMV/FLV/MPG sowie MKV mit AC3/E-AC3/DTS-Ton (H.264 per -c:v copy + AAC-Ton!)."""
+    import subprocess
+    from flask import Response, stream_with_context
+
+    path = (request.args.get("path") or "").strip()
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    try:
+        start_sec = max(0.0, float(request.args.get("start") or 0.0))
+    except Exception:
+        start_sec = 0.0
+
+    if not path or not os.path.isfile(path):
+        return abort(404, "Video not found")
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return ("Cloud-Datei (kein automatischer Download)", 423)
+
+    ff_exe, vcodec = _find_ffmpeg_and_encoder()
+    if not ff_exe or not vcodec:
+        return ("FFmpeg für Live-Transcoding nicht gefunden", 501)
+
+    probe = _probe_video_streams(path)
+    _kill_active_video_procs()
+
+    cmd = [ff_exe, "-hide_banner", "-loglevel", "error"]
+    if start_sec > 0.0:
+        cmd += ["-ss", f"{start_sec:.2f}"]
+    cmd += ["-i", path, "-map", "0:v:0", "-map", probe.get("audio_map") or "0:a:0?"]
+
+    if probe.get("video_copy_ok"):
+        # Video ist bereits H.264 (z. B. MKV mit E-AC3/AC3/DTS) -> blitzschnelles Remux ohne CPU-Last, nur Ton -> AAC!
+        cmd += ["-c:v", "copy"]
+    else:
+        cmd += ["-vf", "scale='min(1280,iw)':-2"]
+        if vcodec == "libx264":
+            cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24"]
+        elif vcodec == "h264_mf":
+            cmd += ["-c:v", "h264_mf", "-b:v", "2200k"]
+        else:
+            cmd += ["-c:v", vcodec, "-b:v", "2200k"]
+        cmd += ["-pix_fmt", "yuv420p"]
+
+    cmd += [
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4",
+        "pipe:1",
+    ]
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=65536,
+        creationflags=flags,
+    )
+    with _VIDEO_STREAM_LOCK:
+        _ACTIVE_VIDEO_PROCS.append(proc)
+
+    def _generate():
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            try:
+                if proc.stdout:
+                    proc.stdout.close()
+            except Exception:
+                pass
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+            with _VIDEO_STREAM_LOCK:
+                if proc in _ACTIVE_VIDEO_PROCS:
+                    _ACTIVE_VIDEO_PROCS.remove(proc)
+
+    return Response(
+        stream_with_context(_generate()),
+        mimetype="video/mp4",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def _extract_embedded_cover_bytes(audio_path: str):
@@ -911,9 +1187,11 @@ def api_audio_cover():
     only_embedded = request.args.get("embedded") in ("1", "true", "yes")
     if not path or not os.path.isfile(path):
         return ("", 204)
-    img_data, mime = _extract_embedded_cover_bytes(path)
-    if img_data:
-        return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    # Cloud-Platzhalter NIEMALS öffnen -> verhindert iCloud-/OneDrive-/Google-Drive-Downloads!
+    if not file_service.is_cloud_placeholder_or_stream(path):
+        img_data, mime = _extract_embedded_cover_bytes(path)
+        if img_data:
+            return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
     if only_embedded:
         return ("", 204)
     stem = os.path.splitext(os.path.basename(path))[0]
@@ -921,7 +1199,7 @@ def api_audio_cover():
     img_file = _find_folder_image_file(track_dir, track_stem=stem)
     if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
         img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
-    if img_file:
+    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
         mt, _ = mimetypes.guess_type(img_file)
         return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
     return ("", 204)
@@ -960,6 +1238,8 @@ def api_audio_covers():
     def _add_file_cover(fp: str):
         if len(covers) >= 20:
             return
+        if file_service.is_cloud_placeholder_or_stream(fp):
+            return
         np = os.path.normcase(os.path.abspath(fp))
         if np in seen_paths:
             return
@@ -974,17 +1254,18 @@ def api_audio_covers():
             "label": label,
         })
 
-    # 1) Eingebettetes Cover aus MP3/FLAC (falls vorhanden)
-    try:
-        emb_data, _ = _extract_embedded_cover_bytes(path)
-        if emb_data:
-            seen_hashes.add(_hash_bytes(emb_data))
-            covers.append({
-                "url": "/api/audio-cover?path=" + urllib.parse.quote(path) + "&embedded=1",
-                "label": "Album-Cover",
-            })
-    except Exception:
-        pass
+    # 1) Eingebettetes Cover aus MP3/FLAC (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
+    if not file_service.is_cloud_placeholder_or_stream(path):
+        try:
+            emb_data, _ = _extract_embedded_cover_bytes(path)
+            if emb_data:
+                seen_hashes.add(_hash_bytes(emb_data))
+                covers.append({
+                    "url": "/api/audio-cover?path=" + urllib.parse.quote(path) + "&embedded=1",
+                    "label": "Album-Cover",
+                })
+        except Exception:
+            pass
 
     track_dir = os.path.dirname(path)
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
@@ -1028,16 +1309,18 @@ def api_folder_cover():
     if not folder or not os.path.isdir(folder):
         return ("", 204)
     img_file = _find_folder_image_file(folder)
-    if img_file:
+    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
         mt, _ = mimetypes.guess_type(img_file)
         return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
-    # Fallback: eingebettetes Cover der ersten MP3/FLAC-Datei direkt im Ordner
+    # Fallback: eingebettetes Cover der ersten LOKAL vorhandenen MP3/FLAC-Datei direkt im Ordner (kein Cloud-Download!)
     try:
         audio_files = sorted(
             (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac"}),
             key=lambda p: os.path.basename(p).lower()
         )
-        for af in audio_files[:2]:
+        for af in audio_files[:3]:
+            if file_service.is_cloud_placeholder_or_stream(af):
+                continue
             img_data, mime = _extract_embedded_cover_bytes(af)
             if img_data:
                 return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
@@ -1063,12 +1346,14 @@ def api_folder_audio():
                     continue
                 fp = os.path.join(root, fn)
                 try:
-                    st = os.stat(fp)
+                    st = os.stat(fp, follow_symlinks=False)
                     sz = st.st_size
                     mt = st.st_mtime
+                    is_cph = file_service.is_cloud_placeholder_or_stream(fp, stat_res=st)
                 except Exception:
                     sz = 0
                     mt = 0
+                    is_cph = False
                 tracks.append({
                     "name": fn,
                     "path": fp,
@@ -1079,6 +1364,7 @@ def api_folder_audio():
                     "size_formatted": file_service.format_size(sz),
                     "modified_ts": mt,
                     "modified_formatted": "",
+                    "is_cloud_placeholder": is_cph,
                 })
                 if len(tracks) >= 1500:
                     break
@@ -1422,7 +1708,7 @@ def _launch_desktop_window(url: str) -> bool:
             url,
             width=1380,
             height=880,
-            min_size=(960, 640),
+            min_size=(1085, 660),
             maximized=True,
             text_select=True,
             zoomable=True,
@@ -1508,6 +1794,100 @@ def api_bridge_poll():
         "ok": True,
         "command": cmd,
     })
+
+
+@app.route("/api/zoom", methods=["GET", "POST"])
+def api_webview_zoom():
+    """Liest oder setzt den echten nativen WebView2-Zoom (z. B. 1.0 = 100%)."""
+    desired = None
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        try:
+            desired = max(0.5, min(2.0, float(data.get("factor", 1.0))))
+        except Exception:
+            desired = 1.0
+
+    applied = False
+    current = desired if desired is not None else 1.0
+    try:
+        import webview
+        wins = getattr(webview, "windows", None) or []
+        if wins and getattr(wins[0], "native", None) is not None:
+            form = wins[0].native
+            wv = getattr(form, "webview", None) or getattr(getattr(form, "browser", None), "webview", None)
+            if wv is not None:
+                from System import Action
+                res_box = {"val": current, "ok": False}
+
+                def _run():
+                    try:
+                        if desired is not None:
+                            wv.ZoomFactor = float(desired)
+                        res_box["val"] = float(wv.ZoomFactor)
+                        res_box["ok"] = True
+                    except Exception:
+                        pass
+
+                form.Invoke(Action(_run))
+                current = res_box["val"]
+                applied = res_box["ok"]
+    except Exception:
+        pass
+
+    return jsonify({
+        "success": True,
+        "native_applied": applied,
+        "factor": round(float(current), 2),
+        "percent": int(round(float(current) * 100)),
+    })
+
+
+@app.route("/api/view-presets", methods=["GET", "POST"])
+def api_view_presets():
+    """Speichert oder liefert die 3 dauerhaften Ansichts-Profile (Ansicht_1 bis Ansicht_3) in config.json."""
+    cfg = file_service.load_config() or {}
+    presets = cfg.get("view_presets") if isinstance(cfg.get("view_presets"), dict) else {}
+    if not presets and isinstance(cfg.get("default_view"), dict):
+        presets = {"1": cfg["default_view"]}
+
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        slot = str(data.get("slot") or "1").strip()
+        if slot not in ("1", "2", "3"):
+            return jsonify({"success": False, "error": "Ungültiger Slot (nur 1–3)"}), 400
+        if data.get("clear"):
+            presets.pop(slot, None)
+        else:
+            preset = data.get("preset")
+            if not isinstance(preset, dict):
+                return jsonify({"success": False, "error": "Ungültige Ansichtsdaten"}), 400
+            presets[slot] = preset
+        cfg["view_presets"] = presets
+        if "1" in presets:
+            cfg["default_view"] = presets["1"]
+        file_service.save_config(cfg)
+        return jsonify({"success": True, "view_presets": presets})
+
+    return jsonify({"success": True, "view_presets": presets})
+
+
+@app.route("/api/default-view", methods=["GET", "POST"])
+def api_default_view():
+    """Speichert oder liefert die persönliche Lieblings-Standardansicht dauerhaft in config.json."""
+    cfg = file_service.load_config() or {}
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if data.get("clear"):
+            cfg.pop("default_view", None)
+            file_service.save_config(cfg)
+            return jsonify({"success": True, "default_view": None})
+        preset = data.get("default_view")
+        if not isinstance(preset, dict):
+            return jsonify({"success": False, "error": "Ungültige Ansichtsdaten"}), 400
+        cfg["default_view"] = preset
+        file_service.save_config(cfg)
+        return jsonify({"success": True, "default_view": preset})
+    return jsonify({"success": True, "default_view": cfg.get("default_view")})
 
 
 @app.route("/api/restart-local", methods=["POST"])

@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.7"
+APP_VERSION = "v1.9.8"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -766,6 +766,55 @@ def parse_filter_datetime(val, end_of_day=False):
         dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
     return dt.timestamp()
 
+_CLOUD_PLACEHOLDER_ATTR_MASK = (
+    0x00400000  # FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS (iCloud Drive / OneDrive Files-On-Demand)
+    | 0x00040000  # FILE_ATTRIBUTE_RECALL_ON_OPEN
+    | 0x00001000  # FILE_ATTRIBUTE_OFFLINE
+)
+
+_GDRIVE_ROOT_CACHE = {"ts": 0.0, "root": ""}
+
+
+def _get_cached_gdrive_drive_prefix() -> str:
+    now = time.monotonic()
+    if now - _GDRIVE_ROOT_CACHE["ts"] > 30.0:
+        prefix = ""
+        try:
+            gd = detect_onedrive_paths().get("gdrive") or {}
+            gp = (gd.get("path") or "").strip()
+            if gp and len(gp) >= 2 and gp[1] == ":":
+                # Gesamtes virtuelles Google-Drive-Laufwerk (z. B. "g:\") schützen
+                prefix = gp[:2].lower() + "\\"
+        except Exception:
+            prefix = ""
+        _GDRIVE_ROOT_CACHE["ts"] = now
+        _GDRIVE_ROOT_CACHE["root"] = prefix
+    return _GDRIVE_ROOT_CACHE["root"]
+
+
+def is_cloud_placeholder_or_stream(path: str, stat_res=None, gdrive_prefix: str = None) -> bool:
+    """Prüft rein über Metadaten (OHNE Dateizugriff/Download!), ob eine Datei nur online in iCloud/OneDrive liegt oder auf dem virtuellen Google-Drive-Laufwerk liegt."""
+    if not path:
+        return False
+    try:
+        p_low = os.path.normcase(os.path.abspath(path))
+    except Exception:
+        p_low = str(path).lower()
+
+    gd_pfx = _get_cached_gdrive_drive_prefix() if gdrive_prefix is None else gdrive_prefix
+    if gd_pfx and p_low.startswith(gd_pfx):
+        return True
+
+    try:
+        st = stat_res if stat_res is not None else os.stat(path, follow_symlinks=False)
+        attrs = getattr(st, "st_file_attributes", 0) or 0
+        if attrs & _CLOUD_PLACEHOLDER_ATTR_MASK:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def fast_search(
     root_dir,
     query="",
@@ -832,8 +881,37 @@ def fast_search(
     if not start_dirs:
         return results
 
+    # Mehrere Laufwerke/Wurzeln (z. B. Ganzer PC: C:\, D:\, G:\): jedes bekommt ein faires Kontingent,
+    # ungenutztes Kontingent kleiner Laufwerke (z. B. G:\) wird automatisch an die übrigen Laufwerke weitergegeben!
+    if len(start_dirs) > 1:
+        merged = []
+        total_n = len(start_dirs)
+        for idx, sd in enumerate(start_dirs):
+            if stop_event and stop_event.is_set():
+                break
+            remaining = max(0, max_results - len(merged))
+            if remaining <= 0:
+                break
+            left_drives = total_n - idx
+            quota = max(1, remaining // left_drives)
+            merged.extend(fast_search(
+                [sd],
+                query=query,
+                category=category,
+                custom_extensions=custom_extensions,
+                min_size_bytes=min_size_bytes,
+                max_size_bytes=max_size_bytes,
+                modified_after_ts=modified_after_ts,
+                modified_before_ts=modified_before_ts,
+                only_onedrive=only_onedrive,
+                max_results=quota,
+                stop_event=stop_event,
+            ))
+        annotate_search_results_duplicates(merged)
+        return merged
+
     query_parts = [q.strip().lower() for q in query.split() if q.strip()]
-    # Mehrfachauswahl für Dateitypen unterstützen (z. B. "folder,audio,image,video")
+    # Mehrfachauswahl für Dateitypen unterstützen (z. B. "folder,audio" -> NUR Ordner, die Audio enthalten!)
     if isinstance(category, (list, tuple, set)):
         raw_cats = [str(c).strip().lower() for c in category if str(c).strip()]
     else:
@@ -843,6 +921,9 @@ def fast_search(
     want_folders = ("folder" in selected_cats)
     file_cats = selected_cats - {"all", "folder"}
     only_folders = (not is_all_cats) and want_folders and (not file_cats) and (not custom_extensions)
+    # Intelligenter Kombinations-Modus: „Ordner“ + mind. ein Dateityp (z. B. Ordner + Audio / Bilder / PDF)
+    # -> liefert NUR konkrete Ordner, in denen direkt mindestens eine passende Datei liegt!
+    folder_with_types = (not is_all_cats) and want_folders and (bool(file_cats) or bool(custom_extensions))
 
     allowed_exts = None
     if custom_extensions:
@@ -861,9 +942,13 @@ def fast_search(
     p_business = os.path.normcase(os.path.abspath(od_info["business"]["path"])) if od_info["business"]["exists"] else None
     p_icloud = os.path.normcase(os.path.abspath(od_info["icloud"]["path"])) if od_info.get("icloud", {}).get("exists") else None
     p_gdrive = os.path.normcase(os.path.abspath(od_info["gdrive"]["path"])) if od_info.get("gdrive", {}).get("exists") else None
+    gd_drive_prefix = _get_cached_gdrive_drive_prefix()
 
-    # Skip heavy system / program / cache directories unless user explicitly searches inside them
-    skip_dirs = {"$recycle.bin", "system volume information", "windows", "appdata", "node_modules", ".git", "__pycache__"}
+    # Skip heavy system / program / cache / trash directories unless user explicitly searches inside them
+    skip_dirs = {
+        "$recycle.bin", "system volume information", "windows", "appdata",
+        "node_modules", ".git", "__pycache__", ".trash", ".vscode", ".cache", "venv", ".venv",
+    }
     start_dirs_lower = [sd.lower() for sd in start_dirs]
     system_prefixes = (
         "c:\\windows",
@@ -873,7 +958,26 @@ def fast_search(
         "c:\\python",
         "c:\\recovery",
         "c:\\msocache",
+        "c:\\users\\default",
+        "c:\\users\\all users",
     )
+
+    cat_label_map = {
+        "audio": "Audio", "image": "Bilder", "video": "Video", "pdf": "PDF",
+        "word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "access": "Access",
+        "email": "E-Mail", "archive": "Archiv", "setup": "Program", "code": "Text",
+    }
+
+    def _classify_cloud(norm_p: str):
+        if (p_gdrive and norm_p.startswith(p_gdrive)) or (gd_drive_prefix and norm_p.startswith(gd_drive_prefix)):
+            return "gdrive", None
+        if p_icloud and norm_p.startswith(p_icloud):
+            return "icloud", None
+        if p_personal and norm_p.startswith(p_personal):
+            return "personal", "personal"
+        if p_business and norm_p.startswith(p_business):
+            return "business", "business"
+        return None, None
 
     count = 0
     stack = [(sd, len(sd.rstrip("\\/"))) for sd in start_dirs]
@@ -884,10 +988,21 @@ def fast_search(
         current_dir, root_len = stack.pop()
         rel_dir_lower = current_dir[root_len:].lstrip("\\/").lower() if len(current_dir) > root_len else ""
 
+        # Aggregator für folder_with_types (nur Ordner emittieren, die direkt passende Dateien enthalten!)
+        fwt_count = 0
+        fwt_size = 0
+        fwt_max_mtime = 0.0
+        fwt_cats = set()
+        fwt_cat_counts = {}
+        fwt_all_cloud_ph = True
+        fwt_has_audio = False
+        fwt_has_image = False
+        fwt_has_video = False
+
         try:
             with os.scandir(current_dir) as entries:
                 for entry in entries:
-                    if count >= max_results:
+                    if not folder_with_types and count >= max_results:
                         break
                     
                     try:
@@ -902,7 +1017,7 @@ def fast_search(
                         if dirname_lower.startswith('$') or dirname_lower in skip_dirs:
                             continue
                         full_entry_path = entry.path.lower()
-                        # Skip internal Windows/Program installation folders unless user explicitly searched inside them
+                        # Skip internal Windows/Program/Default-Profile folders unless user explicitly searched inside them
                         matched_sp = next((sp for sp in system_prefixes if full_entry_path.startswith(sp)), None)
                         if matched_sp and not any(sd.startswith(matched_sp) for sd in start_dirs_lower):
                             continue
@@ -910,8 +1025,12 @@ def fast_search(
                             continue
                         stack.append((entry.path, root_len))
 
+                        # Im Kombinationsmodus (z. B. Ordner + Audio) KEINE beliebigen leeren/fremden Ordner ausgeben!
+                        if folder_with_types:
+                            continue
+
                         # Ordner als Suchtreffer aufnehmen:
-                        # - Wenn 'folder' in der Kategorie-Auswahl enthalten ist (einzeln oder Mehrfachauswahl)
+                        # - Wenn nur 'folder' gewählt ist
                         # - Oder wenn 'all' (ohne custom_extensions) gewählt ist und nach Namen gesucht wird
                         #   oder ein einzelner spezifischer Ordner durchsucht wird (direkte Unterordner)
                         include_folder = False
@@ -920,7 +1039,7 @@ def fast_search(
                         elif is_all_cats and not custom_extensions and min_size_bytes is None and max_size_bytes is None:
                             if query_parts:
                                 include_folder = all(qp in dirname_lower for qp in query_parts)
-                            elif len(start_dirs) == 1 and os.path.normcase(current_dir) == os.path.normcase(start_dirs[0]) and len( current_dir ) > 3:
+                            elif len(start_dirs) == 1 and os.path.normcase(current_dir) == os.path.normcase(start_dirs[0]) and len(current_dir) > 3:
                                 include_folder = True
 
                         if include_folder:
@@ -936,16 +1055,7 @@ def fast_search(
                                 continue
 
                             norm_entry = os.path.normcase(os.path.abspath(entry.path))
-                            cloud_type = None
-                            if p_gdrive and norm_entry.startswith(p_gdrive):
-                                cloud_type = "gdrive"
-                            elif p_icloud and norm_entry.startswith(p_icloud):
-                                cloud_type = "icloud"
-                            elif p_personal and norm_entry.startswith(p_personal):
-                                cloud_type = "personal"
-                            elif p_business and norm_entry.startswith(p_business):
-                                cloud_type = "business"
-                            is_onedrive_type = cloud_type if cloud_type in ("personal", "business") else None
+                            cloud_type, is_onedrive_type = _classify_cloud(norm_entry)
 
                             if only_onedrive:
                                 if only_onedrive == "business" and is_onedrive_type != "business":
@@ -975,7 +1085,8 @@ def fast_search(
                                 "onedrive_type": is_onedrive_type,
                                 "cloud_type": cloud_type,
                                 "is_icloud": cloud_type == "icloud",
-                                "is_gdrive": cloud_type == "gdrive"
+                                "is_gdrive": cloud_type == "gdrive",
+                                "is_cloud_placeholder": bool(gd_drive_prefix and norm_entry.startswith(gd_drive_prefix)),
                             })
                             count += 1
                     else:
@@ -998,7 +1109,7 @@ def fast_search(
                         if allowed_exts is not None and ext not in allowed_exts:
                             continue
 
-                        # Stat
+                        # Stat (nur Metadaten — löst KEINEN Cloud-Download aus!)
                         try:
                             stat_res = entry.stat(follow_symlinks=False)
                             size = stat_res.st_size
@@ -1018,18 +1129,9 @@ def fast_search(
                         if modified_before_ts is not None and mtime > modified_before_ts:
                             continue
 
-                        # Cloud-Check (OneDrive vs iCloud)
+                        # Cloud-Check (OneDrive vs iCloud vs Google Drive)
                         norm_entry = os.path.normcase(os.path.abspath(entry.path))
-                        cloud_type = None
-                        if p_gdrive and norm_entry.startswith(p_gdrive):
-                            cloud_type = "gdrive"
-                        elif p_icloud and norm_entry.startswith(p_icloud):
-                            cloud_type = "icloud"
-                        elif p_personal and norm_entry.startswith(p_personal):
-                            cloud_type = "personal"
-                        elif p_business and norm_entry.startswith(p_business):
-                            cloud_type = "business"
-                        is_onedrive_type = cloud_type if cloud_type in ("personal", "business") else None
+                        cloud_type, is_onedrive_type = _classify_cloud(norm_entry)
 
                         if only_onedrive:
                             if only_onedrive == "business" and is_onedrive_type != "business":
@@ -1039,7 +1141,26 @@ def fast_search(
                             elif only_onedrive in (True, "any") and not is_onedrive_type:
                                 continue
 
+                        is_cloud_ph = is_cloud_placeholder_or_stream(entry.path, stat_res=stat_res, gdrive_prefix=gd_drive_prefix)
                         cat = get_file_category(ext)
+
+                        if folder_with_types:
+                            fwt_count += 1
+                            fwt_size += size
+                            if mtime > fwt_max_mtime:
+                                fwt_max_mtime = mtime
+                            fwt_cats.add(cat)
+                            fwt_cat_counts[cat] = fwt_cat_counts.get(cat, 0) + 1
+                            if not is_cloud_ph:
+                                fwt_all_cloud_ph = False
+                            if cat == "audio":
+                                fwt_has_audio = True
+                            elif cat == "image":
+                                fwt_has_image = True
+                            elif cat == "video":
+                                fwt_has_video = True
+                            continue
+
                         mtime_dt = datetime.fromtimestamp(mtime)
                         target_sub, cat_label = classify_for_seven_folder(filename, ext, is_dir=False)
 
@@ -1060,11 +1181,54 @@ def fast_search(
                             "onedrive_type": is_onedrive_type,
                             "cloud_type": cloud_type,
                             "is_icloud": cloud_type == "icloud",
-                            "is_gdrive": cloud_type == "gdrive"
+                            "is_gdrive": cloud_type == "gdrive",
+                            "is_cloud_placeholder": is_cloud_ph,
                         })
                         count += 1
         except (PermissionError, OSError):
             continue
+
+        # Im Kombinationsmodus (Ordner + Dateityp): GENAU 1 Ergebniszeile pro Ordner, der passende Dateien enthält!
+        if folder_with_types and fwt_count > 0 and count < max_results:
+            dir_clean = current_dir.rstrip("\\/")
+            dir_name = os.path.basename(dir_clean) or current_dir
+            parent_dir = os.path.dirname(dir_clean) if len(dir_clean) > 2 else ""
+            norm_dir = os.path.normcase(os.path.abspath(current_dir))
+            cloud_type, is_onedrive_type = _classify_cloud(norm_dir)
+            mtime_use = fwt_max_mtime or time.time()
+            mtime_dt = datetime.fromtimestamp(mtime_use)
+            target_sub, cat_label = classify_for_seven_folder(dir_name, "", is_dir=True)
+            type_labels = sorted({cat_label_map.get(c, c.upper()) for c in fwt_cats})
+            type_summary = ", ".join(type_labels) if type_labels else "Dateien"
+            results.append({
+                "name": dir_name,
+                "path": current_dir,
+                "folder": to_german_display_path(parent_dir) if parent_dir else "Dieser PC",
+                "ext": "ORDNER",
+                "category": "folder",
+                "category_label": f"Ordner mit {type_summary}",
+                "target_sub": target_sub,
+                "is_dir": True,
+                "is_type_folder": True,
+                "match_count": fwt_count,
+                "match_counts": dict(fwt_cat_counts),
+                "match_types": type_labels,
+                "has_audio": fwt_has_audio,
+                "has_image": fwt_has_image,
+                "has_video": fwt_has_video,
+                "size": fwt_size,
+                "size_formatted": format_size(fwt_size),
+                "modified": mtime_dt.isoformat(),
+                "modified_ts": mtime_use,
+                "modified_formatted": mtime_dt.strftime("%d.%m.%Y %H:%M"),
+                "is_onedrive": bool(is_onedrive_type),
+                "onedrive_type": is_onedrive_type,
+                "cloud_type": cloud_type,
+                "is_icloud": cloud_type == "icloud",
+                "is_gdrive": cloud_type == "gdrive",
+                "is_cloud_placeholder": bool(fwt_all_cloud_ph),
+            })
+            count += 1
 
     annotate_search_results_duplicates(results)
     return results
@@ -4197,9 +4361,11 @@ def get_rich_file_preview_info(path: str) -> dict:
                     e_is_dir = os.path.isdir(full_p)
                     e_stat = os.stat(full_p, follow_symlinks=False)
                     e_size = 0 if e_is_dir else e_stat.st_size
+                    e_cloud_ph = False if e_is_dir else is_cloud_placeholder_or_stream(full_p, stat_res=e_stat)
                 except Exception:
                     e_is_dir = False
                     e_size = 0
+                    e_cloud_ph = False
                 _, e_ext = os.path.splitext(e_name.lower())
                 e_cat = "folder" if e_is_dir else (
                     "audio" if e_ext in audio_exts else (
@@ -4221,6 +4387,7 @@ def get_rich_file_preview_info(path: str) -> dict:
                     "category": e_cat,
                     "size": e_size,
                     "size_formatted": "Ordner" if e_is_dir else format_size(e_size),
+                    "is_cloud_placeholder": e_cloud_ph,
                 })
             # Falls keine direkten Audio-Dateien, kurz 1 Ebene tiefer auf Musik prüfen (z. B. 1_Music)
             if audio_count == 0:
@@ -4246,6 +4413,14 @@ def get_rich_file_preview_info(path: str) -> dict:
         except Exception:
             info["kind"] = "text"
             info["text"] = "Ordnerinhalt konnte nicht gelesen werden."
+        return info
+
+    # Cloud-Platzhalter (iCloud / OneDrive Files-on-Demand / Google Drive Stream) NIEMALS automatisch herunterladen!
+    if not is_dir and is_cloud_placeholder_or_stream(path):
+        info["kind"] = "cloud_placeholder"
+        info["is_cloud_placeholder"] = True
+        info["badge"] = "Cloud (nur online)"
+        info["text"] = "Diese Datei ist nur in der Cloud abgelegt (kein automatischer Download)."
         return info
 
     if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".svg"}:

@@ -100,6 +100,43 @@
         <span id="header-version-tag">{{ version or 'v1.9.7' }}</span>
       </button>
 
+      <!-- Ansicht, 100%-Zoom & Lieblings-Standardansicht -->
+      <div class="relative inline-block" id="view-preset-wrap">
+        <button id="btn-view-preset-menu" type="button" onclick="toggleViewPresetPopover(event)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Zoom auf 100% zurücksetzen &amp; eigene Standardansicht speichern/laden">
+          <i class="fa-solid fa-sliders text-blue-400 text-[11px]"></i>
+          <span id="header-zoom-label">Ansicht · 100%</span>
+          <i class="fa-solid fa-chevron-down text-[9px] opacity-75"></i>
+        </button>
+        <div id="view-preset-popover" class="hidden absolute right-0 mt-1.5 w-80 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-3 z-50 text-xs space-y-2.5" onclick="event.stopPropagation()">
+          <!-- Zoom-Zeile -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-300">
+              <span>Zoom</span>
+              <span id="popover-zoom-pct" class="font-mono text-blue-400">100%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="stepAppZoom(-0.1)" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition" title="Verkleinern (−10%)">−</button>
+              <button type="button" onclick="setAppZoom(1.0)" class="flex-[1.5] py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold transition shadow-sm" title="Zoom auf exakt 100% zurücksetzen (Strg+0)">100%</button>
+              <button type="button" onclick="stepAppZoom(0.1)" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition" title="Vergrößern (+10%)">+</button>
+            </div>
+          </div>
+
+          <div class="border-t border-slate-800 pt-2 space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-300">
+              <span>Gespeicherte Ansichten (1–3)</span>
+              <span class="text-[10px] font-normal text-slate-400">dauerhaft in config.json</span>
+            </div>
+            <div id="view-presets-slots-list" class="space-y-1.5">
+              <!-- Dynamisch via renderViewPresetSlots() -->
+            </div>
+            <button type="button" onclick="resetToFactoryView()" class="w-full mt-1 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-medium flex items-center gap-2 transition text-left">
+              <i class="fa-solid fa-wand-magic-sparkles text-slate-400"></i>
+              <span>Werkseinstellung (100% &amp; Standardspalten)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- App komplett neu starten & alles zurücksetzen -->
       <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="App komplett neu starten, lokale Version aktualisieren &amp; Filter/Spalten/Cache zurücksetzen">
         <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
@@ -137,13 +174,13 @@
             <input 
               type="text" 
               id="search-query" 
-              placeholder="Datei- oder Ordnernamen eingeben (z.B. Rechnung, Serien, Hauskauf, 2026)..." 
+              placeholder="Suchbegriff ODER Ordnerpfad eingeben (z.B. Prince, Rechnung oder D:\Plex\Musik)..." 
               class="ui-main-input w-full pl-12 pr-10 py-2.5 bg-slate-950/70 border border-slate-700/80 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-base transition shadow-inner font-medium"
               onkeydown="if(event.key === 'Enter') { event.preventDefault(); executeSearch(); }"
             >
             <button 
               type="button"
-              onclick="document.getElementById('search-query').value = ''; document.getElementById('search-query').focus();" 
+              onclick="clearSearchQuery()" 
               class="ui-input-clear absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-300 transition" 
               title="Suchfeld leeren"
             >
@@ -163,18 +200,9 @@
           </button>
         </div>
 
-        <!-- Gespeicherte Suchen & Such-History -->
-        <div id="search-history-panel" class="hidden pt-3 space-y-2.5 border-t border-slate-800/60">
-          <!-- Gespeicherte Suchen (Wiederkehrende Datei-Suche) -->
-          <div id="saved-searches-row" class="hidden flex flex-wrap items-center gap-2">
-            <span class="ui-readout-label text-[11px] font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5 mr-1">
-              <i class="fa-solid fa-star text-indigo-400"></i>
-              <span>Gespeicherte Suchen:</span>
-            </span>
-            <div id="saved-searches-list" class="flex flex-wrap items-center gap-1.5"></div>
-          </div>
-
-          <!-- Such-History (Letzte Suchbegriffe – einzeilig kompakt) -->
+        <!-- Such-History (Favoriten & gespeicherte Suchen liegen gebündelt in der einen Favoriten-Leiste unten!) -->
+        <div id="search-history-panel" class="hidden pt-2.5 border-t border-slate-800/60">
+          <!-- Such-History (Letzte Suchbegriffe – einzeilig kompakt, per ★ in Favoriten anpinnbar) -->
           <div id="recent-searches-row" class="hidden flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto pb-0.5">
               <span class="ui-readout-label text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mr-1 shrink-0">
@@ -196,6 +224,85 @@
         </div>
       </div>
 
+      <!-- BEREICH 3: Suchbereich (kompakte Quellen-Auswahl ohne doppeltes Pfadfeld — aktiver Pfad steht unten in der Explorer-Leiste) -->
+      <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
+        <!-- Verstecktes Sync-Feld für den aktiven Suchpfad (volle Abwärtskompatibilität für Suche & Favoriten) -->
+        <input type="hidden" id="target-directory" value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)">
+
+        <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
+            <i class="fa-solid fa-compass text-indigo-400"></i>
+            <span>Suchbereich &amp; Favoriten:</span>
+          </span>
+          <span id="scope-active-readout" class="ui-readout-hint text-[11px] text-slate-400 font-semibold cursor-default">Aktiv: Ganzer PC</span>
+        </div>
+
+        <!-- Kompakte 1-Zeilen-Leiste: Haupt-Quellen links + Aktionen (inkl. Aktualisieren) rechts, alle exakt 36px hoch! -->
+        <div class="flex flex-wrap items-center gap-2" id="scope-selector-group">
+          <!-- 1. Ganzer PC -->
+          <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
+            <i class="fa-solid fa-laptop text-indigo-400 text-xs"></i>
+            <span class="font-bold">Ganzer PC</span>
+          </button>
+
+          <!-- 2. Nur Netzwerk -->
+          <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben">
+            <i class="fa-solid fa-network-wired text-emerald-400 text-xs"></i>
+            <span class="font-bold">Nur Netzwerk</span>
+          </button>
+
+          <!-- 3. Cloud-Quellen (OneDrive Privat, OneDrive Geschäft, iCloud Drive, Google Drive) — dynamisch via renderLocationShortcuts() -->
+          <div id="cloud-shortcuts" class="contents"></div>
+
+          <!-- Aktionsbuttons rechts (alle exakt 36px hoch) -->
+          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+            <button
+              type="button"
+              id="btn-scope-refresh"
+              onclick="dsmRefreshCurrentDir()"
+              class="ui-action-btn h-9 w-9 justify-center rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold flex items-center transition shadow-sm whitespace-nowrap"
+              title="Suche aktualisieren"
+            >
+              <i id="btn-scope-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
+              <span class="sr-only">Suche aktualisieren</span>
+            </button>
+
+            <button type="button" onclick="toggleAdvancedFilters()" title="Zusätzliche Filter (Endungen, Max. Größe)" class="ui-action-btn h-9 px-3 rounded-xl text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 transition whitespace-nowrap">
+              <i class="fa-solid fa-sliders"></i>
+              <span class="sr-only">Filter</span>
+              <i id="adv-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Schnell-Speicherort Buttons (Laufwerke, PC-Ordner & Cloud) -->
+        <div class="pt-2 border-t border-slate-800/60 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0" id="location-shortcuts">
+              <!-- Dynamisch via renderLocationShortcuts() (Laufwerke & PC-Ordner) -->
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <button type="button" id="btn-add-network" onclick="openAddNetworkModal()" class="ui-action-btn h-7 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)">
+                <i class="fa-solid fa-network-wired text-emerald-400"></i>
+                <span>Netzwerk-Pfad +</span>
+              </button>
+              <button type="button" id="btn-handoff-folder-seven" onclick="sendFolderToSevenFolder()" class="ui-action-btn h-7 px-2.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Aktuellen Ordner in 7-Ordner-Pro sortieren (startet 7-Ordner-Pro automatisch)">
+                <i class="fa-solid fa-folder-tree text-teal-400"></i>
+                <span>In 7-Ordner-Pro sortieren</span>
+              </button>
+            </div>
+          </div>
+          <!-- EINE gemeinsame Favoriten-Zeile für Ordner-Favoriten & gespeicherte Suchen -->
+          <div id="unified-favorites-row" class="hidden flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/50">
+            <span class="ui-readout-label text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1 mr-1 shrink-0 cursor-default">
+              <i class="fa-solid fa-star text-amber-400 text-[10px]"></i>
+              <span>Favoriten:</span>
+            </span>
+            <div id="unified-favorites-list" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- BEREICH 2: Dateityp-Schnellfilter -->
       <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
         <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
@@ -203,14 +310,14 @@
             <i class="fa-solid fa-filter text-indigo-400"></i>
             <span>Dateityp-Schnellfilter:</span>
           </label>
-          <span class="text-[11px] text-slate-400">Mehrfachauswahl möglich (z. B. Ordner + Audio + Bilder + Video)</span>
+          <span id="category-filter-hint" class="text-[11px] text-slate-400">Mehrfachauswahl möglich · Tipp: „Ordner“ + z. B. „Audio“ zeigt nur Ordner mit diesem Dateityp</span>
         </div>
         <div class="flex flex-wrap items-stretch w-full gap-1.5" id="category-filter-group">
           <button type="button" data-cat="all" onclick="setCategoryFilter('all', this)" class="cat-pill ui-action-btn active flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-center shadow-sm" title="Alle Dateitypen durchsuchen (setzt Mehrfachauswahl zurück)">
             <i class="fa-solid fa-layer-group"></i>
             <span>Alle</span>
           </button>
-          <button type="button" data-cat="folder" onclick="setCategoryFilter('folder', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-300 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Ordner / Verzeichnisse (kombinierbar mit Dateitypen)">
+          <button type="button" data-cat="folder" onclick="setCategoryFilter('folder', this)" class="cat-pill ui-action-btn flex-1 min-w-[65px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition text-amber-300 hover:bg-amber-500/10 border-slate-700/80 text-center shadow-sm" title="Ordner — einzeln: alle Ordner; kombiniert mit z. B. Audio, Bilder oder PDF: nur Ordner, die diese Dateien enthalten">
             <i class="fa-solid fa-folder text-amber-400"></i>
             <span>Ordner</span>
           </button>
@@ -269,105 +376,44 @@
         </div>
       </div>
 
-      <!-- BEREICH 3: Suchbereich (kompakte Quellen-Auswahl ohne doppeltes Pfadfeld — aktiver Pfad steht unten in der Explorer-Leiste) -->
-      <div class="glass-card ui-section-card rounded-2xl px-4 py-2.5 border border-slate-800/80 bg-slate-900/60 shadow-xl space-y-2">
-        <!-- Verstecktes Sync-Feld für den aktiven Suchpfad (volle Abwärtskompatibilität für Suche & Favoriten) -->
-        <input type="hidden" id="target-directory" value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)">
-
-        <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
-            <i class="fa-solid fa-compass text-indigo-400"></i>
-            <span>Suchbereich:</span>
-          </span>
-          <span class="ui-readout-hint text-[11px] text-slate-400 font-medium cursor-default">Quelle, Laufwerk oder Favorit wählen — der aktive Pfad steht direkt in der Explorer-Leiste</span>
-        </div>
-
-        <!-- Kompakte 1-Zeilen-Leiste: Haupt-Quellen links + Aktionen (inkl. Aktualisieren) rechts, alle exakt 36px hoch! -->
-        <div class="flex flex-wrap items-center gap-2" id="scope-selector-group">
-          <!-- 1. Ganzer PC -->
-          <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
-            <i class="fa-solid fa-laptop text-indigo-400 text-xs"></i>
-            <span class="font-bold">Ganzer PC</span>
-          </button>
-
-          <!-- 2. Nur OneDrive -->
-          <button type="button" id="scope-btn-onedrive" onclick="setSearchScope('onedrive')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="OneDrive Privat &amp; Geschäft">
-            <i class="fa-solid fa-cloud text-sky-400 text-xs"></i>
-            <span class="font-bold">Nur OneDrive</span>
-          </button>
-
-          <!-- 3. Nur Netzwerk -->
-          <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben">
-            <i class="fa-solid fa-network-wired text-emerald-400 text-xs"></i>
-            <span class="font-bold">Nur Netzwerk</span>
-          </button>
-
-          <!-- Aktionsbuttons rechts (alle exakt 36px hoch) -->
-          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-            <button
-              type="button"
-              id="btn-scope-refresh"
-              onclick="dsmRefreshCurrentDir()"
-              class="ui-action-btn h-9 px-3 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
-              title="Geladenen Ordner neu einlesen (neue/geänderte Dateien &amp; Cover sofort laden)"
-            >
-              <i id="btn-scope-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-              <span>Aktualisieren</span>
-            </button>
-
-            <button 
-              type="button" 
-              id="btn-add-network"
-              onclick="openAddNetworkModal()" 
-              class="ui-action-btn h-9 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
-              title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)"
-            >
-              <i class="fa-solid fa-network-wired text-emerald-400"></i>
-              <span>Netzwerk-Pfad +</span>
-            </button>
-
-            <button
-              type="button"
-              id="btn-handoff-folder-seven"
-              onclick="sendFolderToSevenFolder()"
-              class="ui-action-btn h-9 px-3 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap"
-              title="Aktuellen Ordner in 7-Ordner-Pro sortieren (startet 7-Ordner-Pro automatisch)"
-            >
-              <i class="fa-solid fa-folder-tree text-teal-400"></i>
-              <span>In 7-Ordner-Pro sortieren</span>
-            </button>
-
-            <button type="button" onclick="toggleAdvancedFilters()" class="ui-action-btn h-9 px-3 rounded-xl text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 transition whitespace-nowrap">
-              <i class="fa-solid fa-sliders"></i>
-              <span>Filter</span>
-              <i id="adv-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
-            </button>
-          </div>
-        </div>
-
-        <!-- Schnell-Speicherort Buttons & Gespeicherte Pfade -->
-        <div class="pt-2 border-t border-slate-800/60">
-          <div class="flex flex-wrap items-center gap-1.5" id="location-shortcuts">
-            <!-- Dynamisch via renderLocationShortcuts() -->
-          </div>
-        </div>
-      </div>
-
-      <!-- BEREICH 4: Zeit- & Größenfilter (standardmäßig kompakt eingeklappt, damit Suchergebnisse sofort sichtbar sind) -->
+      <!-- BEREICH 4: Größenfilter direkt 1-zeilig erreichbar + separater aufklappbarer Datumsfilter -->
       <div class="glass-card ui-section-card rounded-2xl px-4 py-2 border border-slate-800/80 bg-slate-900/60 shadow-xl">
-        <button type="button" id="btn-toggle-quick-filters" onclick="toggleQuickFiltersPanel()" class="ui-section-header w-full flex items-center justify-between gap-2 text-left cursor-pointer py-0.5">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-            <i class="fa-solid fa-calendar-days text-indigo-400"></i>
-            <span>Zeit- &amp; Größenfilter</span>
-            <span id="quick-filters-active-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600/20 text-blue-400 border border-blue-500/40 normal-case">Aktiv</span>
-          </span>
-          <span id="quick-filters-toggle-label" class="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-            <span>Aufklappen</span>
-            <i id="quick-filters-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
-          </span>
-        </button>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs" id="size-filter-bar">
+          <!-- Links: Dateigröße immer direkt 1-Klick erreichbar (OHNE Datumszeilen zu öffnen!) -->
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default shrink-0">
+              <i class="fa-solid fa-weight-scale text-indigo-400"></i>
+              <span>Dateigröße:</span>
+            </span>
+            <div class="fluent-date-box w-[160px]">
+              <span class="fluent-inline-prefix">Ab</span>
+              <input
+                type="text"
+                id="filter-min-size"
+                placeholder="z. B. 500 KB"
+                oninput="onMinSizeInput()"
+                onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
+                class="fluent-date-text"
+              >
+            </div>
+            <button type="button" data-size-preset="100 KB" onclick="toggleMinSizePreset('100 KB')" class="fluent-pill-btn ui-action-btn">&gt; 100 KB</button>
+            <button type="button" data-size-preset="500 KB" onclick="toggleMinSizePreset('500 KB')" class="fluent-pill-btn ui-action-btn">&gt; 500 KB</button>
+            <button type="button" data-size-preset="1 MB" onclick="toggleMinSizePreset('1 MB')" class="fluent-pill-btn ui-action-btn">&gt; 1 MB</button>
+            <button type="button" id="btn-clear-size-filter" onclick="clearAllQuickFilters()" class="hidden fluent-pill-btn ui-action-btn text-slate-400" title="Größen- &amp; Datumsfilter zurücksetzen">
+              <i class="fa-solid fa-xmark text-[10px] mr-1"></i>Zurücksetzen
+            </button>
+          </div>
 
-        <!-- Fluent Schnellfilter-Raster (Zeitraum, Änderungsdatum Von/Bis, Dateigröße) -->
+          <!-- Rechts: Separater Datumsfilter (standardmäßig eingeklappt!) -->
+          <button type="button" id="btn-toggle-quick-filters" onclick="toggleQuickFiltersPanel()" class="fluent-pill-btn ui-action-btn flex items-center gap-1.5 shrink-0" title="Datumsfilter (Zeitraum &amp; Von/Bis) ein- oder ausblenden">
+            <i class="fa-solid fa-calendar-days text-indigo-400"></i>
+            <span id="quick-filters-toggle-label">Datumsfilter</span>
+            <span id="quick-filters-active-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600/20 text-blue-500 border border-blue-500/40">Aktiv</span>
+            <i id="quick-filters-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
+          </button>
+        </div>
+
+        <!-- Ausklappbarer Datumsfilter (NUR Zeitraum & Änderungsdatum — komplett getrennt von Dateigröße!) -->
         <div id="fluent-quick-filters" class="hidden space-y-2 text-xs pt-2.5 mt-2 border-t border-slate-800/60">
           <!-- Zeile 1: Zeitraum -->
           <div class="flex flex-wrap items-center gap-2">
@@ -421,25 +467,6 @@
             <button type="button" onclick="clearAllQuickFilters()" class="fluent-pill-btn ui-action-btn" title="Alle Datums-, Größen- und Zusatzfilter zurücksetzen">
               Filter leeren
             </button>
-          </div>
-
-          <!-- Zeile 3: Dateigröße -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="w-[112px] shrink-0 font-bold text-slate-300 cursor-default">Dateigröße:</span>
-            <div class="fluent-date-box w-[180px]">
-              <span class="fluent-inline-prefix">Ab</span>
-              <input
-                type="text"
-                id="filter-min-size"
-                placeholder="z. B. 500 KB"
-                oninput="onMinSizeInput()"
-                onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
-                class="fluent-date-text"
-              >
-            </div>
-            <button type="button" data-size-preset="100 KB" onclick="toggleMinSizePreset('100 KB')" class="fluent-pill-btn ui-action-btn">&gt; 100 KB</button>
-            <button type="button" data-size-preset="500 KB" onclick="toggleMinSizePreset('500 KB')" class="fluent-pill-btn ui-action-btn">&gt; 500 KB</button>
-            <button type="button" data-size-preset="1 MB" onclick="toggleMinSizePreset('1 MB')" class="fluent-pill-btn ui-action-btn">&gt; 1 MB</button>
           </div>
         </div>
 
@@ -580,8 +607,8 @@
       <div id="results-container" class="space-y-4">
         <div id="results-split-layout" class="flex items-start">
           <div id="results-left-col" class="flex-1 min-w-[260px] flex flex-col gap-2">
-            <!-- Explorer-Ordner-Navigationsleiste (übernommen aus Dokumenten-Suche Pro Web) -->
-            <div id="explorer-nav-bar" class="hidden dsm-explorer-bar rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-lg px-3 py-2 flex flex-col gap-2">
+            <!-- Explorer-Ordner-Navigationsleiste (immer 1:1 gekoppelt mit Suchbereich & Favoriten) -->
+            <div id="explorer-nav-bar" class="dsm-explorer-bar rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-lg px-3 py-2 flex flex-col gap-2">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button id="btn-nav-back" type="button" onclick="dsmNavHistory(-1)" disabled class="dsm-nav-arrow" title="Zurück zum vorherigen Ordner">
                   <i class="fa-solid fa-arrow-left"></i>
@@ -592,19 +619,23 @@
                 <button id="btn-nav-up" type="button" onclick="dsmNavUp()" disabled class="dsm-nav-arrow" title="Eine Ordnerebene nach oben">
                   <i class="fa-solid fa-arrow-up"></i>
                 </button>
-                <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" title="Klicke auf einen Ordner im Pfad zum Wechseln"></div>
+                <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" onclick="dsmHandleBreadcrumbBgClick(event)" title="Ordner im Pfad anklicken zum Wechseln — oder freien Bereich / Stift klicken zum Eintippen"></div>
                 <input
                   type="text"
                   id="dsm-inline-path-input"
                   class="hidden flex-1 min-w-[160px] h-8 px-2.5 rounded-lg border border-blue-500 bg-slate-950 text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40"
                   placeholder="Pfad eingeben (z. B. D:\Plex\Musik) + Enter…"
                   onkeydown="dsmHandleInlinePathKey(event)"
-                  onblur="dsmCloseInlinePathEdit()"
+                  onblur="dsmScheduleCloseInlinePathEdit()"
                 >
-                <button id="btn-nav-edit-path" type="button" onclick="dsmToggleInlinePathEdit()" class="dsm-addr-btn" title="Pfad manuell eingeben oder einfügen">
+                <button id="btn-nav-apply-path" type="button" onmousedown="event.preventDefault()" onclick="dsmCommitInlinePathEdit()" class="hidden dsm-addr-btn dsm-addr-btn-apply" title="Eingegebenen Pfad sofort öffnen (Enter)">
+                  <i class="fa-solid fa-check text-[11px]"></i>
+                  <span>Öffnen</span>
+                </button>
+                <button id="btn-nav-edit-path" type="button" onmousedown="event.preventDefault()" onclick="dsmToggleInlinePathEdit()" class="dsm-addr-btn" title="Pfad direkt eingeben oder einfügen">
                   <i class="fa-solid fa-pen text-[11px]"></i>
                 </button>
-                <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Aktuellen Ordner neu einlesen (neue oder geänderte Dateien &amp; Cover sofort laden)">
+                <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Ordner aktualisieren">
                   <i id="btn-nav-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
                   <span>Aktualisieren</span>
                 </button>
@@ -612,23 +643,23 @@
                   <i class="fa-regular fa-folder-open text-amber-400"></i>
                   <span>Explorer</span>
                 </button>
-                <button id="btn-nav-copy-path" type="button" onclick="dsmCopyCurrentDirPath()" class="dsm-addr-btn" title="Aktuellen Ordnerpfad kopieren">
+                <button id="btn-nav-copy-path" type="button" onclick="dsmCopyCurrentDirPath()" class="dsm-addr-btn" title="Aktuellen Ordnerpfad in die Zwischenablage kopieren">
                   <i class="fa-regular fa-copy"></i>
-                  <span>Pfad</span>
+                  <span>Kopieren</span>
                 </button>
-                <button id="btn-nav-save-fav" type="button" onclick="dsmSaveCurrentDirAsFavorite()" class="dsm-addr-btn" title="Aktuellen Ordner als festen Favoriten-Button im Suchbereich speichern (z. B. OneDrive \ 1_Music)">
+                <button id="btn-nav-save-fav" type="button" onclick="dsmSaveCurrentDirAsFavorite()" class="dsm-addr-btn" title="Aktuellen Ordner als Favorit speichern (z. B. OneDrive \ 1_Music)">
                   <i class="fa-solid fa-star text-amber-400"></i>
-                  <span>Ordner-Favorit</span>
+                  <span>Favorit</span>
                 </button>
               </div>
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
             </div>
 
-            <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Doppelklick-Optimalbreite, Höhe passt sich Inhalt an) -->
+            <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Auto-Fit ohne unnötigen seitlichen Scrollbalken!) -->
             <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden flex flex-col" style="max-height: calc(100vh - 190px); height: auto;">
               <!-- Album- / Foto-Diashow-Banner direkt über der Liste -->
               <div id="results-media-banner" class="hidden dsm-media-banner shrink-0"></div>
-              <div class="flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+              <div id="results-table-scroll" class="flex-1 min-h-0 overflow-x-auto overflow-y-auto pb-1">
                 <table class="w-full text-left text-xs seven-parity-table" style="border-collapse: separate; border-spacing: 0; table-layout: fixed;">
                   <colgroup id="results-colgroup"></colgroup>
                   <thead id="results-thead" class="sticky top-0 z-20">
@@ -1828,6 +1859,15 @@
           <label class="block text-slate-400 font-medium mb-1">Pfad zum geschäftlichen OneDrive / SharePoint:</label>
           <input type="text" id="input-business-onedrive" placeholder="C:\Users\01\OneDrive - FirmenName" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-xs">
           <span class="text-[10px] text-slate-500 block mt-1">Hier den lokalen Pfad Ihres Geschäfts-OneDrive (z.B. Microsoft 365 Business) eintragen.</span>
+        </div>
+        <div class="rounded-xl border border-purple-500/30 bg-purple-500/10 p-3 space-y-1 text-[11px] text-slate-300">
+          <div class="font-bold text-purple-300">So meldest du dich bei OneDrive Geschäft an:</div>
+          <ol class="list-decimal pl-4 space-y-0.5">
+            <li>Windows-Taskleiste: OneDrive-Wolke (unten rechts) anklicken → ⚙ <b>Einstellungen</b> → <b>Konto</b> → <b>Konto hinzufügen</b>.</li>
+            <li>Mit dem <b>Geschäfts- oder Schulkonto</b> (Firmen-E-Mail) anmelden und den Ordner wählen.</li>
+            <li>Danach erscheint ein Ordner wie <span class="font-mono">C:\Users\01\OneDrive - Firmenname</span> — diesen Pfad oben eintragen und speichern.</li>
+          </ol>
+          <div class="text-slate-400">Die Suchmaschine liest nur den lokal synchronisierten Ordner; die Anmeldung selbst macht der Windows-OneDrive-Client.</div>
         </div>
       </div>
 

@@ -2356,8 +2356,20 @@ html.light .dsm-media-banner {
 }
 .dsm-banner-img.is-gif {
   background: #ffffff;
-  object-fit: contain;
-  padding: 2px;
+  object-fit: cover;
+  padding: 0;
+}
+.dsm-banner-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 28px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.22);
 }
 .dsm-banner-title {
   font-size: 14.5px;
@@ -3091,3 +3103,110 @@ html.light #dsm-inline-path-input {
   border-color: #2563eb !important;
   color: #0f172a !important;
 }
+
+/* V1.9.8: Aktive Markierung für gekoppelte Suchbereich- & Favoriten-Chips + Öffnen-Button */
+.dsm-breadcrumbs {
+  cursor: text;
+}
+.dsm-addr-btn-apply {
+  background-color: #2563eb !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+}
+.dsm-addr-btn-apply:hover {
+  background-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+.dsm-addr-btn-apply i {
+  color: #ffffff !important;
+}
+html.light #scope-active-readout {
+  color: #1d4ed8 !important;
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 700 !important;
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.light #unified-favorites-row {
+  border-top-color: #e2e8f0 !important;
+}
+html.light #unified-favorites-list .fav-chip-folder {
+  background-color: #fffbeb !important;
+  border: 1px solid #fcd34d !important;
+}
+html.light #unified-favorites-list .fav-chip-folder button:first-child {
+  color: #92400e !important;
+}
+html.light #unified-favorites-list .fav-chip-folder:hover {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+}
+html.light #unified-favorites-list .fav-chip-search {
+  background-color: #eef2ff !important;
+  border: 1px solid #c7d2fe !important;
+}
+html.light #unified-favorites-list .fav-chip-search button:first-child {
+  color: #3730a3 !important;
+}
+html.light #unified-favorites-list .fav-chip-search:hover {
+  background-color: #e0e7ff !important;
+  border-color: #818cf8 !important;
+}
+html.light .loc-btn.is-active-loc,
+html.light .loc-chip-wrap.is-active-loc,
+html.light #unified-favorites-list .loc-chip-wrap.is-active-loc,
+html.light #location-shortcuts .loc-chip-wrap.is-active-loc {
+  background-color: #dbeafe !important;
+  border: 2px solid #2563eb !important;
+  color: #1e40af !important;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22) !important;
+}
+html.light .loc-chip-wrap.is-active-loc button:first-child,
+html.light #unified-favorites-list .loc-chip-wrap.is-active-loc button:first-child,
+html.light .loc-btn.is-active-loc span {
+  color: #1e40af !important;
+  font-weight: 800 !important;
+}
+html.dark .loc-btn.is-active-loc,
+html.dark .loc-chip-wrap.is-active-loc,
+body:not(.light) .loc-btn.is-active-loc,
+body:not(.light) .loc-chip-wrap.is-active-loc {
+  background-color: rgba(37, 99, 235, 0.28) !important;
+  border: 2px solid #60a5fa !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35) !important;
+}
+
+/* V1.9.8: Cloud-Quellen in der oberen Quellen-Zeile (einheitlich 36px) */
+#cloud-shortcuts > .loc-btn { height: 36px; padding: 0 12px; border-radius: 12px; font-size: 12px; }
+#cloud-shortcuts > .loc-chip-wrap { height: 36px; border-radius: 12px; align-items: center; }
+#cloud-shortcuts > .loc-chip-wrap > button { height: 100%; font-size: 12px; }
+#cloud-shortcuts > .loc-chip-wrap > button:first-child { padding: 0 8px; display: inline-flex; align-items: center; }
+
+
+/* V1.9.8: Light-Fluent Styling für Ansicht-/Zoom-Menü */
+html.light #btn-view-preset-menu { background-color: #ffffff !important; border: 1px solid #cbd5e1 !important; color: #0f172a !important; }
+html.light #btn-view-preset-menu:hover { background-color: #f8fafc !important; border-color: #2563eb !important; }
+html.light #view-preset-popover { background-color: #ffffff !important; border: 1px solid #cbd5e1 !important; color: #0f172a !important; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14) !important; }
+html.light #view-preset-popover .border-slate-800 { border-color: #e2e8f0 !important; }
+html.light #view-preset-popover .text-slate-300 { color: #334155 !important; }
+html.light #view-preset-popover button.bg-slate-800 { background-color: #f8fafc !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.light #view-preset-popover button.bg-slate-800:hover { background-color: #e2e8f0 !important; }
+html.light #btn-apply-default-view { background-color: #eff6ff !important; border-color: #93c5fd !important; color: #1d4ed8 !important; }
+html.light #btn-apply-default-view:hover { background-color: #dbeafe !important; }
+html.light #btn-save-default-view { background-color: #fffbeb !important; border-color: #fcd34d !important; color: #92400e !important; }
+html.light #btn-save-default-view:hover { background-color: #fef3c7 !important; }
+
+
+html.light #view-preset-popover .view-slot-load-btn:not(:disabled) { background-color: #eff6ff !important; border-color: #93c5fd !important; color: #1d4ed8 !important; }
+html.light #view-preset-popover .view-slot-load-btn:not(:disabled):hover { background-color: #dbeafe !important; border-color: #2563eb !important; }
+html.light #view-preset-popover .view-slot-load-btn:disabled { background-color: #f8fafc !important; border-color: #e2e8f0 !important; color: #94a3b8 !important; }
+html.light #view-preset-popover .view-slot-save-btn { background-color: #fffbeb !important; border-color: #fcd34d !important; color: #92400e !important; }
+html.light #view-preset-popover .view-slot-save-btn:hover { background-color: #fef3c7 !important; border-color: #f59e0b !important; }
+
