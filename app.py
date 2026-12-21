@@ -48,6 +48,14 @@ def _is_remote_request() -> bool:
     return addr not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "")
 
 
+@app.route("/apple-touch-icon.png")
+@app.route("/apple-touch-icon-precomposed.png")
+def apple_touch_icon_route():
+    static_root = app.static_folder or os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+    icon_name = "apple-touch-icon.png" if os.path.exists(os.path.join(static_root, "apple-touch-icon.png")) else "app_icon.png"
+    return send_from_directory(static_root, icon_name, mimetype="image/png")
+
+
 @app.route("/")
 def index():
     try:
@@ -727,7 +735,16 @@ def download_file_route():
     if not path or not os.path.exists(path):
         return abort(404, "File not found")
     filename = os.path.basename(path)
-    return send_file(path, as_attachment=True, download_name=filename)
+    # application/octet-stream + nosniff zwingt iOS/iPadOS Safari zum echten Download-Dialog ("Laden?"),
+    # statt die PDF im selben Fenster zu öffnen und die App zu verlassen!
+    resp = send_file(
+        path,
+        mimetype="application/octet-stream",
+        as_attachment=True,
+        download_name=filename,
+    )
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @app.route("/api/view-file", methods=["GET"])

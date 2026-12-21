@@ -33,17 +33,39 @@ function _applyRemoteClientModeUI() {
   }
 }
 
-function downloadFileOnDevice(path) {
+async function downloadFileOnDevice(path) {
   if (!path) return;
+  const filename = path.split(/[\\/]/).pop() || 'datei';
   const url = '/api/download?path=' + encodeURIComponent(path);
+
+  // Auf HTTPS / unterstützten iOS-Kontexten direkt den nativen iOS-Teilen-/„In Dateien sichern“-Dialog öffnen (Ordnerwahl!)
+  if (window.isSecureContext && navigator.share && navigator.canShare) {
+    try {
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+
+  // Über WLAN-HTTP: Echter Attachment-Download (application/octet-stream + nosniff) ->
+  // Safari zeigt „Laden?“ ohne die PDF zu öffnen und bleibt direkt in der App!
   const a = document.createElement('a');
   a.href = url;
-  a.download = '';
+  a.download = filename;
+  a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => a.remove(), 800);
-  showToast('⬇️ Download gestartet…', 'info');
+  setTimeout(() => a.remove(), 1000);
+  showToast('⬇️ Download gestartet (bleibt in der App — Speicherort in Safari unter ↓ → Teilen → „In Dateien sichern“ wählbar)', 'info');
 }
 
 function openFileOnRemoteDevice(path) {

@@ -1,0 +1,20 @@
+{
+  "name": "Datei-Suchmaschine Pro",
+  "short_name": "Suchmaschine",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/static/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/app_icon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

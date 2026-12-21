@@ -454,6 +454,14 @@ async function main() {
       const cd = (viewRes.headers.get('content-disposition') || '').toLowerCase();
       assert(!cd.includes('attachment'), `PDF darf nicht als attachment erzwungen werden, bekam: ${cd}`);
 
+      // 1b) Backend /api/download prüft echten iOS-Download-Zwang (application/octet-stream + attachment + nosniff -> öffnet PDF NICHT im selben Fenster!)
+      const dlRes = await fetch(`${lanUrl}/api/download?path=${encodeURIComponent(pdfFile)}`);
+      assert(dlRes.status === 200, `/api/download HTTP ${dlRes.status} erwartet 200`);
+      const dlCt = (dlRes.headers.get('content-type') || '').toLowerCase();
+      const dlCd = (dlRes.headers.get('content-disposition') || '').toLowerCase();
+      const dlNoSniff = (dlRes.headers.get('x-content-type-options') || '').toLowerCase();
+      assert(dlCt.includes('application/octet-stream') && dlCd.includes('attachment') && dlNoSniff === 'nosniff', `Download-Header unsicher für iOS Safari: ct=${dlCt}, cd=${dlCd}, nosniff=${dlNoSniff}`);
+
       // 2) Backend /api/open-file über LAN-IP darf NICHT am PC starten, sondern liefert remote_open=true!
       if (lanIp !== '127.0.0.1') {
         const openRes = await fetch(`${lanUrl}/api/open-file`, {
