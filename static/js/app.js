@@ -1906,10 +1906,31 @@ function _saveColumnLayout() {
 function toggleColumnPickerPopover(ev) {
   if (ev) ev.stopPropagation();
   const pop = document.getElementById('column-picker-popover');
+  const wrap = document.getElementById('column-picker-wrap');
   if (!pop) return;
   const opening = pop.classList.contains('hidden');
   pop.classList.toggle('hidden', !opening);
-  if (opening) renderColumnPickerList();
+  if (opening) {
+    renderColumnPickerList();
+    // Dynamisch im sichtbaren Bereich halten (nie links oder rechts abgeschnitten, auch auf iPhone Hochkant!)
+    pop.style.left = '';
+    pop.style.right = '';
+    pop.style.maxWidth = `${Math.max(200, window.innerWidth - 20)}px`;
+    requestAnimationFrame(() => {
+      const r = pop.getBoundingClientRect();
+      const wrapR = wrap ? wrap.getBoundingClientRect() : null;
+      if (r.left < 10) {
+        pop.style.right = 'auto';
+        const shift = wrapR ? Math.max(0, 10 - wrapR.left) : 0;
+        pop.style.left = `${shift}px`;
+      }
+      const r2 = pop.getBoundingClientRect();
+      if (r2.right > window.innerWidth - 10) {
+        pop.style.left = 'auto';
+        pop.style.right = '0px';
+      }
+    });
+  }
 }
 
 function renderColumnPickerList() {
@@ -7271,6 +7292,270 @@ function dsmStepPreview(delta) {
 
 let _dsmPreviewKind = '';
 let _dsmPdfState = { path: '', doc: null, pageNum: 1, rotation: 0 };
+let _dsmPdfZoomCtrl = null;
+let _dsmFsHudTimer = 0;
+
+function _dsmPokeFsHud(delayMs = 2000) {
+  const wrap = document.getElementById('dsm-fs-exit-fab-wrap');
+  const pager = document.getElementById('dsm-pdf-pager');
+  const pane = document.getElementById('preview-pane');
+  const isFs = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
+  clearTimeout(_dsmFsHudTimer);
+  if (wrap) wrap.classList.remove('dsm-fs-hud-faded');
+  if (pager) pager.classList.remove('dsm-fs-hud-faded');
+  if (isFs) {
+    _dsmFsHudTimer = setTimeout(() => {
+      const pNow = document.getElementById('preview-pane');
+      if (pNow && pNow.classList.contains('dsm-fullscreen')) {
+        const wNow = document.getElementById('dsm-fs-exit-fab-wrap');
+        const pgNow = document.getElementById('dsm-pdf-pager');
+        if (wNow) wNow.classList.add('dsm-fs-hud-faded');
+        if (pgNow) pgNow.classList.add('dsm-fs-hud-faded');
+      }
+    }, delayMs);
+  }
+}
+
+function _dsmBindPdfZoomPan(stage, canvas) {
+  if (_dsmPdfZoomCtrl && typeof _dsmPdfZoomCtrl.destroy === 'function') {
+    _dsmPdfZoomCtrl.destroy();
+    _dsmPdfZoomCtrl = null;
+  }
+  const frame = canvas.closest('.preview-media-frame') || stage;
+  frame.style.touchAction = 'none';
+  frame.style.overflow = 'hidden';
+  frame.style.position = 'relative';
+  canvas.style.transformOrigin = 'center center';
+  canvas.style.willChange = 'transform';
+
+  let scale = 1, tx = 0, ty = 0;
+  let mode = ''; // 'pan' | 'pinch'
+  let startX = 0, startY = 0, baseTx = 0, baseTy = 0;
+  let pinchStartDist = 1, pinchStartScale = 1, pinchMidX = 0, pinchMidY = 0;
+  let movedDist = 0, lastTapTs = 0;
+  let badgeTimer = 0;
+
+  let zBadge = document.getElementById('dsm-pdf-zoom-badge');
+  if (!zBadge) {
+    zBadge = document.createElement('div');
+    zBadge.id = 'dsm-pdf-zoom-badge';
+    zBadge.className = 'dsm-pdf-zoom-badge is-hidden';
+    zBadge.onclick = (e) => { e.stopPropagation(); resetZoom(); };
+    stage.appendChild(zBadge);
+  }
+
+  const showZoomBadge = () => {
+    if (!zBadge) return;
+    if (scale <= 1.02) {
+      zBadge.classList.add('is-hidden');
+      return;
+    }
+    zBadge.textContent = `${Math.round(scale * 100)}% · ↺`;
+    zBadge.classList.remove('is-hidden');
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => {
+      if (zBadge) zBadge.classList.add('is-hidden');
+    }, 1600);
+  };
+
+  const clampPan = () => {
+    if (scale <= 1.01) {
+      tx = 0;
+      ty = 0;
+      return;
+    }
+    const baseW = parseFloat(canvas.style.width) || canvas.clientWidth || 300;
+    const baseH = parseFloat(canvas.style.height) || canvas.clientHeight || 300;
+    const fw = frame.clientWidth || 300;
+    const fh = frame.clientHeight || 300;
+    const maxX = Math.max(0, (baseW * scale - fw) / 2 + 40);
+    const maxY = Math.max(0, (baseH * scale - fh) / 2 + 40);
+    tx = Math.max(-maxX, Math.min(maxX, tx));
+    ty = Math.max(-maxY, Math.min(maxY, ty));
+  };
+
+  const apply = (smooth = false) => {
+    clampPan();
+    canvas.style.transition = smooth ? 'transform 0.16s ease-out' : 'none';
+    canvas.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+    canvas.dataset.zoomScale = String(Math.round(scale * 100));
+    canvas.style.cursor = scale > 1.02 ? 'grab' : 'default';
+    showZoomBadge();
+  };
+
+  const resetZoom = () => {
+    scale = 1;
+    tx = 0;
+    ty = 0;
+    apply(true);
+  };
+
+  const zoomAt = (nextScale, clientX, clientY, smooth = false) => {
+    const clamped = Math.max(1, Math.min(6, nextScale));
+    const rect = frame.getBoundingClientRect();
+    const ox = clientX - (rect.left + rect.width / 2);
+    const oy = clientY - (rect.top + rect.height / 2);
+    const ratio = clamped / scale;
+    tx = ox - (ox - tx) * ratio;
+    ty = oy - (oy - ty) * ratio;
+    scale = clamped;
+    apply(smooth);
+  };
+
+  const _touchDist = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+  const onTouchStart = (e) => {
+    if (e.target && e.target.closest && e.target.closest('button, .dsm-pdf-pager, #dsm-fs-exit-fab-wrap')) return;
+    movedDist = 0;
+    if (e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      mode = 'pinch';
+      pinchStartDist = Math.max(10, _touchDist(e.touches[0], e.touches[1]));
+      pinchStartScale = scale;
+      pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      baseTx = tx;
+      baseTy = ty;
+    } else if (e.touches.length === 1) {
+      mode = 'pan';
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      baseTx = tx;
+      baseTy = ty;
+      if (scale > 1.02 && e.cancelable) e.preventDefault();
+    }
+  };
+
+  const onTouchMove = (e) => {
+    if (mode === 'pinch' && e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const dist = _touchDist(e.touches[0], e.touches[1]);
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const nextScale = Math.max(1, Math.min(6, pinchStartScale * (dist / pinchStartDist)));
+      const rect = frame.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const ratio = nextScale / pinchStartScale;
+      tx = (midX - cx) - ((pinchMidX - cx) - baseTx) * ratio;
+      ty = (midY - cy) - ((pinchMidY - cy) - baseTy) * ratio;
+      scale = nextScale;
+      movedDist = 99;
+      apply(false);
+    } else if (mode === 'pan' && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      movedDist = Math.max(movedDist, Math.hypot(dx, dy));
+      if (scale > 1.02) {
+        if (e.cancelable) e.preventDefault();
+        tx = baseTx + dx;
+        ty = baseTy + dy;
+        apply(false);
+      }
+    }
+  };
+
+  const onTouchEnd = (e) => {
+    if (e.touches.length === 1 && mode === 'pinch') {
+      // Sanft von 2-Finger-Pinch auf 1-Finger-Pan übergeben
+      mode = 'pan';
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      baseTx = tx;
+      baseTy = ty;
+      return;
+    }
+    if (e.touches.length === 0) {
+      if (mode === 'pan' && movedDist < 10) {
+        const now = Date.now();
+        const ch = (e.changedTouches && e.changedTouches[0]) || { clientX: startX, clientY: startY };
+        if (now - lastTapTs < 290) {
+          lastTapTs = 0;
+          if (scale > 1.2) resetZoom();
+          else zoomAt(2.5, ch.clientX, ch.clientY, true);
+        } else {
+          lastTapTs = now;
+          // Einzeltipp blendet im Vollbild "Drehen" & "Verkleinern" kurz wieder ein!
+          const wrap = document.getElementById('dsm-fs-exit-fab-wrap');
+          if (wrap && wrap.classList.contains('dsm-fs-hud-faded')) {
+            _dsmPokeFsHud(2500);
+          } else if (wrap) {
+            wrap.classList.add('dsm-fs-hud-faded');
+          }
+        }
+      }
+      mode = '';
+    }
+  };
+
+  // Mausrad-Zoom & Maus-Pan am PC / iPad mit Maus
+  let mouseDown = false;
+  const onWheel = (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.18 : 0.85;
+    zoomAt(scale * factor, e.clientX, e.clientY, false);
+  };
+  const onMouseDown = (e) => {
+    if (e.button !== 0 || scale <= 1.02) return;
+    mouseDown = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    baseTx = tx;
+    baseTy = ty;
+    canvas.style.cursor = 'grabbing';
+  };
+  const onMouseMove = (e) => {
+    if (!mouseDown) return;
+    tx = baseTx + (e.clientX - startX);
+    ty = baseTy + (e.clientY - startY);
+    apply(false);
+  };
+  const onMouseUp = () => {
+    mouseDown = false;
+    canvas.style.cursor = scale > 1.02 ? 'grab' : 'default';
+  };
+  const onClickFrame = (e) => {
+    if (e.target && e.target.closest && e.target.closest('button, .dsm-pdf-pager, #dsm-fs-exit-fab-wrap')) return;
+    const pane = document.getElementById('preview-pane');
+    if (pane && pane.classList.contains('dsm-fullscreen')) {
+      _dsmPokeFsHud(2500);
+    }
+  };
+  const onDblClick = (e) => {
+    if (scale > 1.2) resetZoom();
+    else zoomAt(2.4, e.clientX, e.clientY, true);
+  };
+
+  frame.addEventListener('touchstart', onTouchStart, { passive: false });
+  frame.addEventListener('touchmove', onTouchMove, { passive: false });
+  frame.addEventListener('touchend', onTouchEnd, { passive: true });
+  frame.addEventListener('wheel', onWheel, { passive: false });
+  frame.addEventListener('mousedown', onMouseDown);
+  frame.addEventListener('click', onClickFrame);
+  frame.addEventListener('dblclick', onDblClick);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+
+  apply(false);
+  _dsmPdfZoomCtrl = {
+    reset: resetZoom,
+    zoomAt,
+    getState: () => ({ scale, tx, ty }),
+    destroy: () => {
+      clearTimeout(badgeTimer);
+      frame.removeEventListener('touchstart', onTouchStart);
+      frame.removeEventListener('touchmove', onTouchMove);
+      frame.removeEventListener('touchend', onTouchEnd);
+      frame.removeEventListener('wheel', onWheel);
+      frame.removeEventListener('mousedown', onMouseDown);
+      frame.removeEventListener('click', onClickFrame);
+      frame.removeEventListener('dblclick', onDblClick);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    }
+  };
+  return _dsmPdfZoomCtrl;
+}
 
 async function dsmStepPdfPage(delta) {
   if (!_dsmPdfState.doc) return;
@@ -7281,6 +7566,7 @@ async function dsmStepPdfPage(delta) {
   const stage = document.getElementById('preview-pane-stage');
   const badgeEl = document.getElementById('preview-pane-badge');
   await _dsmRenderPdfCurrentPage(stage, badgeEl);
+  _dsmPokeFsHud(2200);
 }
 
 async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
@@ -7296,21 +7582,29 @@ async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
   const page = await pdfDoc.getPage(pageNum);
   const canvas = document.getElementById('preview-pdf-canvas');
   if (!canvas || !stage) return;
-  const boxW = Math.max(160, stage.clientWidth - 20);
-  const boxH = Math.max(160, stage.clientHeight - (pdfDoc.numPages > 1 ? 58 : 20));
+  const boxW = Math.max(160, stage.clientWidth - 16);
+  const boxH = Math.max(160, stage.clientHeight - (pdfDoc.numPages > 1 ? 52 : 16));
   const totalRot = ((page.rotate || 0) + (_dsmPdfState.rotation || 0)) % 360;
   const vp0 = page.getViewport({ scale: 1, rotation: totalRot });
   const fitScale = Math.min(boxW / vp0.width, boxH / vp0.height);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const vp = page.getViewport({ scale: Math.max(0.2, fitScale * dpr), rotation: totalRot });
+  // Höhere Render-Schärfe für glasklares 2-Finger-Hineinzoomen auf technischen Zeichnungen (sicher begrenzt für iOS Safari!)
+  let renderScale = Math.max(0.2, fitScale * Math.min(3.0, Math.max(2.0, (window.devicePixelRatio || 1) * 1.4)));
+  const estPixels = (vp0.width * renderScale) * (vp0.height * renderScale);
+  if (estPixels > 8500000) {
+    renderScale *= Math.sqrt(8500000 / estPixels);
+  }
+  const vp = page.getViewport({ scale: renderScale, rotation: totalRot });
+  const cssW = Math.max(1, Math.floor(vp0.width * fitScale));
+  const cssH = Math.max(1, Math.floor(vp0.height * fitScale));
   canvas.width = Math.max(1, Math.floor(vp.width));
   canvas.height = Math.max(1, Math.floor(vp.height));
-  canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
-  canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
   canvas.dataset.rotation = String(_dsmPdfState.rotation || 0);
   canvas.dataset.pdfPage = String(pageNum);
   const ctx2d = canvas.getContext('2d');
   await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
+  _dsmBindPdfZoomPan(stage, canvas);
 
   // Bei mehrseitigen PDFs klare eigene Seiten-Steuerung unten einblenden (klar getrennt von "Datei X/Y" oben!)
   let pager = document.getElementById('dsm-pdf-pager');
@@ -7336,17 +7630,22 @@ async function dsmRotatePreview(delta = 90) {
   if (_dsmPreviewKind === 'pdf' && _dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
     _dsmPdfState.rotation = ((_dsmPdfState.rotation || 0) + delta + 360) % 360;
     await _dsmRenderPdfCurrentPage(stage, badgeEl);
+    _dsmPokeFsHud(2000);
     return;
   }
   if (_dsmPreviewKind === 'image' && _dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.rotateBy === 'function') {
     _dsmImgZoomCtrl.rotateBy(delta);
+    _dsmPokeFsHud(2000);
   }
 }
 
 function _dsmSyncFullscreenExitFab(pane, isFs) {
   let wrap = document.getElementById('dsm-fs-exit-fab-wrap');
+  clearTimeout(_dsmFsHudTimer);
   if (!isFs || !pane) {
     if (wrap) wrap.remove();
+    const pg = document.getElementById('dsm-pdf-pager');
+    if (pg) pg.classList.remove('dsm-fs-hud-faded');
     return;
   }
   // Bei Bild-/Audio-/Video-Vorschau nur anzeigen, wenn kein eigener Vollbild-Beenden-Button vorhanden ist
@@ -7360,26 +7659,28 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
   if (wrap) wrap.remove();
   wrap = document.createElement('div');
   wrap.id = 'dsm-fs-exit-fab-wrap';
-  wrap.style.cssText = 'position:fixed;top:max(12px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:120;display:inline-flex;align-items:center;gap:8px;';
+  wrap.className = 'dsm-fs-hud-wrap';
   if (_dsmPreviewKind === 'pdf' || _dsmPreviewKind === 'image') {
     const rotBtn = document.createElement('button');
     rotBtn.id = 'dsm-fs-rotate-fab';
     rotBtn.type = 'button';
+    rotBtn.className = 'dsm-fs-hud-btn';
     rotBtn.title = 'Um 90° drehen';
     rotBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>Drehen</span>';
-    rotBtn.style.cssText = 'height:40px;padding:0 14px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
-    rotBtn.onclick = () => dsmRotatePreview(90);
+    rotBtn.onclick = (ev) => { ev.stopPropagation(); dsmRotatePreview(90); };
     wrap.appendChild(rotBtn);
   }
   const fab = document.createElement('button');
   fab.id = 'dsm-fs-exit-fab';
   fab.type = 'button';
+  fab.className = 'dsm-fs-hud-btn';
   fab.title = 'Vollbild verkleinern (Esc)';
   fab.innerHTML = '<i class="fa-solid fa-compress"></i><span>Verkleinern</span>';
-  fab.style.cssText = 'height:40px;padding:0 14px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
-  fab.onclick = () => dsmTogglePreviewFullscreen(true);
+  fab.onclick = (ev) => { ev.stopPropagation(); dsmTogglePreviewFullscreen(true); };
   wrap.appendChild(fab);
   pane.appendChild(wrap);
+  // Nach 1,8 Sekunden automatisch sanft ausblenden -> freie Sicht auf das gesamte PDF/Dokument! (1 Tipp zeigt sie wieder!)
+  _dsmPokeFsHud(1800);
 }
 
 function dsmTogglePreviewFullscreen(forceClose = false) {
@@ -7971,7 +8272,83 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     dragging = false;
     stage.style.cursor = 'grab';
   };
+  // 2-Finger-Pinch-Zoom + 1-Finger-Verschieben für Bilder auf iPhone / iPad!
+  stage.style.touchAction = 'none';
+  let tMode = '', tStartDist = 1, tStartScale = 1, tMidX = 0, tMidY = 0, tBaseX = 0, tBaseY = 0, tLastTap = 0, tMoved = 0;
+  const _tDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+  const onTouchStart = (e) => {
+    if (e.target && e.target.closest && e.target.closest('button, .dsm-float-btns, .dsm-zoom-pill')) return;
+    tMoved = 0;
+    if (e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      tMode = 'pinch';
+      tStartDist = Math.max(10, _tDist(e.touches[0], e.touches[1]));
+      tStartScale = scale;
+      const rect = stage.getBoundingClientRect();
+      tMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      tMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      tBaseX = posX;
+      tBaseY = posY;
+    } else if (e.touches.length === 1) {
+      if (e.cancelable) e.preventDefault();
+      tMode = 'pan';
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      tBaseX = posX;
+      tBaseY = posY;
+    }
+  };
+  const onTouchMove = (e) => {
+    if (tMode === 'pinch' && e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const dist = _tDist(e.touches[0], e.touches[1]);
+      const rect = stage.getBoundingClientRect();
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      const next = Math.max(0.15, Math.min(8, tStartScale * (dist / tStartDist)));
+      const ratio = next / tStartScale;
+      posX = midX - (tMidX - tBaseX) * ratio;
+      posY = midY - (tMidY - tBaseY) * ratio;
+      scale = next;
+      tMoved = 99;
+      apply(false);
+    } else if (tMode === 'pan' && e.touches.length === 1) {
+      if (e.cancelable) e.preventDefault();
+      const dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      tMoved = Math.max(tMoved, Math.hypot(dx, dy));
+      posX = tBaseX + dx;
+      posY = tBaseY + dy;
+      apply(false);
+    }
+  };
+  const onTouchEnd = (e) => {
+    if (e.touches.length === 1 && tMode === 'pinch') {
+      tMode = 'pan';
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      tBaseX = posX;
+      tBaseY = posY;
+      return;
+    }
+    if (e.touches.length === 0) {
+      if (tMode === 'pan' && tMoved < 10) {
+        const now = Date.now();
+        if (now - tLastTap < 290) {
+          tLastTap = 0;
+          fit();
+        } else {
+          tLastTap = now;
+        }
+      }
+      tMode = '';
+    }
+  };
+
   const onDbl = () => fit();
+  stage.addEventListener('touchstart', onTouchStart, { passive: false });
+  stage.addEventListener('touchmove', onTouchMove, { passive: false });
+  stage.addEventListener('touchend', onTouchEnd, { passive: true });
   stage.addEventListener('wheel', onWheel, { passive: false });
   stage.addEventListener('mousedown', onDown);
   window.addEventListener('mousemove', onMove);
@@ -7986,6 +8363,9 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     destroy: () => {
       clearTimeout(pillTimer);
       ro.disconnect();
+      stage.removeEventListener('touchstart', onTouchStart);
+      stage.removeEventListener('touchmove', onTouchMove);
+      stage.removeEventListener('touchend', onTouchEnd);
       stage.removeEventListener('wheel', onWheel);
       stage.removeEventListener('mousedown', onDown);
       window.removeEventListener('mousemove', onMove);

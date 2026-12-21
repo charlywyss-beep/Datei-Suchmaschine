@@ -3791,3 +3791,66 @@ html.is-remote-client #btn-git-update {
   }
 }
 
+/* Kompaktes, automatisch ausblendendes Vollbild-HUD ("Drehen" & "Verkleinern") */
+.dsm-fs-hud-wrap {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.28s ease;
+}
+.dsm-fs-hud-wrap.dsm-fs-hud-faded,
+.dsm-pdf-pager.dsm-fs-hud-faded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.dsm-fs-hud-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+.dsm-fs-hud-btn:hover {
+  background: rgba(37, 99, 235, 0.9);
+}
+.dsm-fs-hud-btn:active {
+  transform: scale(0.95);
+}
+
+/* Dezentes PDF-Zoom-Badge beim 2-Finger-Zoom (blendet sich automatisch aus) */
+.dsm-pdf-zoom-badge {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: opacity 0.22s ease;
+}
+.dsm-pdf-zoom-badge.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+

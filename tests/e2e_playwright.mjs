@@ -545,6 +545,19 @@ async function main() {
       });
       assert(colDrag.ok && colDrag.afterW >= colDrag.beforeW + 80, `Finger-Spaltenbreite ziehen (Name) fehlgeschlagen: ${JSON.stringify(colDrag)}`);
 
+      // 4c) "Spalten"-Popover im Hochkant (390px) muss 100% im sichtbaren Bereich liegen (nicht links abgeschnitten!)
+      await mPage.click('#btn-reset-columns');
+      await mPage.waitForTimeout(180);
+      const popBox = await mPage.evaluate(() => {
+        const p = document.getElementById('column-picker-popover');
+        if (!p || p.classList.contains('hidden')) return { open: false };
+        const r = p.getBoundingClientRect();
+        return { open: true, left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
+      });
+      assert(popBox.open && popBox.left >= 4 && popBox.right <= 388, `Spalten-Popover auf iPhone Hochkant abgeschnitten: ${JSON.stringify(popBox)}`);
+      await mPage.click('#btn-reset-columns');
+      await mPage.waitForTimeout(120);
+
       // PDF-Zeile (nicht virtueller Ordner!) antippen -> Vollbild-Vorschau-Sheet mit "Auf Gerät öffnen" & "Herunterladen"
       const pdfRowSel = '#results-tbody tr.result-row:not(.dsm-folder-row)';
       await mPage.waitForSelector(pdfRowSel, { timeout: 10000 });
@@ -574,12 +587,61 @@ async function main() {
       // Vollbild in der mobilen PDF-Vorschau aktivieren UND über "Verkleinern"-Button wieder verlassen!
       await mPage.click('#btn-preview-fullscreen');
       await mPage.waitForTimeout(250);
-      const fsOn = await mPage.evaluate(() => ({
-        isFs: document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen') || false,
-        fabVisible: Boolean(document.getElementById('dsm-fs-exit-fab')),
-        fabText: (document.getElementById('dsm-fs-exit-fab')?.textContent || '').trim(),
-      }));
-      assert(fsOn.isFs && fsOn.fabVisible && fsOn.fabText.includes('Verkleinern'), `Vollbild-Verkleinern-Button fehlt auf iPhone: ${JSON.stringify(fsOn)}`);
+      const fsOn = await mPage.evaluate(() => {
+        const fab = document.getElementById('dsm-fs-exit-fab');
+        return {
+          isFs: document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen') || false,
+          fabVisible: Boolean(fab),
+          fabText: (fab?.textContent || '').trim(),
+          fabH: fab ? Math.round(fab.getBoundingClientRect().height) : 0,
+        };
+      });
+      assert(fsOn.isFs && fsOn.fabVisible && fsOn.fabText.includes('Verkleinern') && fsOn.fabH <= 36, `Kompakter Vollbild-Verkleinern-Button fehlt: ${JSON.stringify(fsOn)}`);
+
+      // 2-Finger-Pinch-Zoom + 1-Finger-Verschieben auf der PDF testen!
+      const pinchRes = await mPage.evaluate(() => {
+        const canvas = document.getElementById('preview-pdf-canvas');
+        const frame = canvas ? (canvas.closest('.preview-media-frame') || canvas.parentElement) : null;
+        if (!canvas || !frame) return { ok: false };
+        const r = frame.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const mkPinch = (type, halfSpan) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          ev.touches = [
+            { clientX: cx - halfSpan, clientY: cy },
+            { clientX: cx + halfSpan, clientY: cy },
+          ];
+          return ev;
+        };
+        frame.dispatchEvent(mkPinch('touchstart', 40));
+        frame.dispatchEvent(mkPinch('touchmove', 100)); // 2.5x spread!
+        const endEv = new Event('touchend', { bubbles: true });
+        endEv.touches = [];
+        frame.dispatchEvent(endEv);
+        const zoomPct = Number(canvas.dataset.zoomScale || 100);
+        // 1-Finger-Verschieben im gezoomten Zustand
+        const mkPan = (type, x, y) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          ev.touches = [{ clientX: x, clientY: y }];
+          return ev;
+        };
+        frame.dispatchEvent(mkPan('touchstart', cx, cy));
+        frame.dispatchEvent(mkPan('touchmove', cx + 45, cy - 30));
+        frame.dispatchEvent(endEv);
+        const st = _dsmPdfZoomCtrl ? _dsmPdfZoomCtrl.getState() : { scale: 1, tx: 0, ty: 0 };
+        return { ok: true, zoomPct, tx: Math.round(st.tx), ty: Math.round(st.ty) };
+      });
+      assert(pinchRes.ok && pinchRes.zoomPct >= 200 && (Math.abs(pinchRes.tx) >= 15 || Math.abs(pinchRes.ty) >= 10), `2-Finger-Pinch-Zoom/Pan auf PDF fehlgeschlagen: ${JSON.stringify(pinchRes)}`);
+
+      // Auto-Hide nach ~1,9s prüfen + 1 Tipp zeigt Buttons wieder an!
+      await mPage.waitForTimeout(2000);
+      const hudFaded = await mPage.evaluate(() => document.getElementById('dsm-fs-exit-fab-wrap')?.classList.contains('dsm-fs-hud-faded') || false);
+      assert(hudFaded === true, 'Vollbild-Buttons sollten sich nach ~1,8s automatisch ausblenden!');
+      await mPage.click('#preview-pane-stage', { position: { x: 40, y: 120 } });
+      await mPage.waitForTimeout(120);
+      const hudShownAgain = await mPage.evaluate(() => !(document.getElementById('dsm-fs-exit-fab-wrap')?.classList.contains('dsm-fs-hud-faded')));
+      assert(hudShownAgain === true, 'Einzeltipp auf PDF sollte Vollbild-Buttons wieder einblenden!');
 
       const iphoneFsShot = process.env.DSM_PW_IPHONE_FS_SHOT || '';
       if (iphoneFsShot) {
