@@ -105,13 +105,13 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.22' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.23' }}</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
       <button id="btn-remote-hard-reload" type="button" onclick="hardReloadRemoteClient()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Harte Aktualisierung: Cache leeren &amp; neuesten Stand vom PC laden">
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-        <span id="remote-version-tag">{{ version or 'v1.9.22' }}</span>
+        <span id="remote-version-tag">{{ version or 'v1.9.23' }}</span>
       </button>
 
       <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
@@ -270,7 +270,6 @@
             <i class="fa-solid fa-mobile-screen-button text-sky-400 text-xs"></i>
             <span class="font-bold">Nur iPhone</span>
           </button>
-          <input type="file" id="iphone-local-file-input" multiple class="hidden" onchange="dsmHandleIphoneFilesPicked(this.files); this.value='';">
 
           <!-- 2. Nur Netzwerk -->
           <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben">
@@ -683,11 +682,12 @@
             </div>
 
             <!-- iPhone-Dateien Aktionsleiste (NUR im „Nur iPhone“-Modus sichtbar) -->
-            <div id="dsm-iphone-action-bar" class="hidden rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-3 shadow-lg flex flex-wrap items-center gap-2">
-              <button type="button" id="btn-iphone-pick-files" onclick="dsmOpenIphoneFilePicker()" class="flex-1 min-w-[200px] py-2.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
+            <div id="dsm-iphone-action-bar" class="hidden rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-3 shadow-lg flex flex-wrap items-center gap-2 relative">
+              <input type="file" id="iphone-local-file-input" multiple style="position:fixed; left:-9999px; top:0; width:1px; height:1px; opacity:0.01;">
+              <label for="iphone-local-file-input" id="btn-iphone-pick-files" class="flex-1 min-w-[200px] py-2.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer select-none">
                 <i class="fa-solid fa-folder-plus"></i>
                 <span id="btn-iphone-pick-label">Dateien / Fotos vom iPhone wählen</span>
-              </button>
+              </label>
               <button type="button" id="btn-iphone-upload-all" onclick="dsmUploadAllIphoneFilesToPc()" class="hidden flex-1 min-w-[180px] py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
                 <i class="fa-solid fa-cloud-arrow-up"></i>
                 <span id="btn-iphone-upload-all-label">Auf PC übertragen</span>

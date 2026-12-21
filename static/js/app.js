@@ -88,6 +88,15 @@ function _applyRemoteClientModeUI() {
   if (iphoneScopeBtn) {
     iphoneScopeBtn.classList.remove('hidden');
   }
+  const ipInput = document.getElementById('iphone-local-file-input');
+  if (ipInput && !ipInput.dataset.boundChange) {
+    ipInput.dataset.boundChange = '1';
+    ipInput.addEventListener('change', (ev) => {
+      const files = ev.target && ev.target.files ? Array.from(ev.target.files) : [];
+      if (files.length) dsmHandleIphoneFilesPicked(files);
+      setTimeout(() => { try { ipInput.value = ''; } catch (_) {} }, 50);
+    });
+  }
 }
 
 const _dsmShareFileCache = new Map();
@@ -869,8 +878,25 @@ function dsmHandleIphoneFilesPicked(fileList) {
     _dsmCacheShareFile(vpath, f);
   });
   state.searchScope = 'iphone';
+  // Falls der Nutzer z. B. PDF gewählt hat, aber gerade ein Foto/Excel auswählt -> Kategorie automatisch erweitern, damit gewählte Dateien sofort sichtbar sind!
+  if (state.selectedCategories && !state.selectedCategories.has('all')) {
+    const pickedCats = new Set(arr.map(f => {
+      const di = f.name.lastIndexOf('.');
+      return _dsmDetectCategoryForExt(di > 0 ? f.name.slice(di + 1) : '');
+    }));
+    let anyHidden = false;
+    pickedCats.forEach(c => {
+      const matchOffice = state.selectedCategories.has('office') && ['pdf', 'word', 'excel', 'powerpoint'].includes(c);
+      if (!state.selectedCategories.has(c) && !matchOffice) anyHidden = true;
+    });
+    if (anyHidden) {
+      state.selectedCategories = new Set(['all']);
+      state.currentCategory = 'all';
+      if (typeof _syncCategoryPillsUI === 'function') _syncCategoryPillsUI();
+    }
+  }
   setSearchScope('iphone', true);
-  showToast(`📱 ${arr.length} iPhone-Datei(en) geladen (${_dsmIphoneFiles.size} gesamt) — antippen für Vorschau oder filtern!`, 'success');
+  showToast(`📱 ${arr.length} iPhone-Datei(en) geladen (${_dsmIphoneFiles.size} gesamt) — antippen für Vorschau oder auf PC übertragen!`, 'success');
   executeSearch();
 }
 
@@ -914,9 +940,8 @@ function dsmSyncIphoneActionBar() {
 function dsmOpenIphoneFilePicker() {
   const picker = document.getElementById('iphone-local-file-input');
   if (!picker) return;
-  const cfg = _dsmBuildIphoneAcceptAndLabel();
-  if (cfg.accept) picker.setAttribute('accept', cfg.accept);
-  else picker.removeAttribute('accept');
+  // WICHTIG für iOS Safari: KEIN einschränkendes accept=".xlsx,.docx" setzen (graut Dateien im iOS-Dateien-Dialog aus!)
+  picker.removeAttribute('accept');
   picker.click();
 }
 
@@ -7563,7 +7588,9 @@ function dsmRenderExplorerNavBar() {
     if (btnFwd) btnFwd.disabled = true;
     if (btnUp) btnUp.disabled = true;
     if (subRow) subRow.classList.add('hidden');
-    bcEl.innerHTML = `<span class="dsm-bc-item active" style="cursor:default;"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-1.5"></i>Auf meinem iPhone (${_dsmIphoneFiles.size} Dateien)</span>`;
+    bcEl.innerHTML = _dsmIphoneFiles.size > 0
+      ? `<span class="dsm-bc-item active" style="cursor:default;"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-1.5"></i>Auf meinem iPhone (${_dsmIphoneFiles.size} ausgewählt)</span>`
+      : `<span class="dsm-bc-item active" style="cursor:default;"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-1.5"></i>Auf meinem iPhone — unten Dateien wählen</span>`;
     if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
     return;
   }

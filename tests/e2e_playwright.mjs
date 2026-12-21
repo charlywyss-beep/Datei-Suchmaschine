@@ -927,6 +927,17 @@ async function main() {
         await secPage.waitForTimeout(100);
         const bcText = ((await secPage.locator('#dsm-breadcrumbs').textContent()) || '').trim();
         assert(bcText.includes('Auf meinem iPhone') && !bcText.includes('Dieser PC'), `iPhone-Breadcrumb darf nicht "Dieser PC" zeigen, bekam: "${bcText}"`);
+        const ipInputCheck = await secPage.evaluate(() => {
+          const inp = document.getElementById('iphone-local-file-input');
+          const lbl = document.getElementById('btn-iphone-pick-files');
+          return {
+            tag: lbl?.tagName,
+            forAttr: lbl?.getAttribute('for'),
+            disp: inp ? getComputedStyle(inp).display : 'none',
+            accept: inp?.getAttribute('accept') || '',
+          };
+        });
+        assert(ipInputCheck.tag === 'LABEL' && ipInputCheck.forAttr === 'iphone-local-file-input' && ipInputCheck.disp !== 'none' && !ipInputCheck.accept, `iOS-Dateieingabe fehlerhaft: ${JSON.stringify(ipInputCheck)}`);
         await secPage.setInputFiles('#iphone-local-file-input', [xlsxFile, pdfFile]);
         await secPage.waitForTimeout(300);
         const ipRows = await secPage.locator('#results-tbody tr.result-row').count();
