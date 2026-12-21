@@ -33,6 +33,7 @@ def add_header(response):
         "/api/preview",
         "/api/file-preview",
         "/api/video-stream",
+        "/api/ios-cert",
     ))
     if is_file_route:
         if "Cache-Control" not in response.headers:
@@ -63,6 +64,280 @@ def _is_remote_request() -> bool:
     """True, wenn die Anfrage nicht lokal vom PC (127.0.0.1 / ::1), sondern z. B. vom iPhone/iPad im WLAN kommt."""
     addr = (request.remote_addr or "").strip()
     return addr not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "")
+
+
+_HTTPS_SERVER_STATE = {
+    "enabled": False,
+    "port": 5443,
+    "ca_cer": "",
+    "error": "",
+}
+_HTTPS_SERVER_OBJ = None
+
+
+def _get_cert_storage_dir() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, "Datei-Suchmaschine", "certs")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _find_openssl_exe() -> str:
+    import shutil
+    found = shutil.which("openssl")
+    if found and os.path.exists(found):
+        return found
+    for cand in (
+        r"C:\Program Files\Git\usr\bin\openssl.exe",
+        r"C:\Program Files (x86)\Git\usr\bin\openssl.exe",
+        r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
+    ):
+        if os.path.exists(cand):
+            return cand
+    return ""
+
+
+def _get_local_ipv4_list() -> list:
+    import socket
+    ips = {"127.0.0.1"}
+    try:
+        prim = file_service.get_local_ip()
+        if prim and prim.count(".") == 3:
+            ips.add(prim)
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("169.254."):
+                ips.add(ip)
+    except Exception:
+        pass
+    return sorted(ips)
+
+
+def _run_openssl(openssl_exe: str, args: list, cwd: str):
+    import subprocess
+    kwargs = {
+        "cwd": cwd,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "check": True,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+    subprocess.run([openssl_exe] + args, **kwargs)
+
+
+def _ensure_local_https_certs():
+    """Erstellt bei Bedarf eine lokale Root-CA + Apple-iOS-konformes SAN-Serverzertifikat (<=800 Tage, SHA-256).
+    Bleibt dauerhaft in %LOCALAPPDATA%\\Datei-Suchmaschine\\certs erhalten, sodass das iPhone das CA-Zertifikat
+    nur ein einziges Mal vertrauen muss."""
+    openssl_exe = _find_openssl_exe()
+    if not openssl_exe:
+        return None, None, None, "openssl nicht gefunden"
+
+    cert_dir = _get_cert_storage_dir()
+    ca_key = os.path.join(cert_dir, "ca.key")
+    ca_crt = os.path.join(cert_dir, "ca.crt")
+    ca_cer = os.path.join(cert_dir, "ca.cer")
+    srv_key = os.path.join(cert_dir, "server.key")
+    srv_csr = os.path.join(cert_dir, "server.csr")
+    srv_crt = os.path.join(cert_dir, "server.crt")
+    ips_file = os.path.join(cert_dir, "cert_ips.txt")
+
+    local_ips = _get_local_ipv4_list()
+    primary_ip = file_service.get_local_ip() or "127.0.0.1"
+    ips_sig = ",".join(local_ips)
+
+    try:
+        # 1) Root-CA nur einmalig erstellen (10 Jahre gültig, CA:TRUE, keyCertSign)
+        if not (os.path.exists(ca_key) and os.path.exists(ca_crt)):
+            ca_cnf = os.path.join(cert_dir, "ca_ext.cnf")
+            with open(ca_cnf, "w", encoding="utf-8") as f:
+                f.write(
+                    "[req]\n"
+                    "distinguished_name = dn\n"
+                    "x509_extensions = v3_ca\n"
+                    "prompt = no\n"
+                    "[dn]\n"
+                    "CN = Datei-Suchmaschine Pro Lokal CA\n"
+                    "O = Datei-Suchmaschine Pro\n"
+                    "[v3_ca]\n"
+                    "subjectKeyIdentifier = hash\n"
+                    "authorityKeyIdentifier = keyid:always,issuer\n"
+                    "basicConstraints = critical, CA:TRUE\n"
+                    "keyUsage = critical, digitalSignature, keyCertSign, cRLSign\n"
+                )
+            _run_openssl(openssl_exe, [
+                "req", "-x509", "-new", "-nodes",
+                "-newkey", "rsa:2048",
+                "-keyout", ca_key,
+                "-out", ca_crt,
+                "-days", "3650",
+                "-sha256",
+                "-config", ca_cnf,
+            ], cwd=cert_dir)
+
+        if not os.path.exists(ca_cer):
+            _run_openssl(openssl_exe, ["x509", "-in", ca_crt, "-outform", "der", "-out", ca_cer], cwd=cert_dir)
+
+        # 2) Server-Zertifikat erstellen oder erneuern, falls sich die LAN-IP geändert hat (max 800 Tage wegen Apple iOS 825-Tage-Limit!)
+        old_sig = ""
+        if os.path.exists(ips_file):
+            try:
+                with open(ips_file, "r", encoding="utf-8") as f:
+                    old_sig = f.read().strip()
+            except Exception:
+                old_sig = ""
+        need_leaf = not (os.path.exists(srv_key) and os.path.exists(srv_crt)) or (old_sig != ips_sig)
+        if need_leaf:
+            import socket as _sock
+            hostname = (_sock.gethostname() or "localhost").strip()
+            san_lines = ["DNS.1 = localhost"]
+            if hostname and hostname.lower() != "localhost":
+                san_lines.append(f"DNS.2 = {hostname}")
+                if "." not in hostname:
+                    san_lines.append(f"DNS.3 = {hostname}.local")
+            for idx, ip in enumerate(local_ips, start=1):
+                san_lines.append(f"IP.{idx} = {ip}")
+
+            srv_cnf = os.path.join(cert_dir, "srv_ext.cnf")
+            with open(srv_cnf, "w", encoding="utf-8") as f:
+                f.write(
+                    "[req]\n"
+                    "distinguished_name = dn\n"
+                    "prompt = no\n"
+                    "[dn]\n"
+                    f"CN = {primary_ip}\n"
+                    "O = Datei-Suchmaschine Pro\n"
+                    "[v3_srv]\n"
+                    "subjectKeyIdentifier = hash\n"
+                    "authorityKeyIdentifier = keyid,issuer\n"
+                    "basicConstraints = CA:FALSE\n"
+                    "keyUsage = critical, digitalSignature, keyEncipherment\n"
+                    "extendedKeyUsage = serverAuth\n"
+                    "subjectAltName = @alt_names\n"
+                    "[alt_names]\n"
+                    + "\n".join(san_lines) + "\n"
+                )
+            _run_openssl(openssl_exe, [
+                "req", "-new", "-nodes",
+                "-newkey", "rsa:2048",
+                "-keyout", srv_key,
+                "-out", srv_csr,
+                "-config", srv_cnf,
+            ], cwd=cert_dir)
+            _run_openssl(openssl_exe, [
+                "x509", "-req",
+                "-in", srv_csr,
+                "-CA", ca_crt,
+                "-CAkey", ca_key,
+                "-CAcreateserial",
+                "-out", srv_crt,
+                "-days", "800",
+                "-sha256",
+                "-extfile", srv_cnf,
+                "-extensions", "v3_srv",
+            ], cwd=cert_dir)
+            with open(ips_file, "w", encoding="utf-8") as f:
+                f.write(ips_sig)
+
+        return srv_crt, srv_key, ca_cer, ""
+    except Exception as exc:
+        return None, None, None, str(exc)
+
+
+def _start_https_server_thread(https_port: int = 5443) -> bool:
+    """Startet parallel zum HTTP-Server einen lokalen HTTPS-Server für iOS-Web-Share (In Excel/Word öffnen wie in Mail)."""
+    global _HTTPS_SERVER_OBJ
+    if os.environ.get("DSM_DISABLE_HTTPS") == "1":
+        return False
+    srv_crt, srv_key, ca_cer, err = _ensure_local_https_certs()
+    if err or not srv_crt or not srv_key:
+        _HTTPS_SERVER_STATE.update({"enabled": False, "error": err or "Zertifikat fehlt"})
+        return False
+    try:
+        import ssl
+        from werkzeug.serving import make_server
+        ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_ctx.load_cert_chain(certfile=srv_crt, keyfile=srv_key)
+        srv = make_server("0.0.0.0", int(https_port), app, threaded=True, ssl_context=ssl_ctx)
+        _HTTPS_SERVER_OBJ = srv
+        _HTTPS_SERVER_STATE.update({
+            "enabled": True,
+            "port": int(https_port),
+            "ca_cer": ca_cer or "",
+            "error": "",
+        })
+        t = threading.Thread(target=srv.serve_forever, daemon=True, name="dsm-https-server")
+        t.start()
+        return True
+    except Exception as exc:
+        _HTTPS_SERVER_STATE.update({"enabled": False, "error": str(exc)})
+        return False
+
+
+@app.route("/api/ios-cert", methods=["GET"])
+def ios_ca_cert_route():
+    """Liefert das lokale Root-CA-Zertifikat im DER-Format (.cer) für iPhone/iPad Konfigurationsprofil."""
+    ca_cer = _HTTPS_SERVER_STATE.get("ca_cer") or ""
+    if not ca_cer or not os.path.exists(ca_cer):
+        _, _, ca_cer, _ = _ensure_local_https_certs()
+    if not ca_cer or not os.path.exists(ca_cer):
+        return abort(404, "CA certificate not available")
+    resp = send_file(
+        ca_cer,
+        mimetype="application/x-x509-ca-cert",
+        as_attachment=False,
+        download_name="Datei-Suchmaschine-Pro-CA.cer",
+    )
+    resp.headers["Cache-Control"] = "private, max-age=60"
+    return resp
+
+
+@app.route("/api/mobile-setup", methods=["GET"])
+def mobile_https_setup_route():
+    """Kompakte 1-Mal-Einrichtungsseite für iPhone/iPad HTTPS, damit Dateien mit 1 Tipp wie in Mail direkt in Excel/Word öffnen."""
+    local_ip = file_service.get_local_ip() or "127.0.0.1"
+    https_port = int(_HTTPS_SERVER_STATE.get("port") or 5443)
+    https_url = f"https://{local_ip}:{https_port}/"
+    html_page = f"""<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iPhone / iPad Direkt-Öffnen (Excel &amp; Word)</title>
+<style>
+  body{{margin:0;min-height:100vh;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:20px;box-sizing:border-box}}
+  .wrap{{max-width:440px;margin:0 auto;display:flex;flex-direction:column;gap:14px}}
+  .card{{background:#ffffff;border:1px solid #cbd5e1;border-radius:16px;padding:18px 20px;box-shadow:0 6px 20px rgba(15,23,42,.06)}}
+  h1{{font-size:18px;margin:0 0 6px;color:#0f172a}}
+  p{{font-size:13.5px;line-height:1.5;margin:0 0 12px;color:#334155}}
+  .step{{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:13.5px;line-height:1.45;color:#0f172a}}
+  .num{{width:24px;height:24px;border-radius:999px;background:#2563eb;color:#fff;font-weight:700;font-size:12.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}}
+  .btn{{display:block;width:100%;box-sizing:border-box;text-align:center;padding:13px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px}}
+  .btn-blue{{background:#2563eb;color:#ffffff}}
+  .btn-green{{background:#059669;color:#ffffff}}
+  .btn-gray{{background:#ffffff;color:#334155;border:1px solid #cbd5e1;font-size:13.5px;padding:10px 14px}}
+  .url{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:#f1f5f9;border:1px solid #e2e8f0;padding:8px 10px;border-radius:8px;word-break:break-all;margin:8px 0 12px;color:#1d4ed8}}
+</style></head><body>
+<div class="wrap">
+  <div class="card">
+    <h1>Direkt in Excel, Word &amp; PDF öffnen (wie in Mail)</h1>
+    <p>Apple erlaubt das direkte <strong>„In Excel öffnen“</strong>-Menü auf iPhone &amp; iPad nur über eine verschlüsselte <strong>HTTPS</strong>-Verbindung. Einmalig in 20 Sekunden aktiviert:</p>
+    <div class="step"><div class="num">1</div><div>Zertifikat laden (in <strong>Safari</strong> tippen → <em>Zulassen</em>):</div></div>
+    <a class="btn btn-blue" href="/api/ios-cert">1. Zertifikat auf iPhone laden</a>
+    <div class="step" style="margin-top:14px"><div class="num">2</div><div>Auf dem iPhone öffnen: <strong>Einstellungen → Profil geladen → Installieren</strong>.</div></div>
+    <div class="step"><div class="num">3</div><div>Dann: <strong>Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen</strong> → Schalter bei <strong>„Datei-Suchmaschine Pro Lokal CA“</strong> auf <strong>EIN</strong>.</div></div>
+  </div>
+  <div class="card">
+    <div class="step" style="margin-top:0"><div class="num" style="background:#059669">4</div><div>Danach die sichere App-Adresse öffnen (und gerne zum Home-Bildschirm hinzufügen):</div></div>
+    <div class="url">{https_url}</div>
+    <a class="btn btn-green" href="{https_url}">2. Sichere App jetzt öffnen (HTTPS)</a>
+  </div>
+  <a class="btn btn-gray" href="/">← Zurück zur App</a>
+</div></body></html>"""
+    resp = app.response_class(html_page, status=200, mimetype="text/html; charset=utf-8")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/apple-touch-icon.png")
@@ -104,10 +379,16 @@ def system_info():
     if not view_presets and isinstance(cfg_now.get("default_view"), dict):
         view_presets = {"1": cfg_now["default_view"]}
 
+    https_enabled = bool(_HTTPS_SERVER_STATE.get("enabled"))
+    https_port = int(_HTTPS_SERVER_STATE.get("port") or 5443)
     return jsonify({
         "app_version": file_service.APP_VERSION,
         "local_ip": local_ip,
         "network_url": f"http://{local_ip}:5005",
+        "https_enabled": https_enabled,
+        "https_port": https_port,
+        "https_url": f"https://{local_ip}:{https_port}" if https_enabled else "",
+        "mobile_setup_url": f"http://{local_ip}:5005/api/mobile-setup" if https_enabled else "",
         "onedrive_info": od_info,
         "git_info": git_info,
         "saved_paths": saved_paths,
@@ -754,11 +1035,23 @@ def download_file_route():
     if not path or not os.path.exists(path):
         return abort(404, "File not found")
     filename = os.path.basename(path)
-    # application/octet-stream + nosniff zwingt iOS/iPadOS Safari zum echten Download-Dialog ("Laden?"),
-    # statt die PDF im selben Fenster zu öffnen und die App zu verlassen!
+    ext = os.path.splitext(path)[1].lower()
+    # Echte Office-MIME-Types senden, damit iOS Safari & Chrome unter „Öffnen in…“ sofort Excel/Word/PowerPoint anbieten!
+    # Für PDF bleibt application/octet-stream + attachment, damit Safari nicht die App verlässt.
+    exact_dl_mimes = {
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        ".xls": "application/vnd.ms-excel",
+        ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".doc": "application/msword",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ".ppt": "application/vnd.ms-powerpoint",
+        ".rtf": "application/rtf",
+    }
     resp = send_file(
         path,
-        mimetype="application/octet-stream",
+        mimetype=exact_dl_mimes.get(ext, "application/octet-stream"),
         as_attachment=True,
         download_name=filename,
     )
@@ -2187,9 +2480,14 @@ if __name__ == "__main__":
         sys.exit(0)
 
     local_ip = file_service.get_local_ip()
+    https_port = int(os.environ.get("DSM_HTTPS_PORT") or 5443)
+    https_ok = _start_https_server_thread(https_port=https_port)
     print(f"Datei-Suchmaschine laeuft auf:")
-    print(f"  - Lokal:        http://localhost:{port}")
-    print(f"  - iPad / iPhone: http://{local_ip}:{port}")
+    print(f"  - Lokal:          http://localhost:{port}")
+    print(f"  - iPad / iPhone:  http://{local_ip}:{port}")
+    if https_ok:
+        print(f"  - iPhone HTTPS:   https://{local_ip}:{https_port} (Direkt in Excel/Word öffnen)")
+        print(f"  - iPhone Setup:   http://{local_ip}:{port}/api/mobile-setup")
 
     if "--no-browser" in sys.argv:
         # Reiner Hintergrundserver-Modus ohne eigenes Fenster

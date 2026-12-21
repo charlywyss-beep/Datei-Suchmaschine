@@ -55,6 +55,10 @@ function isMobileViewport() {
   return window.innerWidth <= 768 || (window.innerHeight <= 520 && window.innerWidth <= 1024);
 }
 
+function _dsmCanNativeFileShare() {
+  return Boolean(window.isSecureContext && navigator.share && navigator.canShare);
+}
+
 function _applyRemoteClientModeUI() {
   const remote = isRemoteClient();
   document.documentElement.classList.toggle('is-remote-client', remote);
@@ -66,9 +70,9 @@ function _applyRemoteClientModeUI() {
   }
   const openExpBtn = document.getElementById('btn-preview-open-exp');
   if (openExpBtn) {
-    if (isIosStandaloneMode()) {
-      openExpBtn.innerHTML = '<i class="fa-solid fa-arrow-up-from-bracket"></i><span>Teilen / Laden</span>';
-      openExpBtn.title = 'In iOS QuickLook öffnen → unten Teilen (⬆) für „In Excel öffnen“ oder „In Dateien sichern“';
+    if (_dsmCanNativeFileShare()) {
+      openExpBtn.innerHTML = '<i class="fa-solid fa-arrow-up-from-bracket"></i><span>In App öffnen</span>';
+      openExpBtn.title = 'Wie bei einer E-Mail direkt in Excel, Word, PDF-App oder iPhone-Dateien öffnen';
     } else {
       openExpBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Herunterladen</span>';
       openExpBtn.title = 'Datei auf dieses Gerät herunterladen';
@@ -80,78 +84,88 @@ function _applyRemoteClientModeUI() {
     if (lbl) lbl.textContent = 'Upload zum PC';
     syncBtn.title = 'Foto oder Datei von diesem Gerät auf den PC übertragen';
   }
-  if (isIosStandaloneMode() && sessionStorage.getItem('dsm_ios_standalone_banner_dismissed') !== '1') {
-    const banner = document.getElementById('ios-standalone-banner');
-    const urlSpan = document.getElementById('ios-standalone-banner-url');
-    if (urlSpan) urlSpan.textContent = window.location.origin;
-    if (banner) banner.classList.remove('hidden');
-  }
 }
 
-function dismissIosStandaloneBanner() {
-  try { sessionStorage.setItem('dsm_ios_standalone_banner_dismissed', '1'); } catch (_) {}
-  const banner = document.getElementById('ios-standalone-banner');
-  if (banner) banner.classList.add('hidden');
-}
+const _dsmShareFileCache = new Map();
+let _dsmReadyShareEntry = null;
 
-function copyStandaloneSafariUrl(urlText) {
-  const txt = String(urlText || window.location.origin || '');
-  if (!txt) return;
-  const fallbackCopy = () => {
-    const ta = document.createElement('textarea');
-    ta.value = txt;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    try { document.execCommand('copy'); } catch (_) {}
-    ta.remove();
+function _dsmMimeForFilename(filename) {
+  const ext = (filename && filename.includes('.')) ? filename.slice(filename.lastIndexOf('.')).toLowerCase() : '';
+  const map = {
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    '.xls': 'application/vnd.ms-excel',
+    '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.doc': 'application/msword',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.rtf': 'application/rtf',
+    '.pdf': 'application/pdf',
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+    '.gif': 'image/gif', '.webp': 'image/webp', '.heic': 'image/heic',
+    '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav',
+    '.mp4': 'video/mp4', '.mov': 'video/quicktime',
+    '.zip': 'application/zip',
   };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).catch(fallbackCopy);
-  } else {
-    fallbackCopy();
+  return map[ext] || 'application/octet-stream';
+}
+
+function _dsmCacheShareFile(path, rawData) {
+  if (!path || !rawData) return null;
+  try {
+    const filename = path.split(/[\\/]/).pop() || 'datei';
+    const mime = _dsmMimeForFilename(filename);
+    const file = new File([rawData], filename, { type: mime });
+    if (_dsmShareFileCache.has(path)) _dsmShareFileCache.delete(path);
+    _dsmShareFileCache.set(path, file);
+    while (_dsmShareFileCache.size > 5) {
+      const oldest = _dsmShareFileCache.keys().next().value;
+      _dsmShareFileCache.delete(oldest);
+    }
+    return file;
+  } catch (_) {
+    return null;
   }
-  showToast('📋 Link kopiert — in Safari in die Adresszeile einfügen!', 'success');
 }
 
-let _iosStandaloneDlPath = '';
-
-function openIosStandaloneDownloadModal(path) {
-  if (!path) return;
-  _iosStandaloneDlPath = path;
-  const filename = path.split(/[\\/]/).pop() || 'Datei';
-  const ext = (filename.includes('.') ? filename.slice(filename.lastIndexOf('.')).toLowerCase() : '');
-  const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
-
-  const modal = document.getElementById('modal-ios-standalone-dl');
-  const extEl = document.getElementById('ios-dl-modal-ext');
-  const nameEl = document.getElementById('ios-dl-modal-name');
-  const originEl = document.getElementById('ios-dl-modal-origin');
-  const viewBtn = document.getElementById('btn-ios-dl-inapp-view');
-  if (extEl) extEl.textContent = (ext.replace(/^\./, '').toUpperCase() || 'DATEI');
-  if (nameEl) nameEl.textContent = filename;
-  if (originEl) originEl.textContent = window.location.origin;
-  if (viewBtn) viewBtn.classList.toggle('hidden', !isInAppViewable);
-  if (modal) modal.classList.remove('hidden');
+async function _dsmPrefetchShareFile(path) {
+  if (!path || !_dsmCanNativeFileShare() || _dsmShareFileCache.has(path)) return;
+  try {
+    const resp = await fetch('/api/download?path=' + encodeURIComponent(path));
+    if (!resp.ok) return;
+    const buf = await resp.arrayBuffer();
+    _dsmCacheShareFile(path, buf);
+  } catch (_) {}
 }
 
-function closeIosStandaloneDownloadModal() {
-  const modal = document.getElementById('modal-ios-standalone-dl');
-  if (modal) modal.classList.add('hidden');
+function dsmShowShareReadyBar(file) {
+  _dsmReadyShareEntry = file;
+  const bar = document.getElementById('dsm-share-ready-bar');
+  const lbl = document.getElementById('dsm-share-ready-label');
+  if (lbl && file) lbl.textContent = `„${file.name}“ bereit — jetzt in App öffnen`;
+  if (bar) bar.classList.remove('hidden');
 }
 
-function iosStandaloneModalOpenInApp() {
-  const p = _iosStandaloneDlPath;
-  closeIosStandaloneDownloadModal();
-  if (p) openFileOnRemoteDevice(p, true);
+function dsmHideShareReadyBar() {
+  _dsmReadyShareEntry = null;
+  const bar = document.getElementById('dsm-share-ready-bar');
+  if (bar) bar.classList.add('hidden');
 }
 
-function iosStandaloneModalCopyLink() {
-  if (!_iosStandaloneDlPath) return;
-  const dlUrl = window.location.origin + '/api/download?path=' + encodeURIComponent(_iosStandaloneDlPath);
-  copyStandaloneSafariUrl(dlUrl);
+function dsmTriggerReadyShareFile() {
+  const file = _dsmReadyShareEntry;
+  dsmHideShareReadyBar();
+  if (!file || !navigator.share) return;
+  const shareData = { files: [file], title: file.name };
+  try {
+    navigator.share(shareData).catch((err) => {
+      if (err && err.name !== 'AbortError') {
+        showToast(`Öffnen fehlgeschlagen: ${err.message}`, 'error');
+      }
+    });
+  } catch (_) {}
 }
 
 function _isAppleTouchDevice() {
@@ -197,25 +211,45 @@ function downloadFileOnDevice(path) {
   const filename = path.split(/[\\/]/).pop() || 'datei';
   const url = '/api/download?path=' + encodeURIComponent(path);
 
-  // Altes iOS Home-Bildschirm Standalone-Icon (ohne Safari-Leiste):
-  // NIEMALS window.location.assign (Falle ohne Zurück-Button!) und NIEMALS blindes window.open (weißer Screen!).
-  // Stattdessen sauberes In-App-Modal mit Direkt-Lesen (Vollbild mit Zurück), Safari-Link kopieren & 1x-Anleitung!
-  if (isIosStandaloneMode()) {
-    openIosStandaloneDownloadModal(path);
-    return;
-  }
+  // HTTPS (https://192.168.x.x:5443): Natives iOS „In Excel / Word / Standard-App / Dateien öffnen“-Menü wie bei E-Mail!
+  if (_dsmCanNativeFileShare()) {
+    const cachedFile = _dsmShareFileCache.get(path);
+    if (cachedFile) {
+      const shareData = { files: [cachedFile], title: filename };
+      let canDo = true;
+      try { canDo = navigator.canShare(shareData); } catch (_) { canDo = false; }
+      if (canDo) {
+        // 100% SYNCHRON im Klick-Handler -> kein iOS NotAllowedError, sofort natives Excel/Word/Dateien-Menü!
+        navigator.share(shareData).catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          window.location.assign(url);
+        });
+        return;
+      }
+    }
 
-  // Auf HTTPS / unterstützten iOS-Kontexten direkt den nativen iOS-Teilen-/„In Dateien sichern“-Dialog öffnen (Ordnerwahl!)
-  if (window.isSecureContext && navigator.share && navigator.canShare) {
+    // Datei noch nicht im RAM-Cache (z. B. Direktklick aus Tabelle oder Cloud-Datei): kurz laden und teilen!
+    showToast(`⏳ „${filename}“ wird für App geladen…`, 'info');
     (async () => {
       try {
         const resp = await fetch(url);
-        if (resp.ok) {
-          const blob = await resp.blob();
-          const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-          if (navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: filename });
-            return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const file = _dsmCacheShareFile(path, buf);
+        if (file) {
+          const shareData = { files: [file], title: filename };
+          if (navigator.canShare(shareData)) {
+            try {
+              await navigator.share(shareData);
+              return;
+            } catch (shareErr) {
+              if (shareErr && shareErr.name === 'AbortError') return;
+              // Falls iOS den Klick-Kontext während des Cloud-Ladens ablaufen ließ: 1-Tipp Bereit-Button!
+              if (shareErr && shareErr.name === 'NotAllowedError') {
+                dsmShowShareReadyBar(file);
+                return;
+              }
+            }
           }
         }
       } catch (err) {
@@ -226,11 +260,9 @@ function downloadFileOnDevice(path) {
     return;
   }
 
-  // Normaler Safari / Chrome / Edge (inkl. neu erstelltem Home-Bildschirm-Icon):
-  // Synchroner Aufruf von /api/download (Cache-Control: private + Content-Disposition: attachment + nosniff)
-  // -> Safari bleibt auf der App-Seite und zeigt sofort den nativen iOS-Download-Dialog („Möchtest du … laden?“)!
+  // HTTP-Modus (ohne HTTPS): Direkter synchroner Download mit echtem Office-MIME-Type (ohne Hinweis-Popup!)
   window.location.assign(url);
-  showToast(`⬇️ Download „${filename}“ gestartet (in Safari über ↓ öffnen → In Excel/Word/Dateien sichern).`, 'info');
+  showToast(`⬇️ „${filename}“ geladen — auf „Öffnen in…“ / ↓ tippen für Excel, Word oder Dateien.`, 'info');
 }
 
 function _dsmUpdateRemotePreviewOpenBtn(path) {
@@ -276,20 +308,7 @@ function openFileOnRemoteDevice(path, forceBrowserTab = false) {
     }
     return;
   }
-  if (isIosStandaloneMode()) {
-    openIosStandaloneDownloadModal(path);
-    return;
-  }
-  const url = '/api/view-file?path=' + encodeURIComponent(path);
-  const a = document.createElement('a');
-  a.href = url;
-  a.target = '_blank';
-  a.rel = 'noopener';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => a.remove(), 800);
-  showToast('📄 Wird im neuen Tab geöffnet…', 'success');
+  downloadFileOnDevice(path);
 }
 
 let state = {
@@ -491,6 +510,14 @@ async function initSystemInfo() {
     state.gitInfo = data.git_info || {};
     state.networkUrl = data.network_url || '';
     state.localIp = data.local_ip || '';
+    state.httpsEnabled = Boolean(data.https_enabled);
+    state.httpsUrl = data.https_url || '';
+    state.mobileSetupUrl = data.mobile_setup_url || '';
+    const httpsSetupBtn = document.getElementById('btn-remote-https-setup');
+    if (httpsSetupBtn) {
+      const showHttpsSetup = isRemoteClient() && !window.isSecureContext && state.httpsEnabled;
+      httpsSetupBtn.classList.toggle('hidden', !showHttpsSetup);
+    }
     state.emailClient = data.email_client || 'thunderbird';
     state.usbStickDir = data.usb_stick_dir || '';
     state.usbDrives = data.usb_drives || [];
@@ -5234,6 +5261,21 @@ function openMobileSyncModal() {
     netLink.href = url;
     netLink.querySelector('span').textContent = url;
   }
+  const httpsBox = document.getElementById('mobile-https-box');
+  if (httpsBox) {
+    if (state.httpsEnabled && state.httpsUrl) {
+      httpsBox.classList.remove('hidden');
+      const setupA = document.getElementById('mobile-https-setup-link');
+      const httpsTxt = document.getElementById('mobile-https-url-text');
+      if (setupA) {
+        setupA.href = state.mobileSetupUrl || (url + '/api/mobile-setup');
+        setupA.textContent = state.mobileSetupUrl || (url + '/api/mobile-setup');
+      }
+      if (httpsTxt) httpsTxt.textContent = state.httpsUrl;
+    } else {
+      httpsBox.classList.add('hidden');
+    }
+  }
 
   document.getElementById('modal-mobile-sync').classList.remove('hidden');
 }
@@ -5811,6 +5853,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
           _dsmPdfState.path = path;
           if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
           await _dsmRenderPdfCurrentPage(stage, badgeEl);
+          if (isRemoteClient()) _dsmPrefetchShareFile(path);
         } catch (_pdfErr) {
           if (reqSeq !== _previewLoadSeq) return;
           stage.innerHTML = `<div class="preview-media-frame w-full h-full overflow-hidden"><iframe src="${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit" class="w-full h-full border-0"></iframe></div>`;
@@ -7954,6 +7997,7 @@ async function dsmRenderExcelPreview(stage, path, fileObj, reqSeq, badgeEl, allo
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = await res.arrayBuffer();
     if (reqSeq !== _previewLoadSeq) return;
+    _dsmCacheShareFile(path, buf);
     const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array' });
     _dsmExcelWb = wb;
     if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
@@ -7989,6 +8033,7 @@ async function dsmRenderWordPreview(stage, path, fileObj, reqSeq, badgeEl, allow
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = await res.arrayBuffer();
     if (reqSeq !== _previewLoadSeq) return;
+    _dsmCacheShareFile(path, buf);
     const result = await window.mammoth.convertToHtml({ arrayBuffer: buf });
     if (reqSeq !== _previewLoadSeq) return;
     if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;

@@ -31,6 +31,7 @@ try {
 const { chromium } = playwright;
 
 const PORT = 5099;
+const HTTPS_PORT = 5499;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const WORKSPACE = process.cwd();
 const SCREENSHOT_PATH = process.env.DSM_PW_SCREENSHOT || '';
@@ -77,6 +78,7 @@ const TINY_JPG = Buffer.from(
 function startTestServer() {
   const pyCode = [
     'import sys, app as m',
+    `m._start_https_server_thread(https_port=${HTTPS_PORT})`,
     `m.app.run(host="0.0.0.0", port=${PORT}, debug=False, use_reloader=False)`
   ].join('; ');
   const proc = spawn('python', ['-c', pyCode], {
@@ -818,66 +820,72 @@ async function main() {
         assert(suggestedName === '7541_Grossstapelauslage.xlsx', `Download-Dateiname erwartet 7541_Grossstapelauslage.xlsx, bekam: ${suggestedName}`);
         assert(mPage.url() === urlBeforeDl, `Download hat die App-Seite verlassen! vorher=${urlBeforeDl}, nachher=${mPage.url()}`);
 
-        // 9) Header-Prüfung (iOS Safari/QuickLook Fix!): KEIN "no-store" und KEIN "Pragma: no-cache" auf Datei-Routen!
+        // 9) Header-Prüfung (iOS Safari/Chrome Fix!): Echter Office-MIME-Type + KEIN "no-store" / "Pragma: no-cache"
         const dlHead = await fetch(`${lanUrl}/api/download?path=${encodeURIComponent(xlsxFile)}`);
         assert(dlHead.status === 200, `/api/download HTTP ${dlHead.status}`);
+        const dlCt = (dlHead.headers.get('content-type') || '').toLowerCase();
         const dlCc = (dlHead.headers.get('cache-control') || '').toLowerCase();
+        assert(dlCt.includes('spreadsheetml.sheet'), `/api/download XLSX muss echten Excel-MIME senden, bekam: ${dlCt}`);
         assert(!dlCc.includes('no-store') && !dlHead.headers.get('pragma'), `/api/download darf kein no-store/pragma senden! cc=${dlCc}`);
 
-        const qlRes = await fetch(`${lanUrl}/api/file/7541_Grossstapelauslage.xlsx?path=${encodeURIComponent(xlsxFile)}&standalone=1`);
-        assert(qlRes.status === 200, `/api/file XLSX HTTP ${qlRes.status} erwartet 200`);
-        const qlCt = (qlRes.headers.get('content-type') || '').toLowerCase();
-        const qlCd = (qlRes.headers.get('content-disposition') || '').toLowerCase();
-        const qlCc = (qlRes.headers.get('cache-control') || '').toLowerCase();
-        assert(qlCt.includes('spreadsheetml.sheet'), `/api/file XLSX MIME erwartet spreadsheetml.sheet, bekam: ${qlCt}`);
-        assert(!qlCd.includes('attachment'), `/api/file XLSX muss inline sein (nicht attachment), bekam: ${qlCd}`);
-        assert(!qlCc.includes('no-store') && !qlRes.headers.get('pragma'), `/api/file darf kein no-store/pragma senden! cc=${qlCc}`);
+        // 10) Apple CA-Zertifikat (/api/ios-cert) + Mobile-HTTPS-Setup (/api/mobile-setup) prüfen
+        const certRes = await fetch(`${lanUrl}/api/ios-cert`);
+        assert(certRes.status === 200, `/api/ios-cert HTTP ${certRes.status}`);
+        const certCt = (certRes.headers.get('content-type') || '').toLowerCase();
+        const certBuf = Buffer.from(await certRes.arrayBuffer());
+        assert(certCt.includes('x-x509-ca-cert') && certBuf.length > 500 && certBuf[0] === 0x30, `Ungültiges iOS CA-DER-Zertifikat: ct=${certCt}, len=${certBuf.length}`);
+        const setupRes = await fetch(`${lanUrl}/api/mobile-setup`);
+        const setupHtml = await setupRes.text();
+        assert(setupRes.status === 200 && setupHtml.includes('/api/ios-cert') && setupHtml.includes(`https://${lanIp}:${HTTPS_PORT}`), 'Mobile-HTTPS-Setup-Seite fehlerhaft');
 
-        const zipFile = path.join(tmpRoot, 'Test_Archiv.zip');
-        fs.writeFileSync(zipFile, Buffer.from('PK\x05\x06' + '\x00'.repeat(18), 'binary'));
-        const zipRes = await fetch(`${lanUrl}/api/file/Test_Archiv.zip?path=${encodeURIComponent(zipFile)}&standalone=1`);
-        assert(zipRes.status === 200, `/api/file ZIP standalone HTTP ${zipRes.status} erwartet 200`);
-        const zipCt = (zipRes.headers.get('content-type') || '').toLowerCase();
-        const zipHtml = await zipRes.text();
-        assert(zipCt.includes('text/html') && zipHtml.includes('Datei herunterladen') && zipHtml.includes('Test_Archiv.zip'), `Standalone ZIP-Übergabeseite fehlerhaft: ct=${zipCt}`);
-
-        // 10) Simulierter alter iPhone-Standalone-Home-Icon-Modus (navigator.standalone === true):
-        //     - Muss Hinweis-Banner anzeigen
-        //     - Klick auf "Teilen / Laden" darf NICHT die App-Seite verlassen (keine Falle!) und KEINEN weißen Popup öffnen
-        //     - Muss sicheres In-App-Modal öffnen -> Klick auf "Direkt hier in der App lesen" öffnet Vollbild mit Zurück-Button!
-        const saCtx = await browser.newContext({
+        // 11) Echter lokaler HTTPS-Test (https://<lanIp>:5499) mit synchronem navigator.share({ files }) (wie in Apple Mail -> In Excel öffnen!)
+        const httpsUrl = `https://${lanIp}:${HTTPS_PORT}`;
+        const secCtx = await browser.newContext({
           viewport: { width: 390, height: 844 },
           isMobile: true,
           hasTouch: true,
-          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+          ignoreHTTPSErrors: true,
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
         });
-        await saCtx.addInitScript(() => {
-          Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+        await secCtx.addInitScript(() => {
+          window.__dsmSharedCalls = [];
+          navigator.canShare = (data) => Boolean(data && Array.isArray(data.files) && data.files.length > 0);
+          navigator.share = (data) => {
+            const f = data && data.files && data.files[0];
+            window.__dsmSharedCalls.push({
+              title: data?.title || '',
+              fileName: f?.name || '',
+              fileType: f?.type || '',
+              fileSize: f?.size || 0,
+            });
+            return Promise.resolve();
+          };
         });
-        const saPage = await saCtx.newPage();
-        const saErrors = [];
-        let saPopupOpened = false;
-        saPage.on('pageerror', e => saErrors.push(e.message));
-        saPage.on('popup', () => { saPopupOpened = true; });
-        await saPage.goto(lanUrl, { waitUntil: 'networkidle' });
-        await saPage.waitForSelector('#location-shortcuts button', { timeout: 10000 });
-        await saPage.waitForSelector('#ios-standalone-banner:not(.hidden)', { timeout: 10000 });
-        await saPage.evaluate((dir) => setLocation(dir, false), tmpRoot);
-        const saXlRow = saPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: '7541_Grossstapelauslage.xlsx' }).first();
-        await saXlRow.waitFor({ timeout: 10000 });
-        await saXlRow.click();
-        await saPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
-        const saUrlBefore = saPage.url();
-        await saPage.click('#btn-preview-open-exp');
-        await saPage.waitForSelector('#modal-ios-standalone-dl:not(.hidden)', { timeout: 5000 });
-        assert(!saPopupOpened, 'Im Standalone-Modus darf kein weißes SFSafariViewController-Popup geöffnet werden!');
-        assert(saPage.url() === saUrlBefore, `Standalone-Klick hat App-Seite verlassen (Falle!): ${saPage.url()}`);
-        await saPage.click('#btn-ios-dl-inapp-view');
-        await saPage.waitForSelector('#preview-pane.dsm-fullscreen #dsm-excel-viewer', { timeout: 6000 });
-        await saPage.click('#dsm-fs-exit-fab');
-        await saPage.waitForFunction(() => !document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen'), { timeout: 5000 });
-        assert(saErrors.length === 0, `Standalone-Modus JS-Fehler: ${saErrors.join(' | ')}`);
-        await saCtx.close();
+        const secPage = await secCtx.newPage();
+        const secErrors = [];
+        secPage.on('pageerror', e => secErrors.push(e.message));
+        await secPage.goto(httpsUrl, { waitUntil: 'networkidle' });
+        await secPage.waitForSelector('#location-shortcuts button', { timeout: 10000 });
+        await secPage.evaluate((dir) => setLocation(dir, false), tmpRoot);
+        const secXlRow = secPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: '7541_Grossstapelauslage.xlsx' }).first();
+        await secXlRow.waitFor({ timeout: 10000 });
+        await secXlRow.click();
+        await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+        const secBtnText = ((await secPage.locator('#btn-preview-open-exp').textContent()) || '').trim();
+        assert(secBtnText.includes('In App öffnen'), `Auf HTTPS erwartet Button "In App öffnen", bekam: "${secBtnText}"`);
+        const secUrlBefore = secPage.url();
+        await secPage.click('#btn-preview-open-exp');
+        await secPage.waitForTimeout(250);
+        const shared = await secPage.evaluate(() => window.__dsmSharedCalls || []);
+        assert(
+          shared.length === 1 && shared[0].fileName === '7541_Grossstapelauslage.xlsx'
+            && shared[0].fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            && shared[0].fileSize > 500,
+          `HTTPS navigator.share({ files }) fehlgeschlagen: ${JSON.stringify(shared)}`
+        );
+        assert(secPage.url() === secUrlBefore, `HTTPS Share hat App-Seite verlassen: ${secPage.url()}`);
+        assert(secErrors.length === 0, `HTTPS-Modus JS-Fehler: ${secErrors.join(' | ')}`);
+        await secCtx.close();
       }
 
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);
