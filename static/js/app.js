@@ -33,6 +33,11 @@ function _applyRemoteClientModeUI() {
   }
 }
 
+function _isAppleTouchDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 async function downloadFileOnDevice(path) {
   if (!path) return;
   const filename = path.split(/[\\/]/).pop() || 'datei';
@@ -55,17 +60,21 @@ async function downloadFileOnDevice(path) {
     }
   }
 
-  // Über WLAN-HTTP: Echter Attachment-Download (application/octet-stream + nosniff) ->
-  // Safari zeigt „Laden?“ ohne die PDF zu öffnen und bleibt direkt in der App!
+  // WICHTIG für iPhone/iPad (besonders als Home-Bildschirm-App ohne Zurück-Taste!):
+  // IMMER target="_blank" nutzen (und auf iOS ohne a.download), damit iOS das Download-/„Mehr…“-Blatt
+  // mit eigenem „Fertig“-Button bzw. in einem neuen Tab öffnet und die App im Hintergrund erhalten bleibt!
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.target = '_blank';
   a.rel = 'noopener';
+  if (!_isAppleTouchDevice()) {
+    a.download = filename;
+  }
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   setTimeout(() => a.remove(), 1000);
-  showToast('⬇️ Download gestartet (bleibt in der App — Speicherort in Safari unter ↓ → Teilen → „In Dateien sichern“ wählbar)', 'info');
+  showToast('⬇️ Download geöffnet — über „Mehr … → In Dateien sichern“ Ordner wählen, danach „Fertig“ / Tab schließen.', 'info');
 }
 
 function openFileOnRemoteDevice(path) {
@@ -4986,8 +4995,10 @@ async function uploadMobileFile() {
       showToast(`✅ "${d.name}" erfolgreich übertragen! Liegt im Transfer-Hub.`, 'success');
       fileInput.value = '';
       closeMobileSyncModal();
-      // Wenn wir im Transfer-Ordner suchen, aktualisieren
-      executeSearch();
+      // Nur aktualisieren, wenn bereits eine aktive Ansicht geladen ist
+      if (state.currentFiles && state.currentFiles.length > 0) {
+        executeSearch();
+      }
     } else {
       showToast(d.error || 'Übertragung fehlgeschlagen', 'error');
     }

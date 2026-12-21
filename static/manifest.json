@@ -2,7 +2,7 @@
   "name": "Datei-Suchmaschine Pro",
   "short_name": "Suchmaschine",
   "start_url": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#f8fafc",
   "theme_color": "#2563eb",
   "icons": [
