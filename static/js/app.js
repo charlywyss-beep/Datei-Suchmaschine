@@ -5737,11 +5737,19 @@ function togglePreviewPane(forceState = null) {
   if (next) {
     _initPreviewSplitter();
     _applySavedPreviewPaneWidth();
-    if (!state.activePreviewPath) {
-      const list = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : (state.currentFiles || []);
-      const firstFile = list.find(f => f && !f.is_dir && !f._isVirtualFolder) || (state.currentFiles || []).find(f => f && !f.is_dir);
+    const list = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : (state.currentFiles || []);
+    const visibleFiles = list.filter(f => f && !f.is_dir && !f._isVirtualFolder);
+    const activeStillVisible = Boolean(
+      state.activePreviewPath && visibleFiles.some(f => f.path === state.activePreviewPath)
+    );
+    if (!activeStillVisible) {
+      const firstFile = visibleFiles[0] || (state.currentFiles || []).find(f => f && !f.is_dir);
       if (firstFile && firstFile.path) {
         state.activePreviewPath = firstFile.path;
+        if (typeof _dsmIsAudioFile === 'function' && _dsmIsAudioFile(firstFile) && typeof _dsmGetScopeAudioFiles === 'function') {
+          const curTracks = _dsmGetScopeAudioFiles(_dsmNav.curDir);
+          if (curTracks.length > 0) _dsmMusic.playlist = curTracks;
+        }
       }
     }
     if (state.activePreviewPath) {
