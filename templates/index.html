@@ -105,13 +105,13 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.28' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.29' }}</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
       <button id="btn-remote-hard-reload" type="button" onclick="hardReloadRemoteClient()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Harte Aktualisierung: Cache leeren &amp; neuesten Stand vom PC laden">
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-        <span id="remote-version-tag">{{ version or 'v1.9.28' }}</span>
+        <span id="remote-version-tag">{{ version or 'v1.9.29' }}</span>
       </button>
 
       <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
@@ -569,42 +569,6 @@
             <i class="fa-solid fa-clone"></i>
             <span>Doppel-Eliminierung</span>
           </button>
-
-          <!-- Spalten konfigurieren & zurücksetzen (wie Bild 2: überflüssige Spalten ausblendbar) -->
-          <div class="relative inline-block" id="column-picker-wrap">
-            <button
-              id="btn-reset-columns"
-              type="button"
-              onclick="toggleColumnPickerPopover(event)"
-              class="ui-action-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5"
-              title="Spalten ein-/ausblenden oder Layout zurücksetzen"
-            >
-              <i class="fa-solid fa-table-columns"></i>
-              <span>Spalten</span>
-              <i class="fa-solid fa-chevron-down text-[9px] opacity-75"></i>
-            </button>
-            <div id="column-picker-popover" class="hidden absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-2.5 z-50 text-xs" onclick="event.stopPropagation()">
-              <div class="font-bold text-slate-200 mb-2 flex items-center justify-between">
-                <span>Sichtbare Spalten</span>
-                <button type="button" onclick="resetColumnLayout()" class="text-[11px] text-blue-400 hover:underline font-semibold" title="Auf übersichtliches Standard-Layout zurücksetzen">↺ Standard</button>
-              </div>
-              <div id="column-picker-list" class="space-y-1 max-h-64 overflow-y-auto"></div>
-              <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between gap-1.5">
-                <button type="button" onclick="setColumnPreset('compact')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Kompakt</button>
-                <button type="button" onclick="setColumnPreset('all')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Alle (7-Ordner)</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Ansichts-Umschaltung: Liste / Kacheln -->
-          <div id="view-mode-switch" class="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700">
-            <button onclick="setViewMode('table')" id="btn-view-table" class="active px-2.5 py-1 rounded-md text-xs transition bg-slate-700 text-white" title="Tabellenansicht">
-              <i class="fa-solid fa-table-list"></i>
-            </button>
-            <button onclick="setViewMode('grid')" id="btn-view-grid" class="px-2.5 py-1 rounded-md text-xs transition text-slate-400 hover:text-white" title="Kachelansicht">
-              <i class="fa-solid fa-grip"></i>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -667,17 +631,54 @@
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
             </div>
 
-            <!-- Vorschau-Schalter direkt über Diashow starten / Ergebnisliste -->
-            <div id="results-preview-bar" class="hidden flex items-center justify-end px-1">
+            <!-- Ansichts-Leiste (Spalten, Vorschau, Liste/Kacheln) direkt über Diashow starten / Ergebnisliste -->
+            <div id="results-preview-bar" class="hidden flex flex-wrap items-center justify-end gap-2 px-1">
+              <!-- Spalten konfigurieren & zurücksetzen -->
+              <div class="relative inline-block" id="column-picker-wrap">
+                <button
+                  id="btn-reset-columns"
+                  type="button"
+                  onclick="toggleColumnPickerPopover(event)"
+                  class="ui-action-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5 shadow-sm"
+                  title="Spalten ein-/ausblenden oder Layout zurücksetzen"
+                >
+                  <i class="fa-solid fa-table-columns"></i>
+                  <span>Spalten</span>
+                  <i class="fa-solid fa-chevron-down text-[9px] opacity-75"></i>
+                </button>
+                <div id="column-picker-popover" class="hidden absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-60 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-2.5 z-50 text-xs" onclick="event.stopPropagation()">
+                  <div class="font-bold text-slate-200 mb-2 flex items-center justify-between">
+                    <span>Sichtbare Spalten</span>
+                    <button type="button" onclick="resetColumnLayout()" class="text-[11px] text-blue-400 hover:underline font-semibold" title="Auf übersichtliches Standard-Layout zurücksetzen">↺ Standard</button>
+                  </div>
+                  <div id="column-picker-list" class="space-y-1 max-h-64 overflow-y-auto"></div>
+                  <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between gap-1.5">
+                    <button type="button" onclick="setColumnPreset('compact')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Kompakt</button>
+                    <button type="button" onclick="setColumnPreset('all')" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold">Alle (7-Ordner)</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Dateivorschau ein-/ausblenden -->
               <button
                 id="btn-toggle-preview"
                 onclick="togglePreviewPane()"
-                class="ui-action-btn px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                class="ui-action-btn px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
                 title="Dateivorschau ein- oder ausblenden"
               >
                 <i class="fa-regular fa-eye"></i>
                 <span>Vorschau</span>
               </button>
+
+              <!-- Ansichts-Umschaltung: Liste / Kacheln -->
+              <div id="view-mode-switch" class="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 shadow-sm">
+                <button onclick="setViewMode('table')" id="btn-view-table" class="active px-2.5 py-1 rounded-md text-xs transition bg-slate-700 text-white" title="Tabellenansicht">
+                  <i class="fa-solid fa-table-list"></i>
+                </button>
+                <button onclick="setViewMode('grid')" id="btn-view-grid" class="px-2.5 py-1 rounded-md text-xs transition text-slate-400 hover:text-white" title="Kachelansicht">
+                  <i class="fa-solid fa-grip"></i>
+                </button>
+              </div>
             </div>
 
             <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Auto-Fit ohne unnötigen seitlichen Scrollbalken!) -->
