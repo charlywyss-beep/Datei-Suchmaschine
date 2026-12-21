@@ -97,18 +97,46 @@ async function downloadFileOnDevice(path) {
   showToast('⬇️ Download geöffnet — über „Mehr … → In Dateien sichern“ Ordner wählen, danach „Fertig“ / Tab schließen.', 'info');
 }
 
+function _dsmUpdateRemotePreviewOpenBtn(path) {
+  if (!isRemoteClient()) return;
+  const openAppBtn = document.getElementById('btn-preview-open-app');
+  if (!openAppBtn) return;
+  const ext = (path && path.includes('.')) ? path.slice(path.lastIndexOf('.')).toLowerCase() : '';
+  const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'].includes(ext);
+  if (isInAppViewable) {
+    openAppBtn.innerHTML = '<i class="fa-solid fa-expand"></i><span>Im Vollbild öffnen</span>';
+    openAppBtn.title = 'Direkt in der App im Vollbild öffnen (mit Drehen, Zoomen, Anpassen & Zurück — kein Druck-Popup!)';
+  } else {
+    openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
+    openAppBtn.title = 'Datei direkt auf diesem Gerät (iPhone / iPad / Browser) öffnen';
+  }
+}
+
 function openFileOnRemoteDevice(path, forceBrowserTab = false) {
   if (!path) return;
   const ext = (path.includes('.') ? path.slice(path.lastIndexOf('.')).toLowerCase() : '');
   // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) IMMER in unsere Live-Transcoding-Vorschau!
   const alwaysInAppExts = ['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'];
-  // Auf iPhone/iPad beim Tippen in der Liste: PDF & Bilder direkt in unserer sicheren App-Vorschau laden
-  // (verhindert eingebettete PDF-Auto-Druck-Popups, hält Drehen + 2-Finger-Zoom + ×-Zurück immer griffbereit!)
+  // Auf iPhone/iPad: PDF & Bilder IMMER in unserer sicheren App-Vorschau öffnen
+  // (verhindert eingebettete PDF-Auto-Druck-Popups wie bei LS8.pdf, hält Drehen + Anpassen + 2-Finger-Zoom + Zurück immer griffbereit!)
   const safeInAppExts = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'];
-  if (alwaysInAppExts.includes(ext) || (!forceBrowserTab && safeInAppExts.includes(ext))) {
+  if (alwaysInAppExts.includes(ext) || safeInAppExts.includes(ext)) {
+    const wantFullscreen = Boolean(forceBrowserTab && safeInAppExts.includes(ext));
     state.activePreviewPath = path;
     if (!state.previewVisible) togglePreviewPane(true);
-    loadPreviewPaneForPath(path, null, { allowCloud: true });
+    const pane = document.getElementById('preview-pane');
+    if (wantFullscreen && pane && !pane.classList.contains('dsm-fullscreen')) {
+      dsmTogglePreviewFullscreen(false);
+    }
+    const alreadyLoadedSame = (
+      (_dsmPreviewKind === 'pdf' && _dsmPdfState.path === path && document.getElementById('preview-pdf-canvas'))
+      || (_dsmPreviewKind === 'image' && document.getElementById('dsm-img-target'))
+    );
+    if (!alreadyLoadedSame) {
+      loadPreviewPaneForPath(path, null, { allowCloud: true });
+    } else if (wantFullscreen) {
+      _dsmPokeFsHud(2200);
+    }
     return;
   }
   const url = '/api/view-file?path=' + encodeURIComponent(path);
@@ -5418,6 +5446,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   if (!stage) return;
   if (appBtn) appBtn.disabled = !path;
   if (expBtn) expBtn.disabled = !path;
+  if (typeof _dsmUpdateRemotePreviewOpenBtn === 'function') _dsmUpdateRemotePreviewOpenBtn(path);
   if (typeof dsmUpdatePreviewNavHeader === 'function') dsmUpdatePreviewNavHeader();
 
   const fileObj = fileHint || state.currentFiles.find(f => f.path === path);
@@ -7705,6 +7734,25 @@ async function dsmRotatePreview(delta = 90) {
   }
 }
 
+function dsmFitPreviewToScreen() {
+  if (_dsmPreviewKind === 'pdf') {
+    if (_dsmPdfZoomCtrl && typeof _dsmPdfZoomCtrl.reset === 'function') {
+      _dsmPdfZoomCtrl.reset();
+    }
+    const st = document.getElementById('preview-pane-stage');
+    const bg = document.getElementById('preview-pane-badge');
+    if (_dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
+      _dsmRenderPdfCurrentPage(st, bg);
+    }
+    _dsmPokeFsHud(2000);
+    return;
+  }
+  if (_dsmPreviewKind === 'image' && _dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
+    _dsmImgZoomCtrl.fit();
+    _dsmPokeFsHud(2000);
+  }
+}
+
 function _dsmSyncFullscreenExitFab(pane, isFs) {
   let wrap = document.getElementById('dsm-fs-exit-fab-wrap');
   clearTimeout(_dsmFsHudTimer);
@@ -7735,13 +7783,22 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
     rotBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>Drehen</span>';
     rotBtn.onclick = (ev) => { ev.stopPropagation(); dsmRotatePreview(90); };
     wrap.appendChild(rotBtn);
+
+    const fitBtn = document.createElement('button');
+    fitBtn.id = 'dsm-fs-fit-fab';
+    fitBtn.type = 'button';
+    fitBtn.className = 'dsm-fs-hud-btn';
+    fitBtn.title = 'An Bildschirm anpassen (Zoom zurücksetzen)';
+    fitBtn.innerHTML = '<i class="fa-solid fa-up-right-and-down-left-from-center"></i><span>Anpassen</span>';
+    fitBtn.onclick = (ev) => { ev.stopPropagation(); dsmFitPreviewToScreen(); };
+    wrap.appendChild(fitBtn);
   }
   const fab = document.createElement('button');
   fab.id = 'dsm-fs-exit-fab';
   fab.type = 'button';
   fab.className = 'dsm-fs-hud-btn';
-  fab.title = 'Vollbild verkleinern (Esc)';
-  fab.innerHTML = '<i class="fa-solid fa-compress"></i><span>Verkleinern</span>';
+  fab.title = 'Vollbild verkleinern / Zurück zur App (Esc)';
+  fab.innerHTML = '<i class="fa-solid fa-arrow-left"></i><span>Zurück</span>';
   fab.onclick = (ev) => { ev.stopPropagation(); dsmTogglePreviewFullscreen(true); };
   wrap.appendChild(fab);
   pane.appendChild(wrap);

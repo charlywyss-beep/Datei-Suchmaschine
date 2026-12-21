@@ -591,7 +591,7 @@ async function main() {
       });
       assert(previewInfo.visible && previewInfo.width >= 380 && previewInfo.width <= 394, `Mobile Vorschau-Sheet nicht vollflächig: ${JSON.stringify(previewInfo)}`);
       if (lanIp !== '127.0.0.1') {
-        assert(previewInfo.openLabel.includes('Gerät'), `Remote Vorschau-Button erwartet "Auf Gerät öffnen", bekam: ${previewInfo.openLabel}`);
+        assert(previewInfo.openLabel.includes('Vollbild') || previewInfo.openLabel.includes('Gerät'), `Remote Vorschau-Button erwartet "Im Vollbild öffnen", bekam: ${previewInfo.openLabel}`);
         assert(previewInfo.expLabel.includes('Herunterladen'), `Remote Download-Button erwartet "Herunterladen", bekam: ${previewInfo.expLabel}`);
       }
 
@@ -605,14 +605,18 @@ async function main() {
       await mPage.waitForTimeout(250);
       const fsOn = await mPage.evaluate(() => {
         const fab = document.getElementById('dsm-fs-exit-fab');
+        const fit = document.getElementById('dsm-fs-fit-fab');
+        const rot = document.getElementById('dsm-fs-rotate-fab');
         return {
           isFs: document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen') || false,
           fabVisible: Boolean(fab),
+          fitVisible: Boolean(fit),
+          rotVisible: Boolean(rot),
           fabText: (fab?.textContent || '').trim(),
           fabH: fab ? Math.round(fab.getBoundingClientRect().height) : 0,
         };
       });
-      assert(fsOn.isFs && fsOn.fabVisible && fsOn.fabText.includes('Verkleinern') && fsOn.fabH <= 36, `Kompakter Vollbild-Verkleinern-Button fehlt: ${JSON.stringify(fsOn)}`);
+      assert(fsOn.isFs && fsOn.fabVisible && fsOn.fitVisible && fsOn.rotVisible && fsOn.fabText.includes('Zurück') && fsOn.fabH <= 36, `Kompaktes Vollbild-HUD (Drehen/Anpassen/Zurück) fehlt: ${JSON.stringify(fsOn)}`);
 
       // 2-Finger-Pinch-Zoom + 1-Finger-Verschieben auf der PDF testen!
       const pinchRes = await mPage.evaluate(() => {
