@@ -6003,7 +6003,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     if (badgeEl) { badgeEl.textContent = `Video (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
     if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
-    dsmRenderVideoPreview(stage, path, fileObj, allowCloud);
+    dsmRenderVideoPreview(stage, path, fileObj, allowCloud, badgeEl);
     return;
   }
 
@@ -6068,7 +6068,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     } else if (info.kind === 'video') {
       if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
-      dsmRenderVideoPreview(stage, path, fileObj || info, allowCloud);
+      dsmRenderVideoPreview(stage, path, fileObj || info, allowCloud, badgeEl);
     } else if (info.kind === 'pdf') {
       const pdfUrl = '/api/preview?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
       if (pane) pane.classList.add('has-media-preview');
@@ -9386,13 +9386,15 @@ function dsmStartTranscodedVideoStream() {
   dsmSeekLiveVideo(_dsmLiveVideoState.startOffset || 0);
 }
 
-async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
+async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, badgeEl = null) {
   dsmStopVideoPreview();
   const extLow = ((fileObj && fileObj.ext) || (path.split('.').pop() || '')).toLowerCase().replace(/^\./, '');
+  const isIosDevice = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const alwaysTranscode = ['avi', 'wmv', 'flv', 'mpg', 'mpeg', 'vob', 'ts', 'm2ts', '3gp'].includes(extLow);
   const shouldProbe = alwaysTranscode || ['mkv', 'mov', 'mp4', 'm4v'].includes(extLow);
   const qs = 'path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
-  const directUrl = '/api/preview?' + qs;
+  const rawName = ((fileObj && fileObj.name) || path.split(/[\\/]/).pop() || `video.${extLow || 'mp4'}`).replace(/[#?]/g, '_');
+  const directUrl = '/api/media/' + encodeURIComponent(rawName) + '?' + qs;
   const streamUrl = '/api/video-stream?' + qs;
   const escP = escapeJs(path);
   const displayName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
@@ -9403,6 +9405,11 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
     try {
       const pr = await fetch('/api/video-probe?' + qs);
       if (mySeq !== _previewLoadSeq) return;
+      if (pr && pr.status === 423) {
+        if (fileObj) fileObj.is_cloud_placeholder = true;
+        _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl);
+        return;
+      }
       if (pr && pr.ok) {
         const d = await pr.json();
         if (d && d.success) probe = d;
@@ -9410,7 +9417,9 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
     } catch (_) {}
   }
 
-  const needsTranscode = Boolean(probe.needs_transcode);
+  // Auf iPhone/iPad (Safari AVPlayer): native MP4/M4V/MOV direkt über Range-Route /api/media/<name>.mp4 abspielen (kein chunked Stream!)
+  const iosNativeContainer = isIosDevice && ['mp4', 'm4v', 'mov'].includes(extLow);
+  const needsTranscode = iosNativeContainer ? false : Boolean(probe.needs_transcode);
   const totalDur = Number(probe.duration || 0);
   _dsmLiveVideoState = { path, allowCloud: Boolean(allowCloud), duration: totalDur, startOffset: 0 };
 
@@ -9438,7 +9447,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
         <span>${extLow.toUpperCase()} Live-Stream wird gestartet…</span>
       </div>
       <div class="w-full flex-1 min-h-0 relative flex items-center justify-center">
-        <video id="dsm-preview-video" controls playsinline preload="metadata" ${needsTranscode ? `data-stream-url="${streamUrl}"` : `src="${directUrl}"`} class="w-full h-full max-h-full object-contain rounded-lg bg-black shadow-lg"></video>
+        <video id="dsm-preview-video" controls playsinline webkit-playsinline preload="metadata" ${needsTranscode ? `data-stream-url="${streamUrl}"` : `src="${directUrl}"`} class="w-full h-full max-h-full object-contain rounded-lg bg-black shadow-lg"></video>
         ${needsTranscode ? `
         <div id="dsm-video-play-overlay" onclick="dsmStartTranscodedVideoStream()" class="absolute inset-0 rounded-lg bg-slate-950/85 hover:bg-slate-900/80 transition cursor-pointer flex flex-col items-center justify-center p-4 text-center space-y-3 z-10">
           <button type="button" class="w-16 h-16 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-xl flex items-center justify-center text-2xl transition transform hover:scale-105" title="Video jetzt in der Vorschau abspielen">
@@ -9455,7 +9464,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
         <i class="fa-solid fa-film text-slate-400 text-2xl"></i>
         <div class="text-xs font-semibold text-slate-200">Dieses Video-Format (${escapeHtml(extLow.toUpperCase())}) konnte in der Vorschau nicht dekodiert werden.</div>
         <button type="button" onclick="openFile('${escP}')" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center gap-1.5">
-          <i class="fa-solid fa-arrow-up-right-from-square"></i><span>In Standard-App öffnen</span>
+          <i class="fa-solid fa-arrow-up-right-from-square"></i><span>${isRemoteClient() ? 'Auf Gerät öffnen / Laden' : 'In Standard-App öffnen'}</span>
         </button>
       </div>
     </div>`;
@@ -9464,9 +9473,12 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
   const statusEl = document.getElementById('dsm-video-status');
   const fbEl = document.getElementById('dsm-video-fallback');
   if (vid) {
-    let triedTranscode = needsTranscode;
+    let triedTranscode = needsTranscode || iosNativeContainer;
     const hideStatus = () => { if (statusEl) statusEl.classList.add('hidden'); };
-    vid.addEventListener('canplay', hideStatus);
+    vid.addEventListener('canplay', () => {
+      hideStatus();
+      if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
+    });
     vid.addEventListener('playing', hideStatus);
     if (needsTranscode && totalDur > 5) {
       vid.addEventListener('timeupdate', () => {
@@ -9477,8 +9489,17 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false) {
         if (rng && document.activeElement !== rng) rng.value = Math.min(Math.floor(totalDur), Math.floor(curAbs));
       });
     }
-    vid.addEventListener('error', () => {
+    vid.addEventListener('error', async () => {
       if (!vid.getAttribute('src')) return;
+      try {
+        const chk = await fetch(directUrl, { method: 'GET', headers: { Range: 'bytes=0-1' } });
+        if (mySeq !== _previewLoadSeq) return;
+        if (chk.status === 423) {
+          if (fileObj) fileObj.is_cloud_placeholder = true;
+          _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl);
+          return;
+        }
+      } catch (_) {}
       if (!triedTranscode) {
         triedTranscode = true;
         if (statusEl) statusEl.classList.remove('hidden');

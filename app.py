@@ -33,6 +33,7 @@ def add_header(response):
         "/api/view-file",
         "/api/preview",
         "/api/file-preview",
+        "/api/media/",
         "/api/video-stream",
         "/api/ios-cert",
     ))
@@ -1446,7 +1447,8 @@ def quicklook_file_route(req_filename):
 
 @app.route("/api/file-preview", methods=["GET"])
 @app.route("/api/preview", methods=["GET"])
-def file_preview():
+@app.route("/api/media/<path:filename>", methods=["GET"])
+def file_preview(filename=None):
     path = request.args.get("path")
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     if not path or not os.path.exists(path):
@@ -1461,7 +1463,7 @@ def file_preview():
 
     # Image preview
     if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico"}:
-        return send_file(path, mimetype=mime_type or "image/jpeg")
+        return send_file(path, mimetype=mime_type or "image/jpeg", conditional=True, max_age=3600)
 
     # Text / Code preview
     if ext in {".txt", ".log", ".py", ".js", ".json", ".html", ".css", ".md", ".csv", ".xml", ".yaml", ".yml", ".bat", ".ps1"}:
@@ -1474,7 +1476,7 @@ def file_preview():
 
     # PDF preview info
     if ext == ".pdf":
-        return send_file(path, mimetype="application/pdf", conditional=True)
+        return send_file(path, mimetype="application/pdf", conditional=True, max_age=3600)
 
     # Office-Dokumente (Excel & Word) für direkte In-App-Vorschau via SheetJS / Mammoth ausliefern
     office_mimes = {
@@ -1485,16 +1487,16 @@ def file_preview():
         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }
     if ext in office_mimes:
-        return send_file(path, mimetype=office_mimes[ext], conditional=True)
+        return send_file(path, mimetype=office_mimes[ext], conditional=True, max_age=3600)
 
-    # Audio & Video streaming with HTTP Range support
+    # Audio & Video streaming with HTTP Range support (max_age=3600 -> kein no-cache für iOS AVPlayer!)
     audio_mimes = {
         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac",
         ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
         ".wma": "audio/x-ms-wma", ".opus": "audio/opus",
     }
     if ext in audio_mimes:
-        return send_file(path, mimetype=audio_mimes[ext], conditional=True)
+        return send_file(path, mimetype=audio_mimes[ext], conditional=True, max_age=3600)
 
     video_mimes = {
         ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
@@ -1504,7 +1506,7 @@ def file_preview():
         ".vob": "video/mpeg", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".3gp": "video/3gpp",
     }
     if ext in video_mimes:
-        return send_file(path, mimetype=video_mimes[ext], conditional=True)
+        return send_file(path, mimetype=video_mimes[ext], conditional=True, max_age=3600)
 
     # Binary/Other: return file stats
     stat = os.stat(path)
@@ -1627,7 +1629,7 @@ def _probe_video_streams(path: str):
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=5,
+            timeout=12,
             creationflags=flags,
         )
         txt = (res.stderr or "") + "\n" + (res.stdout or "")
