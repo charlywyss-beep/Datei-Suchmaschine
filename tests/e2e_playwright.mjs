@@ -547,6 +547,34 @@ async function main() {
       if (iphoneShot2) {
         await mPage.screenshot({ path: iphoneShot2, fullPage: false });
       }
+
+      // Vollbild in der mobilen PDF-Vorschau aktivieren UND über "Verkleinern"-Button wieder verlassen!
+      await mPage.click('#btn-preview-fullscreen');
+      await mPage.waitForTimeout(250);
+      const fsOn = await mPage.evaluate(() => ({
+        isFs: document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen') || false,
+        fabVisible: Boolean(document.getElementById('dsm-fs-exit-fab')),
+        fabText: (document.getElementById('dsm-fs-exit-fab')?.textContent || '').trim(),
+      }));
+      assert(fsOn.isFs && fsOn.fabVisible && fsOn.fabText.includes('Verkleinern'), `Vollbild-Verkleinern-Button fehlt auf iPhone: ${JSON.stringify(fsOn)}`);
+
+      const iphoneFsShot = process.env.DSM_PW_IPHONE_FS_SHOT || '';
+      if (iphoneFsShot) {
+        await mPage.screenshot({ path: iphoneFsShot, fullPage: false });
+      }
+
+      await mPage.click('#dsm-fs-exit-fab');
+      await mPage.waitForTimeout(250);
+      const fsOff = await mPage.evaluate(() => ({
+        isFs: document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen') || false,
+        fabGone: !document.getElementById('dsm-fs-exit-fab'),
+        headerVisible: (() => {
+          const h = document.getElementById('preview-pane-header');
+          return h ? getComputedStyle(h).display !== 'none' : false;
+        })(),
+      }));
+      assert(!fsOff.isFs && fsOff.fabGone && fsOff.headerVisible, `Vollbild konnte nicht sauber verkleinert werden: ${JSON.stringify(fsOff)}`);
+
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);
       await mCtx.close();
       console.log(`         iPhone (${lanUrl}): scrollWidth=${layoutMetrics.scrollWidth}px | locBottom=${layoutMetrics.locBottom} <= actTop=${layoutMetrics.actTop} | Preview=${previewInfo.openLabel}/${previewInfo.expLabel}`);

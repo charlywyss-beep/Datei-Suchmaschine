@@ -3496,20 +3496,34 @@ html.is-remote-client #btn-git-update {
     background-color: #f8fafc !important;
   }
   #preview-pane-header .dsm-preview-hdr-btn {
-    width: 40px !important;
-    height: 40px !important;
+    width: 38px !important;
+    height: 38px !important;
     border-radius: 10px !important;
-    font-size: 16px !important;
+    font-size: 15px !important;
   }
   #preview-pane-header .dsm-preview-hdr-btn i {
-    font-size: 16px !important;
+    font-size: 15px !important;
   }
   #preview-pane-pos {
-    font-size: 13px !important;
-    padding: 0 4px !important;
+    font-size: 12.5px !important;
+    padding: 0 3px !important;
+  }
+  #preview-pane-badge {
+    max-width: 78px !important;
+    font-size: 10px !important;
+    padding: 2px 6px !important;
   }
   #btn-preview-fullscreen {
-    display: none !important;
+    margin-left: 0 !important;
+  }
+  #preview-pane.dsm-fullscreen #preview-pane-stage {
+    padding: 0 !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+  }
+  .dsm-circle-btn {
+    width: 42px !important;
+    height: 42px !important;
   }
   #explorer-nav-bar .dsm-nav-arrow {
     width: 38px !important;

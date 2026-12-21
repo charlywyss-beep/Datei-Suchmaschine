@@ -5385,6 +5385,9 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
       stage.classList.remove('has-media');
       stage.innerHTML = `<div class="p-4 text-xs text-slate-400 whitespace-pre-line">${escapeHtml(info.text || 'Keine direkte Vorschau.')}</div>`;
     }
+    if (pane && pane.classList.contains('dsm-fullscreen') && typeof _dsmSyncFullscreenExitFab === 'function') {
+      _dsmSyncFullscreenExitFab(pane, true);
+    }
   } catch (err) {
     stage.classList.remove('has-media');
     stage.textContent = `Vorschau-Fehler: ${err.message}`;
@@ -7180,9 +7183,9 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
     fab = document.createElement('button');
     fab.id = 'dsm-fs-exit-fab';
     fab.type = 'button';
-    fab.title = 'Vollbild beenden (Esc)';
-    fab.innerHTML = '<i class="fa-solid fa-xmark"></i><span>Vollbild beenden</span>';
-    fab.style.cssText = 'position:fixed;top:14px;right:14px;z-index:120;height:42px;padding:0 16px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.38);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
+    fab.title = 'Vollbild verkleinern (Esc)';
+    fab.innerHTML = '<i class="fa-solid fa-compress"></i><span>Verkleinern</span>';
+    fab.style.cssText = 'position:fixed;top:14px;right:14px;z-index:120;height:42px;padding:0 16px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
     fab.onclick = () => dsmTogglePreviewFullscreen(true);
     pane.appendChild(fab);
   }
@@ -7201,6 +7204,19 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   _dsmRefreshOverlayIcons();
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
     requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
+  }
+  // PDF-Canvas nach Vollbild / Verkleinern nur neu rendern, wenn sich die Breite deutlich ändert (sonst sofort ohne Flackern!)
+  const pdfCanvas = document.getElementById('preview-pdf-canvas');
+  if (pdfCanvas && state.activePreviewPath) {
+    const p = state.activePreviewPath;
+    const prevW = pdfCanvas.getBoundingClientRect().width;
+    requestAnimationFrame(() => setTimeout(() => {
+      const st = document.getElementById('preview-pane-stage');
+      const nextBoxW = st ? Math.max(260, st.clientWidth - 28) : prevW;
+      if (state.activePreviewPath === p && Math.abs(nextBoxW - prevW) > 60) {
+        loadPreviewPaneForPath(p, null, { allowCloud: true });
+      }
+    }, 60));
   }
 }
 
