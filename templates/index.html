@@ -105,13 +105,13 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.24' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.25' }}</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
       <button id="btn-remote-hard-reload" type="button" onclick="hardReloadRemoteClient()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Harte Aktualisierung: Cache leeren &amp; neuesten Stand vom PC laden">
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-        <span id="remote-version-tag">{{ version or 'v1.9.24' }}</span>
+        <span id="remote-version-tag">{{ version or 'v1.9.25' }}</span>
       </button>
 
       <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
@@ -263,12 +263,6 @@
           <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
             <i class="fa-solid fa-laptop text-indigo-400 text-xs"></i>
             <span class="font-bold">Ganzer PC</span>
-          </button>
-
-          <!-- 1b. Nur iPhone / iPad Dateien (NUR auf iPhone / iPad sichtbar!) -->
-          <button type="button" id="scope-btn-iphone" onclick="setSearchScope('iphone')" class="hidden scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Dateien direkt von diesem iPhone / iPad (Auf meinem iPhone / Dokumente / Fotos) auswählen &amp; durchsuchen">
-            <i class="fa-solid fa-mobile-screen-button text-sky-400 text-xs"></i>
-            <span class="font-bold">Nur iPhone</span>
           </button>
 
           <!-- 2. Nur Netzwerk -->
@@ -681,23 +675,6 @@
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
             </div>
 
-            <!-- iPhone-Dateien Aktionsleiste (NUR im „Nur iPhone“-Modus sichtbar) -->
-            <div id="dsm-iphone-action-bar" class="hidden rounded-2xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-3 shadow-lg flex flex-wrap items-center gap-2 relative">
-              <div id="btn-iphone-pick-files" class="relative overflow-hidden flex-1 min-w-[200px] py-2.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer select-none">
-                <i class="fa-solid fa-folder-plus pointer-events-none"></i>
-                <span id="btn-iphone-pick-label" class="pointer-events-none">Dateien / Fotos vom iPhone wählen</span>
-                <input type="file" id="iphone-local-file-input" multiple aria-label="Dateien oder Fotos vom iPhone wählen" style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px;">
-              </div>
-              <button type="button" id="btn-iphone-upload-all" onclick="dsmUploadAllIphoneFilesToPc()" class="hidden flex-1 min-w-[180px] py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
-                <i class="fa-solid fa-cloud-arrow-up"></i>
-                <span id="btn-iphone-upload-all-label">Auf PC übertragen</span>
-              </button>
-              <button type="button" id="btn-iphone-clear-files" onclick="dsmClearIphoneFiles()" class="hidden py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition" title="Geladene iPhone-Liste leeren">
-                <i class="fa-solid fa-trash-can text-[11px]"></i>
-                <span>Leeren</span>
-              </button>
-            </div>
-
             <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Auto-Fit ohne unnötigen seitlichen Scrollbalken!) -->
             <div id="view-table-wrapper" class="hidden glass-card rounded-2xl border border-slate-800/80 shadow-xl bg-slate-900/50 overflow-hidden flex flex-col" style="max-height: calc(100vh - 190px); height: auto;">
               <!-- Album- / Foto-Diashow-Banner direkt über der Liste -->
@@ -773,9 +750,6 @@
                   <a id="btn-preview-office-app" href="#" class="hidden flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500/60 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm">
                     <i class="fa-solid fa-file-excel"></i><span>In Excel</span>
                   </a>
-                  <button type="button" id="btn-preview-iphone-upload" onclick="dsmUploadActiveIphoneFileToPc()" class="hidden flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white border border-emerald-500/60 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm" title="Diese iPhone-Datei direkt auf den PC (Transfer-Ordner) übertragen">
-                    <i class="fa-solid fa-cloud-arrow-up"></i><span>Auf PC übertragen</span>
-                  </button>
                   <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
                     <i class="fa-regular fa-folder-open"></i><span>Im Explorer</span>
                   </button>
