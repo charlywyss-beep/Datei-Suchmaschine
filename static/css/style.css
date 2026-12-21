@@ -2801,6 +2801,77 @@ html.light .dsm-mp-mini.on {
 #preview-pane.dsm-fullscreen .dsm-mp-play { width: 60px; height: 60px; }
 #preview-pane.dsm-fullscreen .dsm-mp-extras { grid-column: 2; grid-row: 5; max-width: none; }
 
+/* Musik-Player Vollbild im Hochformat (iPhone/Smartphone): großes Cover oben, Bedienung sauber darunter! */
+@media (max-width: 768px) {
+  #preview-pane.dsm-fullscreen .dsm-mp-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 14px !important;
+    padding: max(56px, calc(env(safe-area-inset-top) + 46px)) 16px max(24px, calc(env(safe-area-inset-bottom) + 18px)) 16px !important;
+    overflow-y: auto !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
+    width: min(76vw, 310px) !important;
+    height: min(76vw, 310px) !important;
+    max-width: 310px !important;
+    max-height: 310px !important;
+    aspect-ratio: 1 / 1 !important;
+    flex: 0 0 auto !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-meta,
+  #preview-pane.dsm-fullscreen .dsm-mp-progress,
+  #preview-pane.dsm-fullscreen .dsm-mp-controls,
+  #preview-pane.dsm-fullscreen .dsm-mp-extras {
+    width: 100% !important;
+    max-width: 360px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-title {
+    font-size: 19px !important;
+  }
+}
+
+/* Musik-Player Vollbild im Querformat (iPhone/iPad Landscape): maximales Cover über volle Bildschirmhöhe! */
+@media (max-height: 560px) and (orientation: landscape) {
+  #preview-pane.dsm-fullscreen #preview-pane-stage {
+    padding: 0 !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-card {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 44%) !important;
+    column-gap: 18px !important;
+    row-gap: 8px !important;
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)) !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
+    height: calc(100dvh - 12px) !important;
+    max-height: calc(100dvh - 12px) !important;
+    width: 100% !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-img,
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-gif {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    border-radius: 10px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-title {
+    font-size: 18px !important;
+    padding-right: 44px;
+    padding-left: 44px;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-play {
+    width: 52px !important;
+    height: 52px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-float-btns {
+    top: 8px !important;
+    right: max(10px, env(safe-area-inset-right)) !important;
+  }
+}
+
 /* Foto-Zoom-Stage + schwebende Zoom-Leiste */
 #preview-pane-stage.has-media {
   align-items: stretch !important;

@@ -2075,7 +2075,7 @@ def api_folder_cover():
     img_file = _find_folder_image_file(folder)
     if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
         mt, _ = mimetypes.guess_type(img_file)
-        return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
+        return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
     # Fallback: eingebettetes Cover der ersten LOKAL vorhandenen MP3/FLAC-Datei direkt im Ordner (kein Cloud-Download!)
     try:
         audio_files = sorted(
@@ -2087,7 +2087,7 @@ def api_folder_cover():
                 continue
             img_data, mime = _extract_embedded_cover_bytes(af)
             if img_data:
-                return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+                return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
     except Exception:
         pass
     return ("", 204)

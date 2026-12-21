@@ -7563,6 +7563,11 @@ function _dsmFormatSelectedCounts(catCounts, folderCount, selectedCats) {
   return parts.join(' · ');
 }
 
+function _dsmCleanAlbumTitle(name) {
+  const s = String(name || '');
+  return s.replace(/\s*[\(\[]\d{1,2}\.\d{1,2}\.\d{2,4}[\)\]]\s*$/g, '').trim() || s;
+}
+
 function dsmRenderMediaBanner(displayList) {
   const banner = document.getElementById('results-media-banner');
   if (!banner) return;
@@ -7643,9 +7648,9 @@ function dsmRenderMediaBanner(displayList) {
 
     const targetTracks = useSel ? selAudio : scopeAudio;
     const totalBytes = targetTracks.reduce((s, f) => s + (f.size || 0), 0);
-    const coverSrc = isParentMusicDir
-      ? _dsmCoverUrl('api/folder-cover', _dsmNav.curDir)
-      : _dsmCoverUrl('api/audio-cover', scopeAudio[0].path);
+    // Immer zuerst die Ordner-JPG (/api/folder-cover) laden; nur falls keine JPG im Ordner liegt, greift der Fallback auf Track 1!
+    const bannerDir = _dsmNav.curDir || _dsmDirOf(scopeAudio[0]);
+    const coverSrc = _dsmCoverUrl('api/folder-cover', bannerDir);
     const fallbackBannerGif = isParentMusicDir ? '/static/music-folder.gif' : '/static/default-cover.gif';
 
     let subText = '';
@@ -7679,7 +7684,7 @@ function dsmRenderMediaBanner(displayList) {
     banner.innerHTML = `
       <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
       <div class="flex-1 min-w-0">
-        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+        <div class="dsm-banner-title">${escapeHtml(_dsmCleanAlbumTitle(curName))}</div>
         <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0 flex-wrap">
@@ -8797,7 +8802,8 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   const trackBadge = (trackIdx >= 0 && audioList.length > 1) ? `<span class="dsm-mp-track-badge">Titel ${trackIdx + 1} / ${audioList.length}</span>` : '';
   const rawName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
   const cleanTitle = rawName.replace(/\.[^.]+$/, '');
-  const folderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
+  const rawFolderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
+  const folderName = typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawFolderName) : rawFolderName;
   const volPct = Math.round((audioEl ? audioEl.volume : _dsmMusic.volume) * 100);
 
   stage.innerHTML = `
@@ -8829,14 +8835,18 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
         <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step text-sm"></i></button>
         <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
       </div>
-      <div class="dsm-mp-extras">
-        <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
-        <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
-        <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
-        <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
-        <div class="inline-flex items-center gap-1.5 ml-1">
-          <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
-          <input type="range" min="0" max="100" value="${volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
+      <div class="dsm-mp-extras" style="flex-direction:column; gap:8px;">
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
+          <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
+          ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
+            <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
+            <input type="range" min="0" max="100" value="${volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
+          </div>`}
+        </div>
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
+          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
         </div>
       </div>
     </div>`;
