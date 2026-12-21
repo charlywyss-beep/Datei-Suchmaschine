@@ -692,6 +692,9 @@
                 <span id="preview-pane-badge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-semibold border border-blue-500/30 truncate"></span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="btn-preview-rotate" onclick="dsmRotatePreview(90)" class="hidden dsm-preview-hdr-btn" title="Vorschau um 90° drehen (Taste R)">
+                  <i class="fa-solid fa-rotate-right text-[11px]"></i>
+                </button>
                 <button type="button" id="btn-preview-prev" onclick="dsmStepPreview(-1)" disabled class="dsm-preview-hdr-btn" title="Vorherige Datei (←)">
                   <i class="fa-solid fa-chevron-left text-[10px]"></i>
                 </button>
@@ -707,25 +710,27 @@
                 </button>
               </div>
             </div>
-            <div id="preview-pane-stage" class="is-empty-stage relative p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
-              Klicken Sie eine Zeile in der Tabelle an, um eine direkte Vorschau zu sehen.
-            </div>
-            <div id="preview-pane-meta" class="p-3 border-t border-slate-800/80 space-y-1.5 text-[11px] bg-slate-900/80">
-              <div id="preview-pane-name" class="font-bold text-slate-100 truncate">Keine Datei ausgewählt</div>
-              <div class="grid grid-cols-[84px_1fr] gap-y-0.5 text-slate-400">
-                <span>Typ &amp; Größe:</span><span id="preview-pane-typesize" class="text-slate-200 truncate">—</span>
-                <span>Geändert am:</span><span id="preview-pane-date" class="text-slate-200 truncate">—</span>
-                <span>Kategorie:</span><span id="preview-pane-cat" class="text-slate-200 truncate">—</span>
-                <span>Zielordner:</span><span id="preview-pane-target" class="text-blue-400 font-medium truncate">—</span>
-                <span>Quellpfad:</span><span id="preview-pane-folder" class="text-slate-300 font-mono truncate">—</span>
+            <div id="preview-pane-body" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div id="preview-pane-stage" class="is-empty-stage relative p-3 bg-slate-950/40 flex-1 min-h-0 flex items-center justify-center overflow-hidden text-center text-xs text-slate-400">
+                Klicken Sie eine Zeile in der Tabelle an, um eine direkte Vorschau zu sehen.
               </div>
-              <div class="pt-2 flex items-center gap-2">
-                <button type="button" id="btn-preview-open-app" onclick="previewPaneOpenApp()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-40 text-blue-300 border border-blue-500/30 font-semibold transition flex items-center justify-center gap-1.5">
-                  <i class="fa-solid fa-up-right-from-square"></i><span>Standard-App</span>
-                </button>
-                <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5">
-                  <i class="fa-regular fa-folder-open"></i><span>Im Explorer</span>
-                </button>
+              <div id="preview-pane-meta" class="p-3 border-t border-slate-800/80 space-y-1.5 text-[11px] bg-slate-900/80">
+                <div id="preview-pane-name" class="font-bold text-slate-100 truncate">Keine Datei ausgewählt</div>
+                <div class="grid grid-cols-[84px_1fr] gap-y-0.5 text-slate-400">
+                  <span>Typ &amp; Größe:</span><span id="preview-pane-typesize" class="text-slate-200 truncate">—</span>
+                  <span>Geändert am:</span><span id="preview-pane-date" class="text-slate-200 truncate">—</span>
+                  <span>Kategorie:</span><span id="preview-pane-cat" class="text-slate-200 truncate">—</span>
+                  <span>Zielordner:</span><span id="preview-pane-target" class="text-blue-400 font-medium truncate">—</span>
+                  <span>Quellpfad:</span><span id="preview-pane-folder" class="text-slate-300 font-mono truncate">—</span>
+                </div>
+                <div class="pt-2 flex items-center gap-2">
+                  <button type="button" id="btn-preview-open-app" onclick="previewPaneOpenApp()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-40 text-blue-300 border border-blue-500/30 font-semibold transition flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-up-right-from-square"></i><span>Standard-App</span>
+                  </button>
+                  <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5">
+                    <i class="fa-regular fa-folder-open"></i><span>Im Explorer</span>
+                  </button>
+                </div>
               </div>
             </div>
           </aside>

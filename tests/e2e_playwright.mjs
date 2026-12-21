@@ -575,6 +575,81 @@ async function main() {
       }));
       assert(!fsOff.isFs && fsOff.fabGone && fsOff.headerVisible, `Vollbild konnte nicht sauber verkleinert werden: ${JSON.stringify(fsOff)}`);
 
+      // 5) 90°-Drehen in der PDF-Vorschau testen (normal & im Vollbild!)
+      await mPage.waitForSelector('#btn-preview-rotate:not(.hidden)', { timeout: 5000 });
+      await mPage.click('#btn-preview-rotate');
+      await mPage.waitForTimeout(200);
+      const rot90 = await mPage.evaluate(() => ({
+        rot: document.getElementById('preview-pdf-canvas')?.dataset?.rotation || '',
+        badge: (document.getElementById('preview-pane-badge')?.textContent || '').trim(),
+      }));
+      assert(rot90.rot === '90' && rot90.badge.includes('90°'), `PDF-Drehen um 90° fehlgeschlagen: ${JSON.stringify(rot90)}`);
+
+      // 6) iPhone QUERFORMAT (844x390) testen! Kein Sticky-Header/Toolbar-Überdecken, 2-Spalten-Vorschau, Alle-Ebenen links!
+      await mPage.setViewportSize({ width: 844, height: 390 });
+      await mPage.waitForTimeout(350);
+      const landPreview = await mPage.evaluate(() => {
+        const pane = document.getElementById('preview-pane')?.getBoundingClientRect();
+        const hdr = document.getElementById('preview-pane-header')?.getBoundingClientRect();
+        const st = document.getElementById('preview-pane-stage')?.getBoundingClientRect();
+        const meta = document.getElementById('preview-pane-meta')?.getBoundingClientRect();
+        const openBtn = document.getElementById('btn-preview-open-app')?.getBoundingClientRect();
+        const dlBtn = document.getElementById('btn-preview-open-exp')?.getBoundingClientRect();
+        return {
+          paneH: pane ? Math.round(pane.height) : 0,
+          hdrTop: hdr ? Math.round(hdr.top) : -1,
+          stW: st ? Math.round(st.width) : 0,
+          stH: st ? Math.round(st.height) : 0,
+          metaLeft: meta ? Math.round(meta.left) : 0,
+          metaRight: meta ? Math.round(meta.right) : 0,
+          openRight: openBtn ? Math.round(openBtn.right) : 0,
+          dlRight: dlBtn ? Math.round(dlBtn.right) : 0,
+        };
+      });
+      assert(landPreview.hdrTop >= 0 && landPreview.hdrTop <= 6, `Querformat Preview-Header abgeschnitten/überdeckt: hdrTop=${landPreview.hdrTop}`);
+      assert(landPreview.stW >= 420 && landPreview.stH >= 280, `Querformat PDF-Stage zu klein: ${landPreview.stW}x${landPreview.stH}`);
+      assert(landPreview.metaLeft >= landPreview.stW - 4 && landPreview.dlRight <= 844, `Querformat 2-Spalten-Layout / Herunterladen abgeschnitten: ${JSON.stringify(landPreview)}`);
+
+      const iphoneLandShot = process.env.DSM_PW_IPHONE_LAND_SHOT || '';
+      if (iphoneLandShot) {
+        await mPage.screenshot({ path: iphoneLandShot, fullPage: false });
+      }
+
+      // Vorschau im Querformat schließen & prüfen: Header/Toolbar NICHT sticky + "Alle Ebenen" links!
+      await mPage.click('#preview-pane-header button[title="Vorschau schließen"]');
+      await mPage.waitForTimeout(250);
+      const landList = await mPage.evaluate(() => {
+        const tbPos = getComputedStyle(document.getElementById('results-toolbar')).position;
+        const hdrPos = getComputedStyle(document.querySelector('header')).position;
+        const allBtn = document.querySelector('.dsm-subchip-all');
+        const subRow = document.getElementById('explorer-subfolders-row');
+        const allLeft = allBtn ? Math.round(allBtn.getBoundingClientRect().left) : -1;
+        const rowLeft = subRow ? Math.round(subRow.getBoundingClientRect().left) : -1;
+        const thCount = document.querySelectorAll('#results-thead th').length;
+        const tdCount = document.querySelector('#results-tbody tr')?.querySelectorAll('td').length || 0;
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          tbPos,
+          hdrPos,
+          allLeft,
+          rowLeft,
+          thCount,
+          tdCount,
+        };
+      });
+      assert(landList.scrollWidth <= 848, `Querformat Listen-Überlauf: scrollWidth=${landList.scrollWidth}`);
+      assert(landList.tbPos === 'static', `Querformat #results-toolbar darf NICHT sticky sein (bekam: ${landList.tbPos})`);
+      assert(landList.hdrPos !== 'sticky', `Querformat header darf NICHT sticky sein (bekam: ${landList.hdrPos})`);
+      assert(landList.thCount === landList.tdCount && landList.thCount >= 4, `Tabellenkopf/Zeilen-Spalten nach Drehung asynchron! th=${landList.thCount}, td=${landList.tdCount}`);
+      if (landList.allLeft >= 0) {
+        assert(Math.abs(landList.allLeft - landList.rowLeft) <= 20, `"Alle Ebenen" nicht links ausgerichtet: allLeft=${landList.allLeft}, rowLeft=${landList.rowLeft}`);
+      }
+
+      const iphoneLandListShot = process.env.DSM_PW_IPHONE_LAND_LIST_SHOT || '';
+      if (iphoneLandListShot) {
+        await mPage.screenshot({ path: iphoneLandListShot, fullPage: false });
+      }
+
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);
       await mCtx.close();
       console.log(`         iPhone (${lanUrl}): scrollWidth=${layoutMetrics.scrollWidth}px | locBottom=${layoutMetrics.locBottom} <= actTop=${layoutMetrics.actTop} | Preview=${previewInfo.openLabel}/${previewInfo.expLabel}`);

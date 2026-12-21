@@ -8,7 +8,7 @@ function isRemoteClient() {
 }
 
 function isMobileViewport() {
-  return window.innerWidth <= 768;
+  return window.innerWidth <= 768 || (window.innerHeight <= 520 && window.innerWidth <= 1024);
 }
 
 function _applyRemoteClientModeUI() {
@@ -108,6 +108,22 @@ let state = {
   targetModalMode: 'copy'
 };
 
+// Bei Orientierungswechsel (Hoch <-> Quer auf iPhone/iPad) PDF-Canvas & Vorschau-Breite sauber anpassen
+let _dsmOrientTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(_dsmOrientTimer);
+  _dsmOrientTimer = setTimeout(() => {
+    if (state.previewVisible) {
+      _applySavedPreviewPaneWidth();
+      if (_dsmPreviewKind === 'pdf' && _dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
+        const st = document.getElementById('preview-pane-stage');
+        const bg = document.getElementById('preview-pane-badge');
+        _dsmRenderPdfCurrentPage(st, bg);
+      }
+    }
+  }, 120);
+});
+
 // Initialisierung bei DOM-Ready
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
@@ -156,6 +172,13 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (!isEditing && state.previewVisible && state.activePreviewPath) {
+      if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (typeof dsmRotatePreview === 'function') {
+          e.preventDefault();
+          dsmRotatePreview(90);
+          return;
+        }
+      }
       if (e.key === 'ArrowLeft' && !e.shiftKey) {
         e.preventDefault();
         if (typeof dsmStepPreview === 'function') dsmStepPreview(-1);
@@ -207,10 +230,18 @@ function updateStickyHeaderPositions() {
   }
 }
 
+let _lastRenderedColSig = '';
 window.addEventListener('resize', () => {
   updateStickyHeaderPositions();
   if (state.viewMode === 'table' && state.currentFiles && state.currentFiles.length > 0) {
-    renderTableHeader();
+    const nextSig = (typeof _getEffectiveDisplayColumnOrder === 'function')
+      ? _getEffectiveDisplayColumnOrder().join(',')
+      : '';
+    if (nextSig && nextSig !== _lastRenderedColSig) {
+      renderResults();
+    } else {
+      renderTableHeader();
+    }
   }
 });
 window.addEventListener('scroll', updateStickyHeaderPositions, { passive: true });
@@ -2364,6 +2395,7 @@ function renderResults() {
     tbody.innerHTML = '';
 
     const order = _getEffectiveDisplayColumnOrder();
+    _lastRenderedColSig = order.join(',');
 
     displayList.forEach((file) => {
       if (file._isVirtualFolder) {
@@ -5084,7 +5116,7 @@ function _applySavedPreviewPaneWidth() {
   const pane = document.getElementById('preview-pane');
   const layout = document.getElementById('results-split-layout');
   if (!pane || !layout) return;
-  if (window.innerWidth <= 768) {
+  if (isMobileViewport()) {
     pane.style.width = '100vw';
     return;
   }
@@ -5318,8 +5350,17 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     if (folderEl) folderEl.textContent = toGermanDisplayPath(info.folder || '');
 
     if (info.kind === 'cloud_placeholder' && !allowCloud) {
+      _dsmPreviewKind = 'cloud_placeholder';
+      const rotBtn = document.getElementById('btn-preview-rotate');
+      if (rotBtn) rotBtn.classList.add('hidden');
       _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj || info, badgeEl);
       return;
+    }
+
+    _dsmPreviewKind = info.kind || '';
+    const rotBtn = document.getElementById('btn-preview-rotate');
+    if (rotBtn) {
+      rotBtn.classList.toggle('hidden', info.kind !== 'pdf' && info.kind !== 'image');
     }
 
     if (info.kind === 'image') {
@@ -5340,31 +5381,18 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
       stage.classList.add('has-media');
       if (window.pdfjsLib) {
         pdfjsLib.GlobalWorkerOptions.workerSrc = '/static/vendor/pdfjs/pdf.worker.min.js';
+        if (_dsmPdfState.path !== path) {
+          _dsmPdfState = { path, doc: null, pageNum: 1, rotation: 0 };
+        }
         stage.innerHTML = `<div class="preview-media-frame w-full h-full flex items-center justify-center p-2 overflow-hidden"><canvas id="preview-pdf-canvas" class="max-w-full max-h-full object-contain block mx-auto"></canvas></div>`;
         try {
-          const pdfDoc = await pdfjsLib.getDocument(pdfUrl).promise;
+          const pdfDoc = (_dsmPdfState.doc && _dsmPdfState.path === path)
+            ? _dsmPdfState.doc
+            : await pdfjsLib.getDocument(pdfUrl).promise;
           if (reqSeq !== _previewLoadSeq) return;
-          if (badgeEl) {
-            badgeEl.textContent = `PDF • Seite 1/${pdfDoc.numPages}`;
-            badgeEl.classList.remove('hidden');
-          }
-          const page = await pdfDoc.getPage(1);
-          if (reqSeq !== _previewLoadSeq) return;
-          const canvas = document.getElementById('preview-pdf-canvas');
-          if (canvas) {
-            const boxW = Math.max(260, stage.clientWidth - 28);
-            const boxH = Math.max(260, stage.clientHeight - 28);
-            const vp0 = page.getViewport({ scale: 1 });
-            const fitScale = Math.min(boxW / vp0.width, boxH / vp0.height);
-            const dpr = Math.min(2, window.devicePixelRatio || 1);
-            const vp = page.getViewport({ scale: Math.max(0.2, fitScale * dpr) });
-            canvas.width = Math.max(1, Math.floor(vp.width));
-            canvas.height = Math.max(1, Math.floor(vp.height));
-            canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
-            canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
-            const ctx2d = canvas.getContext('2d');
-            await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
-          }
+          _dsmPdfState.doc = pdfDoc;
+          _dsmPdfState.path = path;
+          await _dsmRenderPdfCurrentPage(stage, badgeEl);
         } catch (_pdfErr) {
           if (reqSeq !== _previewLoadSeq) return;
           stage.innerHTML = `<div class="preview-media-frame w-full h-full overflow-hidden"><iframe src="${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit" class="w-full h-full border-0"></iframe></div>`;
@@ -6712,7 +6740,7 @@ function dsmRenderExplorerNavBar() {
       }).join('');
       const moreChip = chips.length > maxShow ? `<span class="text-[11px] text-slate-400 px-1">+${chips.length - maxShow} weitere</span>` : '';
       const allBtn = `<button type="button" class="dsm-subchip dsm-subchip-all ${_dsmNav.allLevels ? 'active' : ''}" onclick="dsmToggleAllLevels()" title="Alle Dateien aus sämtlichen Unterordnern in einer einzigen Liste anzeigen"><i class="fa-solid fa-layer-group text-[11px]"></i><span>Alle Ebenen (${_dsmGetFilesInScope(curNorm, true).length})</span></button>`;
-      subRow.innerHTML = htmlChips + moreChip + allBtn;
+      subRow.innerHTML = allBtn + htmlChips + moreChip;
       subRow.classList.remove('hidden');
     } else {
       subRow.classList.add('hidden');
@@ -7165,10 +7193,54 @@ function dsmStepPreview(delta) {
   selectPreviewRow(list[nextIdx]);
 }
 
+let _dsmPreviewKind = '';
+let _dsmPdfState = { path: '', doc: null, pageNum: 1, rotation: 0 };
+
+async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
+  if (!_dsmPdfState.doc) return;
+  const pdfDoc = _dsmPdfState.doc;
+  const pageNum = Math.max(1, Math.min(pdfDoc.numPages || 1, _dsmPdfState.pageNum || 1));
+  if (badgeEl) {
+    const rotSuffix = _dsmPdfState.rotation ? ` · ${_dsmPdfState.rotation}°` : '';
+    badgeEl.textContent = `PDF • Seite ${pageNum}/${pdfDoc.numPages}${rotSuffix}`;
+    badgeEl.classList.remove('hidden');
+  }
+  const page = await pdfDoc.getPage(pageNum);
+  const canvas = document.getElementById('preview-pdf-canvas');
+  if (!canvas || !stage) return;
+  const boxW = Math.max(160, stage.clientWidth - 20);
+  const boxH = Math.max(160, stage.clientHeight - 20);
+  const totalRot = ((page.rotate || 0) + (_dsmPdfState.rotation || 0)) % 360;
+  const vp0 = page.getViewport({ scale: 1, rotation: totalRot });
+  const fitScale = Math.min(boxW / vp0.width, boxH / vp0.height);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const vp = page.getViewport({ scale: Math.max(0.2, fitScale * dpr), rotation: totalRot });
+  canvas.width = Math.max(1, Math.floor(vp.width));
+  canvas.height = Math.max(1, Math.floor(vp.height));
+  canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
+  canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
+  canvas.dataset.rotation = String(_dsmPdfState.rotation || 0);
+  const ctx2d = canvas.getContext('2d');
+  await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
+}
+
+async function dsmRotatePreview(delta = 90) {
+  const stage = document.getElementById('preview-pane-stage');
+  const badgeEl = document.getElementById('preview-pane-badge');
+  if (_dsmPreviewKind === 'pdf' && _dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
+    _dsmPdfState.rotation = ((_dsmPdfState.rotation || 0) + delta + 360) % 360;
+    await _dsmRenderPdfCurrentPage(stage, badgeEl);
+    return;
+  }
+  if (_dsmPreviewKind === 'image' && _dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.rotateBy === 'function') {
+    _dsmImgZoomCtrl.rotateBy(delta);
+  }
+}
+
 function _dsmSyncFullscreenExitFab(pane, isFs) {
-  let fab = document.getElementById('dsm-fs-exit-fab');
+  let wrap = document.getElementById('dsm-fs-exit-fab-wrap');
   if (!isFs || !pane) {
-    if (fab) fab.remove();
+    if (wrap) wrap.remove();
     return;
   }
   // Bei Bild-/Audio-/Video-Vorschau nur anzeigen, wenn kein eigener Vollbild-Beenden-Button vorhanden ist
@@ -7176,19 +7248,32 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
     pane.querySelector('#dsm-img-fs-btn, #dsm-mp-fs-btn, .dsm-float-btns button[onclick*="dsmTogglePreviewFullscreen"]')
   );
   if (hasOwnFsBtn) {
-    if (fab) fab.remove();
+    if (wrap) wrap.remove();
     return;
   }
-  if (!fab) {
-    fab = document.createElement('button');
-    fab.id = 'dsm-fs-exit-fab';
-    fab.type = 'button';
-    fab.title = 'Vollbild verkleinern (Esc)';
-    fab.innerHTML = '<i class="fa-solid fa-compress"></i><span>Verkleinern</span>';
-    fab.style.cssText = 'position:fixed;top:14px;right:14px;z-index:120;height:42px;padding:0 16px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
-    fab.onclick = () => dsmTogglePreviewFullscreen(true);
-    pane.appendChild(fab);
+  if (wrap) wrap.remove();
+  wrap = document.createElement('div');
+  wrap.id = 'dsm-fs-exit-fab-wrap';
+  wrap.style.cssText = 'position:fixed;top:max(12px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:120;display:inline-flex;align-items:center;gap:8px;';
+  if (_dsmPreviewKind === 'pdf' || _dsmPreviewKind === 'image') {
+    const rotBtn = document.createElement('button');
+    rotBtn.id = 'dsm-fs-rotate-fab';
+    rotBtn.type = 'button';
+    rotBtn.title = 'Um 90° drehen';
+    rotBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>Drehen</span>';
+    rotBtn.style.cssText = 'height:40px;padding:0 14px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
+    rotBtn.onclick = () => dsmRotatePreview(90);
+    wrap.appendChild(rotBtn);
   }
+  const fab = document.createElement('button');
+  fab.id = 'dsm-fs-exit-fab';
+  fab.type = 'button';
+  fab.title = 'Vollbild verkleinern (Esc)';
+  fab.innerHTML = '<i class="fa-solid fa-compress"></i><span>Verkleinern</span>';
+  fab.style.cssText = 'height:40px;padding:0 14px;border-radius:999px;background:rgba(15,23,42,0.88);color:#ffffff;border:1.5px solid rgba(255,255,255,0.42);box-shadow:0 6px 22px rgba(0,0,0,0.38);display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);';
+  fab.onclick = () => dsmTogglePreviewFullscreen(true);
+  wrap.appendChild(fab);
+  pane.appendChild(wrap);
 }
 
 function dsmTogglePreviewFullscreen(forceClose = false) {
@@ -7205,18 +7290,11 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
     requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
   }
-  // PDF-Canvas nach Vollbild / Verkleinern nur neu rendern, wenn sich die Breite deutlich ändert (sonst sofort ohne Flackern!)
-  const pdfCanvas = document.getElementById('preview-pdf-canvas');
-  if (pdfCanvas && state.activePreviewPath) {
-    const p = state.activePreviewPath;
-    const prevW = pdfCanvas.getBoundingClientRect().width;
-    requestAnimationFrame(() => setTimeout(() => {
-      const st = document.getElementById('preview-pane-stage');
-      const nextBoxW = st ? Math.max(260, st.clientWidth - 28) : prevW;
-      if (state.activePreviewPath === p && Math.abs(nextBoxW - prevW) > 60) {
-        loadPreviewPaneForPath(p, null, { allowCloud: true });
-      }
-    }, 60));
+  // PDF-Canvas blitzschnell aus dem geladenen pdfDoc auf die neue Vollbild-/Normal-Größe einpassen
+  if (_dsmPreviewKind === 'pdf' && _dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
+    const st = document.getElementById('preview-pane-stage');
+    const bg = document.getElementById('preview-pane-badge');
+    requestAnimationFrame(() => setTimeout(() => _dsmRenderPdfCurrentPage(st, bg), 50));
   }
 }
 
@@ -7672,6 +7750,7 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
   stage.innerHTML = `
     <div id="dsm-img-stage" class="dsm-img-stage" onclick="if(_dsmImgSlideshowRunning) _dsmPokeSlideshowHud();">
       <div class="dsm-float-btns" onclick="event.stopPropagation()">
+        <button id="dsm-img-rot-btn" type="button" class="dsm-circle-btn" onclick="dsmRotatePreview(90)" title="Bild um 90° drehen"><i class="fa-solid fa-rotate-right text-sm"></i></button>
         <button id="dsm-img-ss-btn" type="button" class="dsm-circle-btn" onclick="dsmToggleImageSlideshow()" title="Diashow starten"></button>
         <button id="dsm-img-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
       </div>
@@ -7697,20 +7776,32 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
 }
 
 function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
-  let scale = 1, posX = 0, posY = 0, dragging = false, sx = 0, sy = 0, pillTimer = 0;
+  let scale = 1, posX = 0, posY = 0, rotation = 0, dragging = false, sx = 0, sy = 0, pillTimer = 0;
   const showPill = () => {
     if (!pillEl) return;
     pillEl.classList.remove('pill-hidden');
     clearTimeout(pillTimer);
     pillTimer = setTimeout(() => pillEl.classList.add('pill-hidden'), 2000);
   };
+  const _effDims = () => {
+    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
+    const swapped = (rotation % 180) !== 0;
+    return { iw, ih, effW: swapped ? ih : iw, effH: swapped ? iw : ih };
+  };
   const apply = (smooth) => {
     const sw = Math.max(80, stage.clientWidth), sh = Math.max(80, stage.clientHeight);
-    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
-    if (iw * scale <= sw) posX = (sw - iw * scale) / 2;
-    if (ih * scale <= sh) posY = (sh - ih * scale) / 2;
-    img.style.transition = smooth ? 'transform 0.14s ease-out' : 'none';
-    img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
+    const { iw, ih, effW, effH } = _effDims();
+    if (effW * scale <= sw) posX = (sw - effW * scale) / 2;
+    if (effH * scale <= sh) posY = (sh - effH * scale) / 2;
+    img.style.transition = smooth ? 'transform 0.16s ease-out' : 'none';
+    if (rotation === 0) {
+      img.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
+    } else {
+      const cx = posX + (effW * scale) / 2;
+      const cy = posY + (effH * scale) / 2;
+      img.style.transform = `translate3d(${cx}px, ${cy}px, 0) rotate(${rotation}deg) scale(${scale}) translate3d(${-iw / 2}px, ${-ih / 2}px, 0)`;
+    }
+    img.dataset.rotation = String(rotation);
     img.style.opacity = '1';
     if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
     showPill();
@@ -7720,11 +7811,15 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     const isFs = !!(pane && pane.classList.contains('dsm-fullscreen'));
     const pad = isFs ? 4 : 20;
     const sw = Math.max(80, stage.clientWidth - pad), sh = Math.max(80, stage.clientHeight - pad);
-    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
-    scale = Math.min(sw / iw, sh / ih, isFs ? 4.0 : 1.5);
-    posX = (stage.clientWidth - iw * scale) / 2;
-    posY = (stage.clientHeight - ih * scale) / 2;
+    const { effW, effH } = _effDims();
+    scale = Math.min(sw / effW, sh / effH, isFs ? 4.0 : 1.5);
+    posX = (stage.clientWidth - effW * scale) / 2;
+    posY = (stage.clientHeight - effH * scale) / 2;
     apply(false);
+  };
+  const rotateBy = (delta = 90) => {
+    rotation = (rotation + delta + 360) % 360;
+    fit();
   };
   const zoomBy = (delta) => {
     const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -7736,10 +7831,10 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     apply(true);
   };
   const oneToOne = () => {
-    const iw = img.naturalWidth || 800, ih = img.naturalHeight || 600;
+    const { effW, effH } = _effDims();
     scale = 1;
-    posX = (stage.clientWidth - iw) / 2;
-    posY = (stage.clientHeight - ih) / 2;
+    posX = (stage.clientWidth - effW) / 2;
+    posY = (stage.clientHeight - effH) / 2;
     apply(true);
   };
   const onWheel = (e) => {
@@ -7781,7 +7876,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
   if (img.complete && img.naturalWidth > 0) fit();
   else img.onload = () => fit();
   return {
-    fit, zoomBy, oneToOne,
+    fit, zoomBy, oneToOne, rotateBy,
     destroy: () => {
       clearTimeout(pillTimer);
       ro.disconnect();
