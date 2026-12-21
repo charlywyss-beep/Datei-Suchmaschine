@@ -75,11 +75,12 @@ def system_info():
     od_info = file_service.detect_onedrive_paths()
     local_ip = file_service.get_local_ip()
     git_info = file_service.get_git_info()
-    saved_paths = file_service.get_saved_paths()
+    is_remote = _is_remote_request()
+    saved_paths = [] if is_remote else file_service.get_saved_paths()
     all_drives = file_service.get_all_local_drives()
     network_paths = file_service.get_network_paths()
-    search_history = file_service.get_search_history()
-    saved_searches = file_service.get_saved_searches()
+    search_history = [] if is_remote else file_service.get_search_history()
+    saved_searches = [] if is_remote else file_service.get_saved_searches()
     
     cfg_now = file_service.load_config() or {}
     view_presets = cfg_now.get("view_presets") if isinstance(cfg_now.get("view_presets"), dict) else {}
@@ -543,7 +544,8 @@ def search():
     elapsed = round(time.time() - start_t, 3)
 
     total_bytes = sum(f["size"] for f in results)
-    if query and query.strip():
+    is_remote = _is_remote_request()
+    if not is_remote and query and query.strip():
         search_scope = (data.get("scope") or ("onedrive" if only_onedrive else "")).strip().lower()
         search_history = file_service.add_search_history(
             query.strip(),
@@ -552,7 +554,7 @@ def search():
             scope=search_scope,
         )
     else:
-        search_history = file_service.get_search_history()
+        search_history = [] if is_remote else file_service.get_search_history()
 
     return jsonify({
         "count": len(results),
@@ -561,7 +563,7 @@ def search():
         "elapsed_seconds": elapsed,
         "results": results,
         "search_history": search_history,
-        "saved_searches": file_service.get_saved_searches()
+        "saved_searches": [] if is_remote else file_service.get_saved_searches()
     })
 
 @app.route("/api/find-duplicates", methods=["POST"])

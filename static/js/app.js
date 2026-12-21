@@ -2,6 +2,50 @@
 // DATEI-SUCHMASCHINE PRO - FRONTEND ENGINE
 // ==========================================
 
+const REMOTE_FAV_PATHS_KEY = 'dsm_remote_saved_paths_v1';
+const REMOTE_SAVED_SEARCHES_KEY = 'dsm_remote_saved_searches_v1';
+const REMOTE_SEARCH_HISTORY_KEY = 'dsm_remote_search_history_v1';
+
+function _remoteReadList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function _remoteWriteList(key, list) {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.isArray(list) ? list : []));
+  } catch (_) {}
+}
+
+function _remoteAddSearchHistory(query, category, directory, scope) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return _remoteReadList(REMOTE_SEARCH_HISTORY_KEY);
+  const cat = String(category || 'all').trim();
+  const dir = String(directory || '').trim();
+  const sc = String(scope || '').trim().toLowerCase();
+  const cur = _remoteReadList(REMOTE_SEARCH_HISTORY_KEY).filter(
+    it => !(String(it.query || '').toLowerCase() === cleanQ.toLowerCase()
+      && String(it.category || 'all') === cat
+      && String(it.directory || '').toLowerCase() === dir.toLowerCase())
+  );
+  cur.unshift({
+    id: 'rh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    query: cleanQ,
+    category: cat,
+    directory: dir,
+    scope: sc,
+    timestamp: new Date().toISOString()
+  });
+  const trimmed = cur.slice(0, 15);
+  _remoteWriteList(REMOTE_SEARCH_HISTORY_KEY, trimmed);
+  return trimmed;
+}
+
 function isRemoteClient() {
   const h = (window.location.hostname || '').toLowerCase();
   return Boolean(h && h !== '127.0.0.1' && h !== 'localhost' && h !== '::1' && h !== '[::1]');
@@ -334,15 +378,22 @@ async function initSystemInfo() {
     const res = await fetch('/api/system-info');
     const data = await res.json();
     state.systemLocations = data.locations || [];
-    state.savedPaths = data.saved_paths || [];
+    if (isRemoteClient()) {
+      // iPhone / iPad nutzen komplett eigene Favoriten & eigene Such-History (getrennt vom Desktop!)
+      state.savedPaths = _remoteReadList(REMOTE_FAV_PATHS_KEY);
+      state.searchHistory = _remoteReadList(REMOTE_SEARCH_HISTORY_KEY);
+      state.savedSearches = _remoteReadList(REMOTE_SAVED_SEARCHES_KEY);
+    } else {
+      state.savedPaths = data.saved_paths || [];
+      state.searchHistory = data.search_history || [];
+      state.savedSearches = data.saved_searches || [];
+    }
     state.networkPaths = data.network_paths || [];
     state.allDrives = data.all_drives || ['C:\\', 'D:\\'];
     state.onedriveInfo = data.onedrive_info || {};
     state.gitInfo = data.git_info || {};
     state.networkUrl = data.network_url || '';
     state.localIp = data.local_ip || '';
-    state.searchHistory = data.search_history || [];
-    state.savedSearches = data.saved_searches || [];
     state.emailClient = data.email_client || 'thunderbird';
     state.usbStickDir = data.usb_stick_dir || '';
     state.usbDrives = data.usb_drives || [];
@@ -357,6 +408,10 @@ async function initSystemInfo() {
     const vTag = document.getElementById('header-version-tag');
     if (vTag && data.app_version) {
       vTag.textContent = data.app_version;
+    }
+    const remVTag = document.getElementById('remote-version-tag');
+    if (remVTag && data.app_version) {
+      remVTag.textContent = data.app_version;
     }
     const gitV = document.getElementById('git-modal-version');
     if (gitV && data.app_version) {
@@ -1044,6 +1099,23 @@ async function submitSaveCustomPath() {
     return;
   }
 
+  if (isRemoteClient()) {
+    const cur = _remoteReadList(REMOTE_FAV_PATHS_KEY);
+    const normLow = dirPath.replace(/[\\/]+$/, '').toLowerCase();
+    const filtered = cur.filter(p => String(p.path || '').replace(/[\\/]+$/, '').toLowerCase() !== normLow);
+    filtered.push({
+      id: 'rp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: name || dirPath,
+      path: dirPath
+    });
+    _remoteWriteList(REMOTE_FAV_PATHS_KEY, filtered);
+    state.savedPaths = filtered;
+    renderLocationShortcuts();
+    showToast(`⭐ Suchpfad "${name || dirPath}" auf diesem Gerät als Favorit gespeichert!`, 'success');
+    closeSavePathModal();
+    return;
+  }
+
   try {
     const res = await fetch('/api/save-path', {
       method: 'POST',
@@ -1074,6 +1146,15 @@ async function deleteCustomPath(pathId, name, event) {
     type: 'warning'
   });
   if (!confirmed) return;
+
+  if (isRemoteClient()) {
+    const next = _remoteReadList(REMOTE_FAV_PATHS_KEY).filter(p => p.id !== pathId && p.path !== pathId);
+    _remoteWriteList(REMOTE_FAV_PATHS_KEY, next);
+    state.savedPaths = next;
+    renderLocationShortcuts();
+    showToast('Pfad-Favorit auf diesem Gerät entfernt.', 'info');
+    return;
+  }
 
   try {
     const res = await fetch('/api/delete-saved-path', {
@@ -1564,8 +1645,20 @@ async function executeSearch(opts = {}) {
       return;
     }
     state.lastSearchedCategory = state.currentCategory || 'all';
-    if (data.search_history) state.searchHistory = data.search_history;
-    if (data.saved_searches) state.savedSearches = data.saved_searches;
+    if (isRemoteClient()) {
+      if (query && query.trim()) {
+        state.searchHistory = _remoteAddSearchHistory(
+          query.trim(),
+          state.currentCategory || 'all',
+          directory || '',
+          state.searchScope || 'pc'
+        );
+      }
+      state.savedSearches = _remoteReadList(REMOTE_SAVED_SEARCHES_KEY);
+    } else {
+      if (data.search_history) state.searchHistory = data.search_history;
+      if (data.saved_searches) state.savedSearches = data.saved_searches;
+    }
     renderSearchHistoryAndSaved();
 
     if (silentRefresh && opts.preserveDir !== undefined) {
@@ -1804,6 +1897,28 @@ async function saveCurrentSearch() {
 }
 
 async function pinHistorySearch(query, category, directory = '', scope = '') {
+  if (isRemoteClient()) {
+    const cleanQ = String(query || '').trim();
+    if (!cleanQ) return;
+    const cur = _remoteReadList(REMOTE_SAVED_SEARCHES_KEY).filter(
+      s => !(String(s.query || '').toLowerCase() === cleanQ.toLowerCase()
+        && String(s.category || 'all') === String(category || 'all')
+        && String(s.directory || '').toLowerCase() === String(directory || '').toLowerCase())
+    );
+    cur.unshift({
+      id: 'rs_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: cleanQ,
+      query: cleanQ,
+      category: category || 'all',
+      directory: directory || '',
+      scope: scope || ''
+    });
+    _remoteWriteList(REMOTE_SAVED_SEARCHES_KEY, cur);
+    state.savedSearches = cur;
+    renderSearchHistoryAndSaved();
+    showToast(`⭐ Suche "${cleanQ}" auf diesem Gerät als Favorit gespeichert!`, 'success');
+    return;
+  }
   try {
     const res = await fetch('/api/save-search', {
       method: 'POST',
@@ -1829,6 +1944,14 @@ async function pinHistorySearch(query, category, directory = '', scope = '') {
 }
 
 async function deleteSavedSearch(id) {
+  if (isRemoteClient()) {
+    const next = _remoteReadList(REMOTE_SAVED_SEARCHES_KEY).filter(s => s.id !== id && s.query !== id);
+    _remoteWriteList(REMOTE_SAVED_SEARCHES_KEY, next);
+    state.savedSearches = next;
+    renderSearchHistoryAndSaved();
+    showToast('Gespeicherte Suche auf diesem Gerät entfernt.', 'info');
+    return;
+  }
   try {
     const res = await fetch('/api/delete-saved-search', {
       method: 'POST',
@@ -1847,6 +1970,13 @@ async function deleteSavedSearch(id) {
 }
 
 async function deleteSearchHistoryItem(id) {
+  if (isRemoteClient()) {
+    const next = _remoteReadList(REMOTE_SEARCH_HISTORY_KEY).filter(h => h.id !== id);
+    _remoteWriteList(REMOTE_SEARCH_HISTORY_KEY, next);
+    state.searchHistory = next;
+    renderSearchHistoryAndSaved();
+    return;
+  }
   try {
     const res = await fetch('/api/delete-search-history', {
       method: 'POST',
@@ -1864,6 +1994,13 @@ async function deleteSearchHistoryItem(id) {
 }
 
 async function clearSearchHistory() {
+  if (isRemoteClient()) {
+    _remoteWriteList(REMOTE_SEARCH_HISTORY_KEY, []);
+    state.searchHistory = [];
+    renderSearchHistoryAndSaved();
+    showToast('Such-History auf diesem Gerät geleert.', 'info');
+    return;
+  }
   try {
     const res = await fetch('/api/delete-search-history', {
       method: 'POST',

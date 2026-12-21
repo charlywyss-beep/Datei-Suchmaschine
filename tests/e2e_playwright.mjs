@@ -516,9 +516,13 @@ async function main() {
           return {
             visible: b ? getComputedStyle(b).display !== 'none' : false,
             text: (b?.textContent || '').trim(),
+            favCount: (state.savedPaths || []).length + (state.savedSearches || []).length,
+            histCount: (state.searchHistory || []).length,
           };
         });
         assert(remVer.visible && /^v\d+\.\d+\.\d+/.test(remVer.text), `iPhone Versions-/Hard-Reload-Button fehlt: ${JSON.stringify(remVer)}`);
+        // Getrennte Favoriten & History: Frisches iPhone startet OHNE Desktop-Favoriten/History!
+        assert(remVer.favCount === 0 && remVer.histCount === 0, `iPhone darf Desktop-Favoriten/History nicht übernehmen: ${JSON.stringify(remVer)}`);
       }
 
       const iphoneShot1 = process.env.DSM_PW_IPHONE_SHOT || '';
