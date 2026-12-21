@@ -1950,12 +1950,29 @@ function setColumnPreset(mode) {
   showToast(mode === 'all' ? 'Alle 9 Spalten (inkl. 7-Ordner) eingeblendet.' : 'Kompakte Übersicht aktiviert.', 'info');
 }
 
+const MOBILE_COL_WIDTHS_KEY = 'dsm_mobile_col_widths_v1';
+function _getMobileColWidths() {
+  try {
+    const raw = localStorage.getItem(MOBILE_COL_WIDTHS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+function _saveMobileColWidths(map) {
+  try {
+    localStorage.setItem(MOBILE_COL_WIDTHS_KEY, JSON.stringify(map || {}));
+  } catch (_) {}
+}
+
 function resetColumnLayout() {
   state.columnOrder = [...DEFAULT_COLUMN_ORDER];
   state.columnWidths = Object.assign({}, DEFAULT_COLUMN_WIDTHS);
   state.hiddenCols = new Set(DEFAULT_HIDDEN_COLS);
   try {
     localStorage.removeItem(COLUMN_LAYOUT_STORAGE_KEY);
+    localStorage.removeItem(MOBILE_COL_WIDTHS_KEY);
   } catch (_e) {}
   renderColumnPickerList();
   renderResults();
@@ -2021,16 +2038,18 @@ function renderTableHeader(displayList) {
 
   // Spalten automatisch sauber auf die verfügbare Breite einpassen -> KEIN unnötiger seitlicher Scrollbalken!
   const scrollBox = document.getElementById('results-table-scroll') || document.getElementById('view-table-wrapper');
+  const tableEl = scrollBox ? scrollBox.querySelector('table') : null;
   const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
   const fixedMinMap = isCompactMobile
-    ? { ext: 52, size: 64, modified: 94, actions: 96, dup_status: 80 }
+    ? { ext: 50, size: 64, modified: 94, actions: 66, dup_status: 80 }
     : { ext: 60, size: 78, modified: 118, actions: 158, dup_status: 96 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
+  const mobileSaved = isCompactMobile ? _getMobileColWidths() : {};
   const rawWidths = {};
-  let totalRaw = 36;
+  let totalRaw = isCompactMobile ? 32 : 36;
   order.forEach(k => {
-    const baseW = isCompactMobile && fixedMinMap[k]
-      ? fixedMinMap[k]
+    const baseW = isCompactMobile
+      ? (Number(mobileSaved[k]) || fixedMinMap[k] || 180)
       : Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
     rawWidths[k] = baseW;
     totalRaw += baseW;
@@ -2045,15 +2064,18 @@ function renderTableHeader(displayList) {
       if (flexCols.has(k)) {
         activeFlex.push(k);
       } else {
-        const fw = fixedMinMap[k] || 68;
+        const fw = Number(mobileSaved[k]) || fixedMinMap[k] || 64;
         finalWidths[k] = fw;
         fixedSum += fw;
       }
     });
-    const rem = Math.max(120, availW - fixedSum - 2);
+    const rem = Math.max(140, availW - fixedSum - 2);
     if (activeFlex.length > 0) {
       const perFlex = Math.floor(rem / activeFlex.length);
-      activeFlex.forEach(k => { finalWidths[k] = Math.max(115, perFlex); });
+      activeFlex.forEach(k => {
+        const customW = Number(mobileSaved[k]);
+        finalWidths[k] = (Number.isFinite(customW) && customW >= 80) ? customW : Math.max(140, perFlex);
+      });
     }
   } else if (availW > 320 && totalRaw > availW) {
     // Erst kompakte Hilfsspalten auf kompaktes Soll bringen, dann Textspalten (Dateiname/Ordnerpfad) proportional anpassen
@@ -2086,7 +2108,17 @@ function renderTableHeader(displayList) {
     }
   }
 
-  colgroup.innerHTML = `<col style="width: ${isCompactMobile ? 32 : 36}px;">` + order.map(k => {
+  const chkColW = isCompactMobile ? 32 : 36;
+  const totalFinalW = chkColW + order.reduce((acc, k) => acc + (finalWidths[k] || 100), 0);
+  if (tableEl) {
+    if (isCompactMobile && availW > 0 && totalFinalW > availW + 2) {
+      tableEl.style.width = `${totalFinalW}px`;
+    } else {
+      tableEl.style.width = '100%';
+    }
+  }
+
+  colgroup.innerHTML = `<col style="width: ${chkColW}px;">` + order.map(k => {
     return `<col data-col-key="${k}" style="width: ${finalWidths[k]}px;">`;
   }).join('');
 
@@ -2123,7 +2155,7 @@ function renderTableHeader(displayList) {
         title="${meta.title} (Ziehen zum Verschieben · Rand ziehen für Breite)"
       >
         <span class="pointer-events-none">${meta.label} ${sortIconHtml}</span>
-        <span class="col-resize-handle" draggable="false" onmousedown="startColumnResize(event, '${key}')" ondblclick="autoFitColumnWidth(event, '${key}')" onclick="event.stopPropagation()" title="Ziehen: Breite · Doppelklick: Optimalbreite"></span>
+        <span class="col-resize-handle" draggable="false" onmousedown="startColumnResize(event, '${key}')" ontouchstart="startColumnResize(event, '${key}')" ondblclick="autoFitColumnWidth(event, '${key}')" onclick="event.stopPropagation()" title="Ziehen (Maus oder Finger): Breite · Doppelklick: Optimalbreite"></span>
       </th>
     `;
   }).join('');
@@ -2192,37 +2224,75 @@ function onColDragEnd(e) {
 }
 
 function startColumnResize(e, key) {
-  e.preventDefault();
+  if (e.cancelable) e.preventDefault();
   e.stopPropagation();
   const colEl = document.querySelector(`#results-colgroup col[data-col-key="${key}"]`);
   const thEl = e.currentTarget.closest('th');
   const handle = e.currentTarget;
+  const tableEl = thEl ? thEl.closest('table') : null;
+  const scrollBox = document.getElementById('results-table-scroll') || document.getElementById('view-table-wrapper');
   if (!colEl || !thEl) return;
 
+  const isTouch = Boolean(e.touches && e.touches.length > 0);
+  const isCompactMob = window.innerWidth <= 640;
   state.isResizingColumn = true;
   state.justDraggedCol = true;
   handle.classList.add('resizing');
-  const startX = e.clientX;
+  const startX = isTouch ? e.touches[0].clientX : e.clientX;
   const startWidth = thEl.getBoundingClientRect().width;
 
+  const _syncTableWidth = () => {
+    if (!tableEl) return;
+    const cols = Array.from(document.querySelectorAll('#results-colgroup col'));
+    const sumW = cols.reduce((acc, c) => acc + (parseFloat(c.style.width) || 60), 0);
+    const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
+    if (isCompactMob || sumW > availW + 2) {
+      tableEl.style.width = `${Math.max(availW, Math.round(sumW))}px`;
+    } else {
+      tableEl.style.width = '100%';
+    }
+  };
+
   const onMove = (moveEvt) => {
-    const nextW = Math.max(54, Math.round(startWidth + (moveEvt.clientX - startX)));
+    const cx = (moveEvt.touches && moveEvt.touches.length > 0)
+      ? moveEvt.touches[0].clientX
+      : moveEvt.clientX;
+    if (typeof cx !== 'number' || Number.isNaN(cx)) return;
+    if (moveEvt.touches && moveEvt.cancelable) moveEvt.preventDefault();
+    const minW = (key === 'name') ? 90 : 48;
+    const nextW = Math.max(minW, Math.min(720, Math.round(startWidth + (cx - startX))));
     colEl.style.width = `${nextW}px`;
-    const { widths } = _getColumnLayout();
-    widths[key] = nextW;
+    if (isCompactMob) {
+      const m = _getMobileColWidths();
+      m[key] = nextW;
+      _saveMobileColWidths(m);
+    } else {
+      const { widths } = _getColumnLayout();
+      widths[key] = nextW;
+    }
+    _syncTableWidth();
   };
 
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    document.removeEventListener('touchmove', onMove);
+    document.removeEventListener('touchend', onUp);
+    document.removeEventListener('touchcancel', onUp);
     handle.classList.remove('resizing');
     state.isResizingColumn = false;
-    _saveColumnLayout();
-    setTimeout(() => { state.justDraggedCol = false; }, 120);
+    if (!isCompactMob) _saveColumnLayout();
+    setTimeout(() => { state.justDraggedCol = false; }, 140);
   };
 
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
+  if (isTouch) {
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onUp);
+    document.addEventListener('touchcancel', onUp);
+  } else {
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
 }
 
 function _renderFileCellByKey(key, file, ctx) {
@@ -2328,11 +2398,14 @@ function _renderFileCellByKey(key, file, ctx) {
         const dlBtn = !file.is_dir
           ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
           : '';
+        // Auf schmalem Handy (<=640px) öffnet Tippen auf die Zeile direkt die Vorschau -> spart 30px Platz für längere Dateinamen!
         const folderInAppBtn = file.is_dir
           ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
-          : `<button onclick="state.activePreviewPath='${escPath}'; togglePreviewPane(true); loadPreviewPaneForPath('${escPath}');" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/15 transition" title="Vorschau anzeigen"><i class="fa-regular fa-eye text-xs"></i></button>`;
+          : (compactMob
+              ? ''
+              : `<button onclick="state.activePreviewPath='${escPath}'; togglePreviewPane(true); loadPreviewPaneForPath('${escPath}');" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/15 transition" title="Vorschau anzeigen"><i class="fa-regular fa-eye text-xs"></i></button>`);
         return `
-          <td class="py-1.5 px-2 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+          <td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="flex items-center justify-end gap-0.5">
               <button onclick="${playActionCall}" class="p-1.5 rounded-lg text-blue-500 hover:text-blue-400 hover:bg-blue-500/20 transition" title="${playActionTitle}">
                 <i class="${playIconCls}"></i>
@@ -7175,7 +7248,10 @@ function dsmUpdatePreviewNavHeader() {
   const posEl = document.getElementById('preview-pane-pos');
   const list = _dsmPreviewableFiles();
   const idx = list.findIndex(f => f.path === state.activePreviewPath);
-  if (posEl) posEl.textContent = (idx >= 0) ? `${idx + 1} / ${list.length}` : '—';
+  if (posEl) {
+    posEl.textContent = (idx >= 0) ? `Datei ${idx + 1}/${list.length}` : '—';
+    posEl.title = (idx >= 0) ? `Datei ${idx + 1} von ${list.length} im aktuellen Ordner` : '';
+  }
   if (prevBtn) prevBtn.disabled = idx <= 0;
   if (nextBtn) nextBtn.disabled = idx < 0 || idx >= list.length - 1;
 }
@@ -7196,10 +7272,22 @@ function dsmStepPreview(delta) {
 let _dsmPreviewKind = '';
 let _dsmPdfState = { path: '', doc: null, pageNum: 1, rotation: 0 };
 
+async function dsmStepPdfPage(delta) {
+  if (!_dsmPdfState.doc) return;
+  const total = _dsmPdfState.doc.numPages || 1;
+  const next = Math.max(1, Math.min(total, (_dsmPdfState.pageNum || 1) + delta));
+  if (next === _dsmPdfState.pageNum) return;
+  _dsmPdfState.pageNum = next;
+  const stage = document.getElementById('preview-pane-stage');
+  const badgeEl = document.getElementById('preview-pane-badge');
+  await _dsmRenderPdfCurrentPage(stage, badgeEl);
+}
+
 async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
   if (!_dsmPdfState.doc) return;
   const pdfDoc = _dsmPdfState.doc;
   const pageNum = Math.max(1, Math.min(pdfDoc.numPages || 1, _dsmPdfState.pageNum || 1));
+  _dsmPdfState.pageNum = pageNum;
   if (badgeEl) {
     const rotSuffix = _dsmPdfState.rotation ? ` · ${_dsmPdfState.rotation}°` : '';
     badgeEl.textContent = `PDF • Seite ${pageNum}/${pdfDoc.numPages}${rotSuffix}`;
@@ -7209,7 +7297,7 @@ async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
   const canvas = document.getElementById('preview-pdf-canvas');
   if (!canvas || !stage) return;
   const boxW = Math.max(160, stage.clientWidth - 20);
-  const boxH = Math.max(160, stage.clientHeight - 20);
+  const boxH = Math.max(160, stage.clientHeight - (pdfDoc.numPages > 1 ? 58 : 20));
   const totalRot = ((page.rotate || 0) + (_dsmPdfState.rotation || 0)) % 360;
   const vp0 = page.getViewport({ scale: 1, rotation: totalRot });
   const fitScale = Math.min(boxW / vp0.width, boxH / vp0.height);
@@ -7220,8 +7308,26 @@ async function _dsmRenderPdfCurrentPage(stage, badgeEl) {
   canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
   canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
   canvas.dataset.rotation = String(_dsmPdfState.rotation || 0);
+  canvas.dataset.pdfPage = String(pageNum);
   const ctx2d = canvas.getContext('2d');
   await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
+
+  // Bei mehrseitigen PDFs klare eigene Seiten-Steuerung unten einblenden (klar getrennt von "Datei X/Y" oben!)
+  let pager = document.getElementById('dsm-pdf-pager');
+  if (pdfDoc.numPages > 1) {
+    if (!pager) {
+      pager = document.createElement('div');
+      pager.id = 'dsm-pdf-pager';
+      pager.className = 'dsm-pdf-pager';
+      stage.appendChild(pager);
+    }
+    pager.innerHTML = `
+      <button type="button" onclick="dsmStepPdfPage(-1)" ${pageNum <= 1 ? 'disabled' : ''} title="Vorherige PDF-Seite"><i class="fa-solid fa-chevron-left"></i></button>
+      <span class="tabular-nums">Seite ${pageNum} / ${pdfDoc.numPages}</span>
+      <button type="button" onclick="dsmStepPdfPage(1)" ${pageNum >= pdfDoc.numPages ? 'disabled' : ''} title="Nächste PDF-Seite"><i class="fa-solid fa-chevron-right"></i></button>`;
+  } else if (pager) {
+    pager.remove();
+  }
 }
 
 async function dsmRotatePreview(delta = 90) {

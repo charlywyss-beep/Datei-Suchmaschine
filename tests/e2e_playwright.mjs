@@ -442,9 +442,9 @@ async function main() {
       const lanIp = sysInfo.local_ip && sysInfo.local_ip !== '127.0.0.1' ? sysInfo.local_ip : '127.0.0.1';
       const lanUrl = `http://${lanIp}:${PORT}`;
 
-      // Minimale Test-PDF erzeugen
+      // 2-seitige Test-PDF erzeugen (um auch PDF-Seiten-Pager "Seite 1 / 2" vs "Datei 1/X" zu prüfen!)
       const pdfFile = path.join(tmpRoot, 'Test_Rechnung_iPhone.pdf');
-      fs.writeFileSync(pdfFile, '%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer<< /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF\n');
+      fs.writeFileSync(pdfFile, '%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\n4 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>endobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000121 00000 n \n0000000195 00000 n \ntrailer<< /Size 5 /Root 1 0 R >>\nstartxref\n269\n%%EOF\n');
 
       // 1) Backend /api/view-file prüft inline PDF-Auslieferung
       const viewRes = await fetch(`${lanUrl}/api/view-file?path=${encodeURIComponent(pdfFile)}`);
@@ -522,6 +522,29 @@ async function main() {
       assert(tableOverflow.rowCount >= 1, 'Test-PDF nicht in Ergebnistabelle auf iPhone gefunden');
       assert(tableOverflow.scrollWidth <= 394, `iPhone-Ergebnistabelle verursacht Überlauf: scrollWidth=${tableOverflow.scrollWidth}`);
 
+      // 4b) Spaltenbreite per Finger-Drag auf iPhone breiter ziehen (Name-Spalte)
+      const colDrag = await mPage.evaluate(() => {
+        const th = document.querySelector('#results-thead th[data-col-key="name"]');
+        const handle = th ? th.querySelector('.col-resize-handle') : null;
+        if (!th || !handle) return { ok: false };
+        const beforeW = Math.round(th.getBoundingClientRect().width);
+        const r = handle.getBoundingClientRect();
+        const startX = Math.round(r.left + r.width / 2);
+        const startY = Math.round(r.top + r.height / 2);
+        // Touch-Drag (+110px nach rechts) direkt über startColumnResize simulieren
+        const mkTouchEvt = (type, x) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          ev.touches = [{ clientX: x, clientY: startY }];
+          return ev;
+        };
+        handle.dispatchEvent(mkTouchEvt('touchstart', startX));
+        document.dispatchEvent(mkTouchEvt('touchmove', startX + 110));
+        document.dispatchEvent(new Event('touchend', { bubbles: true }));
+        const afterW = Math.round(th.getBoundingClientRect().width);
+        return { ok: true, beforeW, afterW };
+      });
+      assert(colDrag.ok && colDrag.afterW >= colDrag.beforeW + 80, `Finger-Spaltenbreite ziehen (Name) fehlgeschlagen: ${JSON.stringify(colDrag)}`);
+
       // PDF-Zeile (nicht virtueller Ordner!) antippen -> Vollbild-Vorschau-Sheet mit "Auf Gerät öffnen" & "Herunterladen"
       const pdfRowSel = '#results-tbody tr.result-row:not(.dsm-folder-row)';
       await mPage.waitForSelector(pdfRowSel, { timeout: 10000 });
@@ -575,15 +598,23 @@ async function main() {
       }));
       assert(!fsOff.isFs && fsOff.fabGone && fsOff.headerVisible, `Vollbild konnte nicht sauber verkleinert werden: ${JSON.stringify(fsOff)}`);
 
-      // 5) 90°-Drehen in der PDF-Vorschau testen (normal & im Vollbild!)
+      // 5) 90°-Drehen + PDF-Seiten-Pager ("Seite 1 / 2" -> "Seite 2 / 2") + klarer Zähler ("Datei 1/X") testen
       await mPage.waitForSelector('#btn-preview-rotate:not(.hidden)', { timeout: 5000 });
       await mPage.click('#btn-preview-rotate');
       await mPage.waitForTimeout(200);
       const rot90 = await mPage.evaluate(() => ({
         rot: document.getElementById('preview-pdf-canvas')?.dataset?.rotation || '',
         badge: (document.getElementById('preview-pane-badge')?.textContent || '').trim(),
+        pos: (document.getElementById('preview-pane-pos')?.textContent || '').trim(),
+        pager: (document.getElementById('dsm-pdf-pager')?.textContent || '').trim(),
       }));
       assert(rot90.rot === '90' && rot90.badge.includes('90°'), `PDF-Drehen um 90° fehlgeschlagen: ${JSON.stringify(rot90)}`);
+      assert(rot90.pos.startsWith('Datei '), `Vorschau-Dateizähler erwartet "Datei X/Y", bekam: "${rot90.pos}"`);
+      assert(rot90.pager.includes('Seite 1 / 2'), `PDF-Seiten-Pager erwartet "Seite 1 / 2", bekam: "${rot90.pager}"`);
+      await mPage.click('#dsm-pdf-pager button[title="Nächste PDF-Seite"]');
+      await mPage.waitForTimeout(200);
+      const page2 = await mPage.evaluate(() => (document.getElementById('dsm-pdf-pager')?.textContent || '').trim());
+      assert(page2.includes('Seite 2 / 2'), `PDF-Blättern auf Seite 2 fehlgeschlagen: "${page2}"`);
 
       // 6) iPhone QUERFORMAT (844x390) testen! Kein Sticky-Header/Toolbar-Überdecken, 2-Spalten-Vorschau, Alle-Ebenen links!
       await mPage.setViewportSize({ width: 844, height: 390 });

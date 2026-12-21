@@ -3496,22 +3496,50 @@ html.is-remote-client #btn-git-update {
     background-color: #f8fafc !important;
   }
   #preview-pane-header .dsm-preview-hdr-btn {
-    width: 38px !important;
-    height: 38px !important;
-    border-radius: 10px !important;
-    font-size: 15px !important;
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
   }
   #preview-pane-header .dsm-preview-hdr-btn i {
-    font-size: 15px !important;
+    font-size: 14px !important;
   }
   #preview-pane-pos {
-    font-size: 12.5px !important;
-    padding: 0 3px !important;
+    font-size: 11.5px !important;
+    padding: 0 2px !important;
+    white-space: nowrap !important;
   }
+  /* Auf schmalen Handys das zerquetschte 1-Buchstaben-Badge ausblenden (Infos stehen im Meta-Block) */
   #preview-pane-badge {
-    max-width: 78px !important;
-    font-size: 10px !important;
-    padding: 2px 6px !important;
+    display: none !important;
+  }
+  /* Finger-freundliche Spaltentrenner + kompakteres Zellen-Padding auf iPhone (Größe nie mit ... abgeschnitten!) */
+  .col-resize-handle {
+    width: 24px !important;
+    right: -12px !important;
+    touch-action: none !important;
+  }
+  .col-resize-handle::after {
+    content: "";
+    position: absolute;
+    top: 22%;
+    bottom: 22%;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    border-radius: 2px;
+    background: rgba(148, 163, 184, 0.45);
+  }
+  .col-resize-handle.resizing::after {
+    background: #3b82f6 !important;
+    width: 3px;
+  }
+  .seven-parity-table td {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
+  .seven-parity-table td.font-mono {
+    font-size: 10.5px !important;
   }
   #btn-preview-fullscreen {
     margin-left: 0 !important;
@@ -3710,6 +3738,56 @@ html.is-remote-client #btn-git-update {
   .dsm-circle-btn {
     width: 40px !important;
     height: 40px !important;
+  }
+}
+
+/* Schwebender PDF-Seiten-Pager (Seite 1 / N) für mehrseitige PDFs */
+.dsm-pdf-pager {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dsm-pdf-pager button {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.dsm-pdf-pager button:hover:not(:disabled) {
+  background: #2563eb;
+  border-color: #3b82f6;
+}
+.dsm-pdf-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Touch-Spaltentrenner auch auf iPads & Querformat fingerfreundlich */
+@media (pointer: coarse) {
+  .col-resize-handle {
+    width: 24px !important;
+    right: -12px !important;
+    touch-action: none !important;
   }
 }
 
