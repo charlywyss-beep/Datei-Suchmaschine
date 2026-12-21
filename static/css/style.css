@@ -4036,7 +4036,13 @@ html.light #btn-remote-https-setup i {
   color: #059669 !important;
 }
 html.light #btn-preview-office-app,
-html.light #btn-preview-iphone-upload {
+html.light #btn-preview-iphone-upload,
+html.light #btn-iphone-pick-files,
+html.light #btn-iphone-upload-all {
   color: #ffffff !important;
+}
+html.light #dsm-iphone-action-bar {
+  background-color: #f0f9ff !important;
+  border-color: #7dd3fc !important;
 }
 

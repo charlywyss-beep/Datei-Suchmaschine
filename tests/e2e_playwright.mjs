@@ -911,14 +911,39 @@ async function main() {
         await secXlRow.click();
         await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
 
-        // 14) „Nur iPhone“-Button auf iPhone sichtbar & lädt lokale iPhone-Dateien direkt in Tabelle + Vorschau!
+        // 14) „Nur iPhone“-Button auf iPhone sichtbar -> Klick zeigt ruhige iPhone-Aktionsleiste (ohne sofortiges Apple-Popup!),
+        //     Filter „Excel“ passt Button-Text an, geladene Dateien zeigen grünen „Auf PC übertragen“-Button oben + in Zeile + in Vorschau!
         await secPage.evaluate(() => togglePreviewPane(false));
         const iphoneBtnVisible = await secPage.evaluate(() => !document.getElementById('scope-btn-iphone')?.classList.contains('hidden'));
         assert(iphoneBtnVisible, '„Nur iPhone“-Button muss auf iPhone sichtbar sein!');
+        await secPage.click('#scope-btn-iphone');
+        await secPage.waitForSelector('#dsm-iphone-action-bar:not(.hidden)', { timeout: 5000 });
+        // Prüfen: Excel-Filter aktualisiert Button-Text auf "Excel vom iPhone wählen" (OHNE Apple-Popup!)
+        await secPage.evaluate(() => setCategoryFilter('excel'));
+        await secPage.waitForTimeout(120);
+        const xlPickLbl = ((await secPage.locator('#btn-iphone-pick-label').textContent()) || '').trim();
+        assert(xlPickLbl.includes('Excel'), `Erwartet Excel-Auswahltext, bekam: "${xlPickLbl}"`);
+        await secPage.evaluate(() => setCategoryFilter('all'));
+        await secPage.waitForTimeout(100);
+        const bcText = ((await secPage.locator('#dsm-breadcrumbs').textContent()) || '').trim();
+        assert(bcText.includes('Auf meinem iPhone') && !bcText.includes('Dieser PC'), `iPhone-Breadcrumb darf nicht "Dieser PC" zeigen, bekam: "${bcText}"`);
         await secPage.setInputFiles('#iphone-local-file-input', [xlsxFile, pdfFile]);
         await secPage.waitForTimeout(300);
         const ipRows = await secPage.locator('#results-tbody tr.result-row').count();
         assert(ipRows === 2, `Nur iPhone erwartet 2 geladene Dateien, bekam ${ipRows}`);
+        const statCnt = ((await secPage.locator('#stat-count').textContent()) || '').trim();
+        assert(statCnt === '2', `Treffer-Zähler erwartet "2", bekam "${statCnt}"`);
+        const upAllVis = await secPage.evaluate(() => !document.getElementById('btn-iphone-upload-all')?.classList.contains('hidden'));
+        assert(upAllVis, 'Grüner Button „Alle auf PC übertragen“ muss in iPhone-Aktionsleiste sichtbar sein!');
+        const ipShot = process.env.DSM_PW_IPHONE_LOCAL_SHOT || '';
+        if (ipShot) {
+          await secPage.evaluate(() => {
+            const bar = document.getElementById('dsm-iphone-action-bar');
+            if (bar) bar.scrollIntoView({ behavior: 'instant', block: 'center' });
+          });
+          await secPage.waitForTimeout(150);
+          await secPage.screenshot({ path: ipShot, fullPage: false });
+        }
         await secPage.locator('#results-tbody tr.result-row', { hasText: '7541_Grossstapelauslage.xlsx' }).first().click();
         await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
         // Grüner „Auf PC übertragen“-Button muss bei iPhone-Dateien sichtbar sein und sauber nach /api/upload-file hochladen!

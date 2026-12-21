@@ -820,11 +820,11 @@ function _dsmDetectCategoryForExt(extLow) {
   if (['doc', 'docx', 'rtf', 'odt'].includes(e)) return 'word';
   if (['xls', 'xlsx', 'xlsm', 'ods', 'csv'].includes(e)) return 'excel';
   if (['ppt', 'pptx', 'odp'].includes(e)) return 'powerpoint';
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'heic', 'ico'].includes(e)) return 'images';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'heic', 'ico'].includes(e)) return 'image';
   if (['mp4', 'mov', 'm4v', 'mkv', 'avi', 'wmv', 'webm'].includes(e)) return 'video';
   if (['mp3', 'm4a', 'wav', 'flac', 'aac', 'ogg', 'wma', 'opus'].includes(e)) return 'audio';
-  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return 'archives';
-  if (['txt', 'md', 'log', 'json', 'xml', 'html', 'htm', 'py', 'js', 'css'].includes(e)) return 'text';
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return 'archive';
+  if (['txt', 'md', 'log', 'json', 'xml', 'html', 'htm', 'py', 'js', 'css'].includes(e)) return 'code';
   return 'other';
 }
 
@@ -874,17 +874,91 @@ function dsmHandleIphoneFilesPicked(fileList) {
   executeSearch();
 }
 
-function dsmUploadActiveIphoneFileToPc() {
-  if (!state.activePreviewPath || !state.activePreviewPath.startsWith('iphone://')) return;
-  dsmUploadIphoneLocalFileToPc(state.activePreviewPath);
+function _dsmBuildIphoneAcceptAndLabel() {
+  const cats = state.selectedCategories && state.selectedCategories.size ? state.selectedCategories : new Set(['all']);
+  if (cats.has('all')) return { accept: '', label: 'Dateien / Fotos vom iPhone wählen' };
+  const acceptParts = [];
+  const names = [];
+  if (cats.has('pdf')) { acceptParts.push('.pdf,application/pdf'); names.push('PDF'); }
+  if (cats.has('excel')) { acceptParts.push('.xlsx,.xls,.xlsm,.ods,.csv'); names.push('Excel'); }
+  if (cats.has('word')) { acceptParts.push('.docx,.doc,.rtf'); names.push('Word'); }
+  if (cats.has('powerpoint')) { acceptParts.push('.pptx,.ppt'); names.push('PowerPoint'); }
+  if (cats.has('office')) { acceptParts.push('.pdf,.xlsx,.xls,.xlsm,.docx,.doc,.pptx,.ppt'); names.push('Office'); }
+  if (cats.has('image')) { acceptParts.push('image/*'); names.push('Bilder'); }
+  if (cats.has('audio')) { acceptParts.push('audio/*'); names.push('Audio'); }
+  if (cats.has('video')) { acceptParts.push('video/*'); names.push('Video'); }
+  if (cats.has('code')) { acceptParts.push('.txt,.md,.csv,.json,.xml,.log'); names.push('Text'); }
+  const lbl = names.length ? `${names.join(' / ')} vom iPhone wählen` : 'Dateien / Fotos vom iPhone wählen';
+  return { accept: acceptParts.join(','), label: lbl };
 }
 
-async function dsmUploadIphoneLocalFileToPc(vpath) {
+function dsmSyncIphoneActionBar() {
+  const bar = document.getElementById('dsm-iphone-action-bar');
+  if (!bar) return;
+  const active = state.searchScope === 'iphone';
+  bar.classList.toggle('hidden', !active);
+  if (!active) return;
+  const pickLbl = document.getElementById('btn-iphone-pick-label');
+  const upAllBtn = document.getElementById('btn-iphone-upload-all');
+  const upAllLbl = document.getElementById('btn-iphone-upload-all-label');
+  const clearBtn = document.getElementById('btn-iphone-clear-files');
+  const cfg = _dsmBuildIphoneAcceptAndLabel();
+  if (pickLbl) pickLbl.textContent = cfg.label;
+  const visCount = (state.currentFiles || []).length;
+  const totalCount = _dsmIphoneFiles.size;
+  if (upAllBtn) upAllBtn.classList.toggle('hidden', visCount === 0);
+  if (upAllLbl) upAllLbl.textContent = visCount > 1 ? `Alle auf PC übertragen (${visCount})` : 'Auf PC übertragen';
+  if (clearBtn) clearBtn.classList.toggle('hidden', totalCount === 0);
+}
+
+function dsmOpenIphoneFilePicker() {
+  const picker = document.getElementById('iphone-local-file-input');
+  if (!picker) return;
+  const cfg = _dsmBuildIphoneAcceptAndLabel();
+  if (cfg.accept) picker.setAttribute('accept', cfg.accept);
+  else picker.removeAttribute('accept');
+  picker.click();
+}
+
+function dsmClearIphoneFiles() {
+  _dsmIphoneFiles.clear();
+  state.allRawFiles = [];
+  state.currentFiles = [];
+  state.selectedFilePaths.clear();
+  if (state.previewVisible && state.activePreviewPath && state.activePreviewPath.startsWith('iphone://')) {
+    togglePreviewPane(false);
+  }
+  executeSearch();
+  showToast('📱 iPhone-Auswahl geleert.', 'info');
+}
+
+async function dsmUploadAllIphoneFilesToPc() {
+  const list = (state.currentFiles || []).filter(f => f && f.path && f.path.startsWith('iphone://'));
+  if (!list.length) return;
+  const btn = document.getElementById('btn-iphone-upload-all');
+  if (btn) btn.disabled = true;
+  let okCount = 0;
+  for (const f of list) {
+    const ok = await dsmUploadIphoneLocalFileToPc(f.path, true);
+    if (ok) okCount += 1;
+  }
+  if (btn) btn.disabled = false;
+  if (okCount > 0) {
+    showToast(`✅ ${okCount} von ${list.length} Datei(en) erfolgreich auf PC übertragen (Transfer-Ordner)!`, 'success');
+  }
+}
+
+function dsmUploadActiveIphoneFileToPc() {
+  if (!state.activePreviewPath || !state.activePreviewPath.startsWith('iphone://')) return;
+  dsmUploadIphoneLocalFileToPc(state.activePreviewPath, false);
+}
+
+async function dsmUploadIphoneLocalFileToPc(vpath, silentBatch = false) {
   const entry = _dsmIphoneFiles.get(vpath);
-  if (!entry || !entry.file) return;
+  if (!entry || !entry.file) return false;
   const btn = document.getElementById('btn-preview-iphone-upload');
   const prevHtml = btn ? btn.innerHTML : '';
-  if (btn) {
+  if (btn && !silentBatch) {
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Übertrage…</span>';
   }
@@ -893,19 +967,22 @@ async function dsmUploadIphoneLocalFileToPc(vpath) {
   if (state.onedriveInfo?.transfer?.path) {
     fd.append('target_dir', state.onedriveInfo.transfer.path);
   }
-  showToast(`⬆️ Übertrage „${entry.file.name}“ auf PC…`, 'info');
+  if (!silentBatch) showToast(`⬆️ Übertrage „${entry.file.name}“ auf PC…`, 'info');
   try {
     const res = await fetch('/api/upload-file', { method: 'POST', body: fd });
     const d = await res.json();
     if (d && d.success) {
-      showToast(`✅ „${d.name || entry.file.name}“ erfolgreich auf PC gespeichert (Transfer-Ordner)!`, 'success');
+      if (!silentBatch) showToast(`✅ „${d.name || entry.file.name}“ erfolgreich auf PC gespeichert (Transfer-Ordner)!`, 'success');
+      return true;
     } else {
-      showToast(`Upload-Fehler: ${d?.error || 'Unbekannt'}`, 'error');
+      if (!silentBatch) showToast(`Upload-Fehler: ${d?.error || 'Unbekannt'}`, 'error');
+      return false;
     }
   } catch (err) {
-    showToast(`Upload-Fehler: ${err.message}`, 'error');
+    if (!silentBatch) showToast(`Upload-Fehler: ${err.message}`, 'error');
+    return false;
   } finally {
-    if (btn) {
+    if (btn && !silentBatch) {
       btn.disabled = false;
       btn.innerHTML = prevHtml || '<i class="fa-solid fa-cloud-arrow-up"></i><span>Auf PC übertragen</span>';
     }
@@ -936,14 +1013,10 @@ function setSearchScope(scope, silent = false) {
     if (!silent) {
       if (typeof _dsmNav !== 'undefined') { _dsmNav.curDir = 'Auf meinem iPhone'; _dsmNav.rootDir = 'Auf meinem iPhone'; _dsmNav.allLevels = true; }
       syncActiveLocationUI('Auf meinem iPhone');
-      if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
-      if (_dsmIphoneFiles.size === 0 || prevScope === 'iphone') {
-        const picker = document.getElementById('iphone-local-file-input');
-        if (picker) picker.click();
-      } else {
-        executeSearch();
-        showToast(`📱 ${_dsmIphoneFiles.size} iPhone-Dateien aktiv — nochmal auf „Nur iPhone“ tippen um weitere auszuwählen.`, 'info');
-      }
+      executeSearch();
+      dsmSyncIphoneActionBar();
+      const bar = document.getElementById('dsm-iphone-action-bar');
+      if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   } else if (scope === 'pc') {
     if (btnPc) btnPc.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
@@ -1005,6 +1078,7 @@ function setSearchScope(scope, silent = false) {
     }
   }
   syncActiveLocationUI();
+  if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
 }
 
 // Rendert alle Schnellzugriff-Buttons:
@@ -1177,6 +1251,7 @@ function renderLocationShortcuts() {
   // 4. Gemeinsame Favoriten-Leiste (Ordner-Favoriten + gespeicherte Suchen an EINEM Ort!)
   renderUnifiedFavorites();
   syncActiveLocationUI();
+  if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
 }
 
 // Rendert ALLE Favoriten (Ordner-Favoriten UND gespeicherte Suchen) gebündelt in EINER Zeile!
@@ -1250,6 +1325,7 @@ function renderUnifiedFavorites() {
   });
 
   syncActiveLocationUI();
+  if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
 }
 
 // Netzwerk-Freigaben Modal Funktionen
@@ -1787,6 +1863,11 @@ function setCategoryFilter(category, btnElement) {
   const activeList = Array.from(state.selectedCategories);
   state.currentCategory = activeList.includes('all') ? 'all' : activeList.join(',');
   _syncCategoryPillsUI();
+  if (state.searchScope === 'iphone') {
+    if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
+    executeSearch();
+    return;
+  }
 
   const catLabels = {
     all: 'Alle', folder: 'Ordner', pdf: 'PDF', word: 'Word', excel: 'Excel',
@@ -1932,7 +2013,11 @@ async function executeSearch(opts = {}) {
     const list = [];
     _dsmIphoneFiles.forEach(({ meta }) => {
       if (qLow && !meta.name.toLowerCase().includes(qLow)) return;
-      if (!wantAll && !cats.has(meta.category)) return;
+      if (!wantAll) {
+        const matchDirect = cats.has(meta.category);
+        const matchOffice = cats.has('office') && ['pdf', 'word', 'excel', 'powerpoint'].includes(meta.category);
+        if (!matchDirect && !matchOffice) return;
+      }
       list.push(meta);
     });
     state.allRawFiles = list;
@@ -1940,14 +2025,15 @@ async function executeSearch(opts = {}) {
     state.selectedFilePaths.clear();
     if (typeof _dsmNav !== 'undefined') { _dsmNav.curDir = 'Auf meinem iPhone'; _dsmNav.rootDir = 'Auf meinem iPhone'; _dsmNav.allLevels = true; }
     syncActiveLocationUI('Auf meinem iPhone');
-    const cntEl = document.getElementById('stats-count');
-    const sizeEl = document.getElementById('stats-size');
-    const timeEl = document.getElementById('stats-time');
+    const cntEl = document.getElementById('stat-count');
+    const sizeEl = document.getElementById('stat-size');
+    const timeEl = document.getElementById('stat-time');
     const totalBytes = list.reduce((acc, f) => acc + (f.size || 0), 0);
     if (cntEl) cntEl.textContent = String(list.length);
     if (sizeEl) sizeEl.textContent = _dsmFmtSizeShort(totalBytes);
     if (timeEl) timeEl.textContent = '0.001s';
     renderResults();
+    dsmSyncIphoneActionBar();
     return;
   }
 
@@ -3005,8 +3091,11 @@ function _renderFileCellByKey(key, file, ctx) {
         ? 'fa-solid fa-up-right-from-square text-xs'
         : 'fa-solid fa-play text-xs';
       if (remote || compactMob) {
+        const isIphoneRow = Boolean(file.is_iphone_local || (file.path && file.path.startsWith('iphone://')));
         const dlBtn = !file.is_dir
-          ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
+          ? (isIphoneRow
+              ? `<button onclick="dsmUploadIphoneLocalFileToPc('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf PC übertragen (Transfer-Ordner)"><i class="fa-solid fa-cloud-arrow-up text-xs"></i></button>`
+              : `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`)
           : '';
         // Auf schmalem Handy (<=640px) öffnet Tippen auf die Zeile direkt die Vorschau -> spart 30px Platz für längere Dateinamen!
         const folderInAppBtn = file.is_dir
@@ -3431,6 +3520,7 @@ function handleResultRowClick(event, file) {
     state.lastSelectedPath = file.path;
     updateSelectedCounter();
     renderResults();
+    dsmSyncIphoneActionBar();
     return;
   }
 
@@ -3447,6 +3537,7 @@ function handleResultRowClick(event, file) {
     state.lastSelectedPath = file.path;
     updateSelectedCounter();
     renderResults();
+    dsmSyncIphoneActionBar();
     return;
   }
 
@@ -7461,6 +7552,21 @@ function dsmRenderExplorerNavBar() {
 
   // Explorer-Pfadleiste bleibt IMMER sichtbar (1:1 gekoppelt mit Suchbereich & Favoriten!)
   bar.classList.remove('hidden');
+
+  const isIphoneScope = state.searchScope === 'iphone';
+  ['btn-nav-edit-path', 'btn-nav-refresh', 'btn-nav-open-explorer', 'btn-nav-copy-path', 'btn-nav-save-fav'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', isIphoneScope);
+  });
+  if (isIphoneScope) {
+    if (btnBack) btnBack.disabled = true;
+    if (btnFwd) btnFwd.disabled = true;
+    if (btnUp) btnUp.disabled = true;
+    if (subRow) subRow.classList.add('hidden');
+    bcEl.innerHTML = `<span class="dsm-bc-item active" style="cursor:default;"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-1.5"></i>Auf meinem iPhone (${_dsmIphoneFiles.size} Dateien)</span>`;
+    if (typeof dsmSyncIphoneActionBar === 'function') dsmSyncIphoneActionBar();
+    return;
+  }
 
   const hasFiles = Boolean(state.currentFiles && state.currentFiles.length > 0);
   const rawTarget = document.getElementById('target-directory')?.value.trim() || '';
