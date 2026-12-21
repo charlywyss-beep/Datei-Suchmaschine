@@ -2472,17 +2472,67 @@ html.light #preview-pane.dsm-fullscreen.dsm-img-fs {
 /* Runder Vollbild-/Diashow-Kreisbutton (exakt wie Web-App) */
 .dsm-float-btns {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: max(12px, calc(env(safe-area-inset-top) + 8px));
+  right: max(12px, calc(env(safe-area-inset-right) + 8px));
   z-index: 30;
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.25s ease;
 }
-#preview-pane.dsm-ss-hud-hidden .dsm-float-btns {
+#preview-pane.dsm-ss-hud-hidden .dsm-float-btns,
+#preview-pane.dsm-ss-hud-hidden .dsm-side-arrow,
+#preview-pane.dsm-ss-hud-hidden .dsm-ss-bar {
   opacity: 0 !important;
   pointer-events: none;
+}
+.dsm-ss-bar {
+  position: absolute;
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.25s ease;
+  max-width: calc(100vw - 20px);
+  white-space: nowrap;
+}
+.dsm-ss-bar button {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.dsm-ss-bar button:hover { background: #2563eb; border-color: #60a5fa; }
+.dsm-ss-bar button:active { transform: scale(0.94); }
+.dsm-ss-bar button.is-primary { background: #2563eb; border-color: #60a5fa; }
+.dsm-ss-bar button.is-exit { background: rgba(239, 68, 68, 0.24); border-color: rgba(248, 113, 113, 0.5); }
+.dsm-ss-bar .dsm-ss-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
 }
 .dsm-circle-btn {
   width: 38px;
@@ -2752,10 +2802,17 @@ html.light .dsm-mp-mini.on {
 #preview-pane.dsm-fullscreen .dsm-mp-extras { grid-column: 2; grid-row: 5; max-width: none; }
 
 /* Foto-Zoom-Stage + schwebende Zoom-Leiste */
+#preview-pane-stage.has-media {
+  align-items: stretch !important;
+  justify-content: stretch !important;
+}
 .dsm-img-stage {
   position: relative;
+  flex: 1 1 100%;
+  align-self: stretch;
   width: 100%;
   height: 100%;
+  min-height: 240px;
   overflow: hidden;
   user-select: none;
   background: #0f172a;
@@ -2833,10 +2890,10 @@ html.light .dsm-img-stage {
   transition: background 0.14s ease, opacity 0.2s ease;
 }
 .dsm-side-arrow:hover { background: #2563eb; }
-.dsm-side-arrow.left { left: 12px; }
-.dsm-side-arrow.right { right: 12px; }
-#preview-pane.dsm-slideshow-active .dsm-side-arrow {
-  display: none !important;
+.dsm-side-arrow.left { left: max(12px, calc(env(safe-area-inset-left) + 6px)); }
+.dsm-side-arrow.right { right: max(12px, calc(env(safe-area-inset-right) + 6px)); }
+#preview-pane.dsm-fullscreen .dsm-zoom-pill {
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 64px));
 }
 
 html.light #btn-local-reset-reload {

@@ -84,6 +84,15 @@ function _applyRemoteClientModeUI() {
     if (lbl) lbl.textContent = 'Upload zum PC';
     syncBtn.title = 'Foto oder Datei von diesem Gerät auf den PC übertragen';
   }
+  // Auf iPhone / iPad: Cloud-Buttons ganz nach oben, „Ganzer PC“ & „Nur Netzwerk“ darunter platzieren
+  const pcRow = document.getElementById('remote-pc-scope-row');
+  const btnPc = document.getElementById('scope-btn-pc');
+  const btnNet = document.getElementById('scope-btn-network');
+  if (pcRow && btnPc && btnNet) {
+    pcRow.classList.remove('hidden');
+    pcRow.appendChild(btnPc);
+    pcRow.appendChild(btnNet);
+  }
 }
 
 const _dsmShareFileCache = new Map();
@@ -614,6 +623,19 @@ async function initSystemInfo() {
         window.history.replaceState({}, document.title, window.location.pathname);
       } catch (_e) {}
       setLocation(openPath, 'custom');
+    } else if (isRemoteClient() && state.onedriveInfo?.personal?.exists && state.onedriveInfo?.personal?.path) {
+      // Auf iPhone / iPad standardmäßig OneDrive Privat vorwählen (ohne sofortigen Scan/Download)
+      const odPath = _normalizeUserFsPath(state.onedriveInfo.personal.path);
+      const dirInput = document.getElementById('target-directory');
+      setSearchScope('folder', true);
+      if (dirInput) dirInput.value = odPath;
+      if (typeof _dsmNav !== 'undefined') {
+        _dsmNav.curDir = odPath;
+        _dsmNav.rootDir = odPath;
+        _dsmNav.allLevels = false;
+      }
+      syncActiveLocationUI(odPath);
+      if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
     } else {
       // Standard-Suchverzeichnis: DIESER PC (Alle Laufwerke C:, D: etc.) — still ohne Toast initialisieren
       setSearchScope('pc', true);
@@ -5709,6 +5731,13 @@ function togglePreviewPane(forceState = null) {
   if (next) {
     _initPreviewSplitter();
     _applySavedPreviewPaneWidth();
+    if (!state.activePreviewPath) {
+      const list = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : (state.currentFiles || []);
+      const firstFile = list.find(f => f && !f.is_dir && !f._isVirtualFolder) || (state.currentFiles || []).find(f => f && !f.is_dir);
+      if (firstFile && firstFile.path) {
+        state.activePreviewPath = firstFile.path;
+      }
+    }
     if (state.activePreviewPath) {
       loadPreviewPaneForPath(state.activePreviewPath);
     }
@@ -5950,6 +5979,9 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
 
   // Direktes Audio-Rendering ohne Verzögerung (sofortiges Abspielen!)
   if (isAudNow) {
+    _dsmPreviewKind = 'audio';
+    const rotBtn = document.getElementById('btn-preview-rotate');
+    if (rotBtn) rotBtn.classList.add('hidden');
     if (badgeEl) { badgeEl.textContent = `Audio (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
     if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
@@ -5959,6 +5991,9 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
 
   // Direktes Video-Rendering
   if (isVidNow) {
+    _dsmPreviewKind = 'video';
+    const rotBtn = document.getElementById('btn-preview-rotate');
+    if (rotBtn) rotBtn.classList.add('hidden');
     if (badgeEl) { badgeEl.textContent = `Video (${extLow.toUpperCase()})`; badgeEl.classList.remove('hidden'); }
     if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
@@ -5968,6 +6003,9 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
 
   // Seidenweicher Bildwechsel ohne Zuckeln (altes Foto bleibt ruhig stehen bis das neue decodiert ist!)
   if (isImgNow) {
+    _dsmPreviewKind = 'image';
+    const rotBtn = document.getElementById('btn-preview-rotate');
+    if (rotBtn) rotBtn.classList.remove('hidden');
     if (pane) pane.classList.add('has-media-preview');
     stage.classList.add('has-media');
     dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allowCloud);
@@ -6849,6 +6887,7 @@ const _dsmMusic = {
 let _dsmImgZoomCtrl = null;
 let _dsmImgSlideshowRunning = false;
 let _dsmImgSlideshowTimer = 0;
+let _dsmImgSlideshowIntervalMs = 5000;
 let _dsmSlideshowAllowCloud = false;
 let _dsmSlideshowOpenedPane = false;
 let _dsmImgHudTimer = 0;
@@ -7649,20 +7688,38 @@ function dsmRenderMediaBanner(displayList) {
     const useSel = selImgs.length >= 2 && selImgs.length < scopeImages.length;
     const target = useSel ? selImgs : scopeImages;
     const totalBytes = target.reduce((s, f) => s + (f.size || 0), 0);
+    const cloudImgs = target.filter(f => f && f.is_cloud_placeholder);
+    const localCount = target.length - cloudImgs.length;
+    const cloudBytes = cloudImgs.reduce((s, f) => s + (f.size || 0), 0);
     const btnLbl = useSel ? `Diashow (${selImgs.length} gewählt)` : `Diashow starten (${scopeImages.length})`;
     const breakdown = selFileCats.length > 1
       ? _dsmFormatSelectedCounts(catCounts, selCats.has('folder') ? scopeFoldersCount : 0, selCats)
       : `${target.length} Bilder${useSel ? ' (Auswahl)' : ''}`;
+    const cloudNote = cloudImgs.length > 0 ? ` · ☁️ ${cloudImgs.length} nur in Cloud` : '';
+    const loadBtnHtml = cloudImgs.length > 0
+      ? `<button type="button" id="dsm-banner-load-cloud-btn" onclick="dsmLoadCloudFolderInBanner()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+           <i class="fa-solid fa-cloud-arrow-down"></i><span>Ordner laden (${cloudImgs.length} · ${formatBytes(cloudBytes)})</span>
+         </button>`
+      : '';
+    const playBtnHtml = (cloudImgs.length === 0 || localCount >= 2)
+      ? `<button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+           <i class="fa-solid fa-play"></i><span>${escapeHtml(btnLbl)}</span>
+         </button>`
+      : '';
+    const emblemClick = (cloudImgs.length > 0 && localCount < 2)
+      ? 'onclick="dsmLoadCloudFolderInBanner()"'
+      : 'onclick="dsmStartPhotoSlideshowFromList()"';
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      ${_dsmBuildFilterEmblemHtml('image', 'onclick="dsmStartPhotoSlideshowFromList()"')}
+      ${_dsmBuildFilterEmblemHtml('image', emblemClick)}
       <div class="flex-1 min-w-0">
         <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-        <div class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}</div>
+        <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}${cloudNote}</div>
       </div>
-      <button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-        <i class="fa-solid fa-play"></i><span>${escapeHtml(btnLbl)}</span>
-      </button>`;
+      <div id="dsm-banner-actions" class="flex items-center gap-2 shrink-0 flex-wrap">
+        ${loadBtnHtml}
+        ${playBtnHtml}
+      </div>`;
     return;
   }
 
@@ -7812,9 +7869,84 @@ function _dsmGetSlideshowPool() {
   return (selImgs.length >= 2 && selImgs.length < allImgs.length) ? selImgs : allImgs;
 }
 
+let _dsmBannerCloudLoading = false;
+
+async function dsmLoadCloudFolderInBanner() {
+  if (_dsmBannerCloudLoading) return;
+  const pool = _dsmGetSlideshowPool();
+  const cloudImgs = pool.filter(f => f && f.is_cloud_placeholder);
+  if (!cloudImgs.length) {
+    renderResults();
+    return;
+  }
+  const cloudBytes = cloudImgs.reduce((s, f) => s + (f.size || 0), 0);
+  const sizeStr = (typeof formatBytes === 'function') ? formatBytes(cloudBytes) : '';
+  if (cloudImgs.length > 60 || cloudBytes > 150 * 1024 * 1024) {
+    const ok = window.confirm(`Wirklich ${cloudImgs.length} Bilder (${sizeStr}) aus der Cloud laden?`);
+    if (!ok) return;
+  }
+  _dsmBannerCloudLoading = true;
+  _dsmCloudFolderLoadAbort = false;
+  const actionsEl = document.getElementById('dsm-banner-actions');
+  const subEl = document.getElementById('dsm-banner-cloud-sub');
+
+  const updateBannerProgress = (done, total) => {
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    if (subEl) subEl.textContent = `⏳ Lade aus Cloud: ${done} / ${total} Bilder (${pct}%)${sizeStr ? ' · ' + sizeStr : ''}`;
+    if (actionsEl) {
+      actionsEl.innerHTML = `
+        <div class="flex items-center gap-2">
+          <div class="w-24 h-2 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+            <div class="h-full bg-blue-500 transition-all duration-150" style="width:${pct}%"></div>
+          </div>
+          <button type="button" onclick="dsmCancelCloudFolderLoad()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-semibold transition flex items-center gap-1">
+            <i class="fa-solid fa-xmark"></i><span>Abbrechen</span>
+          </button>
+        </div>`;
+    }
+  };
+
+  let done = 0;
+  let nextIdx = 0;
+  updateBannerProgress(0, cloudImgs.length);
+
+  const worker = async () => {
+    while (nextIdx < cloudImgs.length && !_dsmCloudFolderLoadAbort) {
+      const idx = nextIdx++;
+      const f = cloudImgs[idx];
+      if (!f || !f.path) { done++; continue; }
+      try {
+        const res = await fetch('/api/preview?path=' + encodeURIComponent(f.path) + '&allow_cloud=1');
+        if (res.ok) {
+          await res.blob();
+          f.is_cloud_placeholder = false;
+        }
+      } catch (_) {}
+      done++;
+      if (!_dsmCloudFolderLoadAbort) updateBannerProgress(done, cloudImgs.length);
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(3, cloudImgs.length) }, () => worker());
+  await Promise.all(workers);
+  _dsmBannerCloudLoading = false;
+
+  if (_dsmCloudFolderLoadAbort) {
+    showToast(`Cloud-Laden abgebrochen (${done} von ${cloudImgs.length} geladen).`, 'info');
+  } else {
+    showToast(`✅ Alle ${cloudImgs.length} Bilder geladen — Diashow ist bereit!`, 'success');
+  }
+  renderResults();
+}
+
 function dsmStartPhotoSlideshowFromList() {
   const imgs = _dsmGetSlideshowPool();
   if (!imgs.length) return;
+  const remainingCloud = imgs.filter(f => f && f.is_cloud_placeholder);
+  if (remainingCloud.length > 0 && remainingCloud.length === imgs.length) {
+    dsmLoadCloudFolderInBanner();
+    return;
+  }
   _dsmSlideshowOpenedPane = !state.previewVisible;
   _dsmSlideshowAllowCloud = false;
   if (!state.previewVisible) togglePreviewPane(true);
@@ -8454,10 +8586,15 @@ function _dsmRefreshOverlayIcons() {
   const ssBtn = document.getElementById('dsm-img-ss-btn');
   if (ssBtn) {
     ssBtn.classList.toggle('active', _dsmImgSlideshowRunning);
-    ssBtn.title = _dsmImgSlideshowRunning ? 'Diashow stoppen' : 'Diashow starten (5 Sek., Vollbild)';
+    ssBtn.title = _dsmImgSlideshowRunning ? 'Diashow stoppen' : 'Diashow starten (Vollbild)';
     ssBtn.innerHTML = _dsmImgSlideshowRunning
       ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
       : '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.86-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>';
+  }
+  const ppBtn = document.getElementById('dsm-ss-playpause-btn');
+  if (ppBtn) {
+    ppBtn.title = _dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow starten';
+    ppBtn.innerHTML = `<i class="fa-solid ${_dsmImgSlideshowRunning ? 'fa-pause' : 'fa-play'}"></i><span>${_dsmImgSlideshowRunning ? 'Pause' : 'Start'}</span>`;
   }
 }
 
@@ -8809,14 +8946,43 @@ function dsmMusicSetVol(val) {
 // ============================================================================
 // FOTO-VIEWER (ZOOM, DRAG, 5-SEK.-DIASHOW OHNE ZUCKELN, RANDLOSES VOLLBILD)
 // ============================================================================
-function _dsmPokeSlideshowHud() {
+function _dsmPokeSlideshowHud(forceShow = false) {
   const pane = document.getElementById('preview-pane');
-  if (!pane || !_dsmImgSlideshowRunning) return;
+  if (!pane) return;
   pane.classList.remove('dsm-ss-hud-hidden');
   clearTimeout(_dsmImgHudTimer);
-  _dsmImgHudTimer = setTimeout(() => {
-    if (_dsmImgSlideshowRunning) pane.classList.add('dsm-ss-hud-hidden');
-  }, 2400);
+  if (_dsmImgSlideshowRunning && !forceShow) {
+    _dsmImgHudTimer = setTimeout(() => {
+      if (_dsmImgSlideshowRunning) pane.classList.add('dsm-ss-hud-hidden');
+    }, 3500);
+  }
+}
+
+function _dsmToggleSlideshowHudOnTap() {
+  const pane = document.getElementById('preview-pane');
+  if (!pane || !pane.classList.contains('dsm-fullscreen')) return;
+  if (!_dsmImgSlideshowRunning) {
+    pane.classList.remove('dsm-ss-hud-hidden');
+    return;
+  }
+  if (pane.classList.contains('dsm-ss-hud-hidden')) {
+    _dsmPokeSlideshowHud(false);
+  } else {
+    clearTimeout(_dsmImgHudTimer);
+    pane.classList.add('dsm-ss-hud-hidden');
+  }
+}
+
+function dsmCycleSlideshowSpeed() {
+  const speeds = [3000, 5000, 10000];
+  const idx = speeds.indexOf(_dsmImgSlideshowIntervalMs);
+  _dsmImgSlideshowIntervalMs = speeds[(idx + 1) % speeds.length];
+  const spBtn = document.getElementById('dsm-ss-speed-btn');
+  if (spBtn) spBtn.textContent = `${Math.round(_dsmImgSlideshowIntervalMs / 1000)}s`;
+  if (_dsmImgSlideshowRunning) {
+    _dsmScheduleSlideshowNext();
+    _dsmPokeSlideshowHud(false);
+  }
 }
 
 function _dsmScheduleSlideshowNext() {
@@ -8829,7 +8995,7 @@ function _dsmScheduleSlideshowNext() {
     if (imgs.length < 2) { dsmStopImageSlideshow(); return; }
     const idx = imgs.findIndex(f => f.path === state.activePreviewPath);
     selectPreviewRow(imgs[(idx + 1) % imgs.length]);
-  }, 5000);
+  }, _dsmImgSlideshowIntervalMs);
 }
 
 function dsmStopImageSlideshow() {
@@ -8880,6 +9046,22 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
     pre.src = imgUrl;
   });
   if (reqSeq !== _previewLoadSeq) return;
+  if (metaSize.w === 0) {
+    // Prüfen, ob die Datei doch nur in der Cloud liegt (HTTP 423) -> saubere Cloud-Ansicht statt schwarzem Bild!
+    try {
+      const probe = await fetch(imgUrl, { method: 'GET' });
+      if (reqSeq !== _previewLoadSeq) return;
+      if (probe.status === 423) {
+        if (fileObj) fileObj.is_cloud_placeholder = true;
+        _dsmRenderCloudOnlyPreviewStage(stage, path, fileObj, badgeEl);
+        return;
+      }
+    } catch (_) {}
+    if (reqSeq !== _previewLoadSeq) return;
+    stage.innerHTML = `<div class="p-5 text-center space-y-2 text-xs text-slate-300"><div>⚠️ Bildvorschau konnte nicht geladen werden.</div><button type="button" onclick="loadPreviewPaneForPath('${escapeJs(path)}', null, { allowCloud: true })" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold">Erneut laden</button></div>`;
+    return;
+  }
+  if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
   if (badgeEl && metaSize.w > 0) {
     badgeEl.textContent = `${metaSize.w} × ${metaSize.h} px`;
     badgeEl.classList.remove('hidden');
@@ -8892,16 +9074,33 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
     _dsmImgZoomCtrl = null;
   }
 
+  const isFsNow = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
+  const ssPool = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  const ssIdx = ssPool.findIndex(f => f.path === path);
+  const ssCounterText = (ssPool.length > 0 && ssIdx >= 0) ? `${ssIdx + 1} / ${ssPool.length}` : '';
+  const ssBarHtml = isFsNow ? `
+      <div id="dsm-ss-bar" class="dsm-ss-bar" onclick="event.stopPropagation()">
+        <button type="button" onclick="dsmStepPreview(-1); _dsmPokeSlideshowHud(false);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
+        <button id="dsm-ss-playpause-btn" type="button" class="is-primary" onclick="dsmToggleImageSlideshow()" title="${_dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow starten'}">
+          <i class="fa-solid ${_dsmImgSlideshowRunning ? 'fa-pause' : 'fa-play'}"></i><span>${_dsmImgSlideshowRunning ? 'Pause' : 'Start'}</span>
+        </button>
+        ${ssCounterText ? `<span class="dsm-ss-counter">${ssCounterText}</span>` : ''}
+        <button id="dsm-ss-speed-btn" type="button" onclick="dsmCycleSlideshowSpeed()" title="Tempo wechseln (3s / 5s / 10s)">${Math.round(_dsmImgSlideshowIntervalMs / 1000)}s</button>
+        <button type="button" onclick="dsmStepPreview(1); _dsmPokeSlideshowHud(false);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="is-exit" onclick="dsmTogglePreviewFullscreen(true)" title="Diashow / Vollbild beenden"><i class="fa-solid fa-xmark"></i><span>Zurück</span></button>
+      </div>` : '';
+
   stage.innerHTML = `
-    <div id="dsm-img-stage" class="dsm-img-stage" onclick="if(_dsmImgSlideshowRunning) _dsmPokeSlideshowHud();">
+    <div id="dsm-img-stage" class="dsm-img-stage" onclick="_dsmToggleSlideshowHudOnTap();">
       <div class="dsm-float-btns" onclick="event.stopPropagation()">
-        <button id="dsm-img-rot-btn" type="button" class="dsm-circle-btn" onclick="dsmRotatePreview(90)" title="Bild um 90° drehen"><i class="fa-solid fa-rotate-right text-sm"></i></button>
+        <button id="dsm-img-rot-btn" type="button" class="dsm-circle-btn" onclick="dsmRotatePreview(90); _dsmPokeSlideshowHud(false);" title="Bild um 90° drehen"><i class="fa-solid fa-rotate-right text-sm"></i></button>
         <button id="dsm-img-ss-btn" type="button" class="dsm-circle-btn" onclick="dsmToggleImageSlideshow()" title="Diashow starten"></button>
         <button id="dsm-img-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
       </div>
-      <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1)" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
-      <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1)" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
+      <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1); _dsmPokeSlideshowHud(false);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
+      <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1); _dsmPokeSlideshowHud(false);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
       <img id="dsm-img-target" class="dsm-img-target" style="opacity:0;" src="${imgUrl}" alt="${escapeHtml((fileObj && fileObj.name) || '')}">
+      ${ssBarHtml}
       <div id="dsm-zoom-pill" class="dsm-zoom-pill" onclick="event.stopPropagation()">
         <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(-0.25)">−</button>
         <span id="dsm-zoom-pct" class="px-1 tabular-nums">100%</span>
@@ -9018,7 +9217,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
   let tMode = '', tStartDist = 1, tStartScale = 1, tMidX = 0, tMidY = 0, tBaseX = 0, tBaseY = 0, tLastTap = 0, tMoved = 0;
   const _tDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
   const onTouchStart = (e) => {
-    if (e.target && e.target.closest && e.target.closest('button, .dsm-float-btns, .dsm-zoom-pill')) return;
+    if (e.target && e.target.closest && e.target.closest('button, .dsm-float-btns, .dsm-zoom-pill, .dsm-ss-bar, .dsm-side-arrow')) return;
     tMoved = 0;
     if (e.touches.length === 2) {
       if (e.cancelable) e.preventDefault();
@@ -9080,6 +9279,16 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
           fit();
         } else {
           tLastTap = now;
+          if (typeof _dsmToggleSlideshowHudOnTap === 'function') _dsmToggleSlideshowHudOnTap();
+        }
+      } else if (tMode === 'pan' && e.changedTouches && e.changedTouches[0]) {
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        const sw = Math.max(80, stage.clientWidth);
+        const { effW } = _effDims();
+        if (effW * scale <= sw + 8 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (typeof dsmStepPreview === 'function') dsmStepPreview(dx < 0 ? 1 : -1);
+          if (typeof _dsmPokeSlideshowHud === 'function') _dsmPokeSlideshowHud(false);
         }
       }
       tMode = '';
