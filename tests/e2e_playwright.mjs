@@ -817,6 +817,24 @@ async function main() {
         const suggestedName = dl.suggestedFilename();
         assert(suggestedName === '7541_Grossstapelauslage.xlsx', `Download-Dateiname erwartet 7541_Grossstapelauslage.xlsx, bekam: ${suggestedName}`);
         assert(mPage.url() === urlBeforeDl, `Download hat die App-Seite verlassen! vorher=${urlBeforeDl}, nachher=${mPage.url()}`);
+
+        // 9) iOS-Home-Screen-Standalone-Route (/api/file/<Dateiname>?standalone=1):
+        //    - Excel liefert echtes Office-MIME inline (für iOS SFSafariViewController QuickLook + Teilen -> Excel/Dateien)
+        //    - Binärdateien (.zip) liefern saubere HTML-Übergabeseite statt weißem Bildschirm
+        const qlRes = await fetch(`${lanUrl}/api/file/7541_Grossstapelauslage.xlsx?path=${encodeURIComponent(xlsxFile)}&standalone=1`);
+        assert(qlRes.status === 200, `/api/file XLSX HTTP ${qlRes.status} erwartet 200`);
+        const qlCt = (qlRes.headers.get('content-type') || '').toLowerCase();
+        const qlCd = (qlRes.headers.get('content-disposition') || '').toLowerCase();
+        assert(qlCt.includes('spreadsheetml.sheet'), `/api/file XLSX MIME erwartet spreadsheetml.sheet, bekam: ${qlCt}`);
+        assert(!qlCd.includes('attachment'), `/api/file XLSX muss inline sein (nicht attachment), bekam: ${qlCd}`);
+
+        const zipFile = path.join(tmpRoot, 'Test_Archiv.zip');
+        fs.writeFileSync(zipFile, Buffer.from('PK\x05\x06' + '\x00'.repeat(18), 'binary'));
+        const zipRes = await fetch(`${lanUrl}/api/file/Test_Archiv.zip?path=${encodeURIComponent(zipFile)}&standalone=1`);
+        assert(zipRes.status === 200, `/api/file ZIP standalone HTTP ${zipRes.status} erwartet 200`);
+        const zipCt = (zipRes.headers.get('content-type') || '').toLowerCase();
+        const zipHtml = await zipRes.text();
+        assert(zipCt.includes('text/html') && zipHtml.includes('Datei herunterladen') && zipHtml.includes('Test_Archiv.zip'), `Standalone ZIP-Übergabeseite fehlerhaft: ct=${zipCt}`);
       }
 
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);

@@ -66,8 +66,13 @@ function _applyRemoteClientModeUI() {
   }
   const openExpBtn = document.getElementById('btn-preview-open-exp');
   if (openExpBtn) {
-    openExpBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Herunterladen</span>';
-    openExpBtn.title = 'Datei auf dieses Gerät herunterladen';
+    if (isIosStandaloneMode()) {
+      openExpBtn.innerHTML = '<i class="fa-solid fa-arrow-up-from-bracket"></i><span>Teilen / Laden</span>';
+      openExpBtn.title = 'In iOS QuickLook öffnen → unten Teilen (⬆) für „In Excel öffnen“ oder „In Dateien sichern“';
+    } else {
+      openExpBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Herunterladen</span>';
+      openExpBtn.title = 'Datei auf dieses Gerät herunterladen';
+    }
   }
   const syncBtn = document.getElementById('btn-mobile-sync');
   if (syncBtn) {
@@ -102,10 +107,36 @@ async function hardReloadRemoteClient() {
   window.location.replace(url.toString());
 }
 
+function isIosStandaloneMode() {
+  try {
+    const isIos = /iPad|iPhone|iPod/i.test(navigator.userAgent || '')
+      || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    return Boolean(
+      (window.navigator && window.navigator.standalone === true) ||
+      (isIos && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 function downloadFileOnDevice(path) {
   if (!path) return;
   const filename = path.split(/[\\/]/).pop() || 'datei';
   const url = '/api/download?path=' + encodeURIComponent(path);
+
+  // iOS Home-Bildschirm Standalone-App (SFSafariViewController):
+  // Apple blockiert/ignoriert Content-Disposition: attachment (application/octet-stream) in SFSafariViewController -> weißer Bildschirm!
+  // Lösung: Über /api/file/<Dateiname>?path=...&standalone=1 mit echtem MIME-Type (inline) öffnen:
+  // iOS QuickLook rendert Excel/Word/PDF/Bilder direkt, unten über Teilen (⬆) -> „In Excel öffnen“ / „In Dateien sichern“,
+  // und oben links über ✕ kommt man sauber zurück in die App!
+  if (isIosStandaloneMode()) {
+    const quickLookUrl = '/api/file/' + encodeURIComponent(filename) + '?path=' + encodeURIComponent(path) + '&standalone=1';
+    const pop = window.open(quickLookUrl, '_blank');
+    if (!pop) window.location.assign(quickLookUrl);
+    showToast(`📤 „${filename}“ geöffnet — unten auf Teilen (⬆) für „In Excel öffnen“ / „In Dateien sichern“, oben ✕ für Zurück.`, 'info');
+    return;
+  }
 
   // Auf HTTPS / unterstützten iOS-Kontexten direkt den nativen iOS-Teilen-/„In Dateien sichern“-Dialog öffnen (Ordnerwahl!)
   if (window.isSecureContext && navigator.share && navigator.canShare) {
@@ -128,15 +159,10 @@ function downloadFileOnDevice(path) {
     return;
   }
 
-  // WICHTIG: Synchroner Download-Aufruf ohne verstecktes target="_blank"-Element (das blockiert iOS Safari oft!).
+  // Normaler Safari / Chrome / Edge: Synchroner Download-Aufruf ohne verstecktes target="_blank"-Element.
   // Da /api/download Content-Type: application/octet-stream + Content-Disposition: attachment + nosniff sendet,
   // bleibt Safari auf der App-Seite und zeigt sofort den nativen iOS-Download-Dialog („Möchtest du … laden?“)!
-  if (window.navigator && window.navigator.standalone) {
-    const pop = window.open(url, '_blank');
-    if (!pop) window.location.assign(url);
-  } else {
-    window.location.assign(url);
-  }
+  window.location.assign(url);
   showToast(`⬇️ Download „${filename}“ gestartet (in Safari über ↓ öffnen / in Excel oder Dateien speichern).`, 'info');
 }
 

@@ -773,15 +773,98 @@ def view_file_route():
         ".doc": "application/msword",
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".xls": "application/vnd.ms-excel",
+        ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        ".ods": "application/vnd.oasis.opendocument.spreadsheet",
         ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         ".ppt": "application/vnd.ms-powerpoint",
         ".rtf": "application/rtf",
     }
     mime = inline_mimes.get(ext)
     if mime:
-        return send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
+        resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     guessed, _ = mimetypes.guess_type(path)
-    return send_file(path, mimetype=guessed or "application/octet-stream", as_attachment=True, download_name=filename)
+    resp = send_file(path, mimetype=guessed or "application/octet-stream", as_attachment=True, download_name=filename)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/file/<path:req_filename>", methods=["GET"])
+def quicklook_file_route(req_filename):
+    """Sendet eine Datei unter ihrem echten Dateinamen inline für iOS SFSafariViewController QuickLook + Teilen-Menü.
+    Für Binärdateien ohne QuickLook-Unterstützung wird im Standalone-Modus eine klare HTML-Übergabeseite statt
+    eines leeren weißen Bildschirms geliefert."""
+    from html import escape as _html_escape
+    from urllib.parse import quote as _url_quote
+
+    path = request.args.get("path")
+    standalone = request.args.get("standalone") in ("1", "true", "yes")
+    if not path or not os.path.exists(path) or os.path.isdir(path):
+        return abort(404, "File not found")
+    ext = os.path.splitext(path)[1].lower()
+    filename = os.path.basename(path)
+    quicklook_mimes = {
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+        ".bmp": "image/bmp", ".heic": "image/heic", ".ico": "image/x-icon",
+        ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8",
+        ".md": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8",
+        ".json": "application/json; charset=utf-8", ".xml": "application/xml; charset=utf-8",
+        ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+        ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+        ".aac": "audio/aac", ".ogg": "audio/ogg", ".flac": "audio/flac",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".doc": "application/msword",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xls": "application/vnd.ms-excel",
+        ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ".ppt": "application/vnd.ms-powerpoint",
+        ".rtf": "application/rtf",
+    }
+    mime = quicklook_mimes.get(ext)
+    if mime:
+        resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    if standalone:
+        dl_url = "/api/download?path=" + _url_quote(path, safe="")
+        try:
+            size_bytes = os.path.getsize(path)
+            size_str = f"{size_bytes / (1024 * 1024):.1f} MB" if size_bytes >= 1024 * 1024 else f"{max(1, size_bytes // 1024)} KB"
+        except Exception:
+            size_str = ""
+        safe_name = _html_escape(filename)
+        safe_ext = _html_escape((ext or "").lstrip(".").upper() or "DATEI")
+        html_page = f"""<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{safe_name}</title>
+<style>
+  body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;box-sizing:border-box}}
+  .card{{max-width:400px;width:100%;background:#ffffff;border:1px solid #cbd5e1;border-radius:16px;padding:24px;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,.08)}}
+  .badge{{display:inline-block;padding:6px 12px;border-radius:999px;background:#eff6ff;color:#2563eb;font-weight:700;font-size:12px;margin-bottom:12px}}
+  h1{{font-size:17px;margin:0 0 6px;word-break:break-word}}
+  .meta{{font-size:13px;color:#64748b;margin-bottom:18px}}
+  .btn{{display:block;width:100%;box-sizing:border-box;padding:13px 16px;border-radius:10px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;font-size:15px}}
+  .hint{{margin-top:14px;font-size:12.5px;line-height:1.5;color:#475569;background:#f1f5f9;border-radius:10px;padding:12px;text-align:left}}
+</style></head><body>
+<div class="card">
+  <div class="badge">{safe_ext}</div>
+  <h1>{safe_name}</h1>
+  <div class="meta">{size_str}</div>
+  <a class="btn" href="{dl_url}">Datei herunterladen</a>
+  <div class="hint"><strong>Hinweis für iPhone Home-Bildschirm:</strong><br>Tippe unten rechts auf das <strong>Kompass-Symbol (Safari)</strong> und dann auf <em>Datei herunterladen</em>, damit iOS die Datei direkt in <em>Dateien</em> speichert. Oben links über <strong>✕</strong> kommst du zurück zur App.</div>
+</div></body></html>"""
+        resp = app.response_class(html_page, status=200, mimetype="text/html; charset=utf-8")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    resp = send_file(path, mimetype="application/octet-stream", as_attachment=True, download_name=filename)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 @app.route("/api/file-preview", methods=["GET"])
 @app.route("/api/preview", methods=["GET"])
