@@ -29,6 +29,7 @@ def add_header(response):
     is_file_route = req_path.startswith((
         "/api/download",
         "/api/file/",
+        "/api/office/",
         "/api/view-file",
         "/api/preview",
         "/api/file-preview",
@@ -1029,6 +1030,117 @@ def send_email_route():
     except Exception as e:
         return jsonify({"success": False, "error": f"Interner Fehler beim E-Mail-Versand: {str(e)}"}), 500
 
+_OFFICE_TOKEN_MAP = {}
+_OFFICE_PATH_TO_TOKEN = {}
+_OFFICE_TOKEN_LOCK = threading.Lock()
+_OFFICE_MIMES = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+    ".xls": "application/vnd.ms-excel",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".doc": "application/msword",
+    ".rtf": "application/rtf",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".ppt": "application/vnd.ms-powerpoint",
+}
+
+
+def _register_office_token(path: str) -> str:
+    """Registriert einen sauberen, kurzen Token für Microsoft Office URI-Schemes (ms-excel:/ms-word:) ohne Query-Parameter."""
+    import secrets
+    norm = os.path.normpath(path)
+    with _OFFICE_TOKEN_LOCK:
+        existing = _OFFICE_PATH_TO_TOKEN.get(norm)
+        if existing and _OFFICE_TOKEN_MAP.get(existing) == norm:
+            return existing
+        token = secrets.token_hex(8)
+        _OFFICE_TOKEN_MAP[token] = norm
+        _OFFICE_PATH_TO_TOKEN[norm] = token
+        while len(_OFFICE_TOKEN_MAP) > 300:
+            old_tok = next(iter(_OFFICE_TOKEN_MAP))
+            old_p = _OFFICE_TOKEN_MAP.pop(old_tok, None)
+            if old_p and _OFFICE_PATH_TO_TOKEN.get(old_p) == old_tok:
+                _OFFICE_PATH_TO_TOKEN.pop(old_p, None)
+        return token
+
+
+def _build_office_rel_url(path: str) -> str:
+    if not path or not os.path.exists(path) or os.path.isdir(path):
+        return ""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in _OFFICE_MIMES:
+        return ""
+    tok = _register_office_token(path)
+    fn_enc = urllib.parse.quote(os.path.basename(path), safe=".-_()")
+    return f"/api/office/{tok}/{fn_enc}"
+
+
+@app.route("/api/office-link", methods=["POST"])
+def api_office_link():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    rel = _build_office_rel_url(path)
+    if not rel:
+        return jsonify({"success": False, "error": "Keine unterstützte Office-Datei"}), 400
+    ext = os.path.splitext(path)[1].lower()
+    scheme = (
+        "ms-excel" if ext in (".xlsx", ".xlsm", ".xls", ".ods")
+        else ("ms-word" if ext in (".docx", ".doc", ".rtf") else "ms-powerpoint")
+    )
+    local_ip = file_service.get_local_ip() or "127.0.0.1"
+    https_enabled = bool(_HTTPS_SERVER_STATE.get("enabled"))
+    https_port = int(_HTTPS_SERVER_STATE.get("port") or 5443)
+    base_url = f"https://{local_ip}:{https_port}" if https_enabled else request.host_url.rstrip("/")
+    full_url = base_url + rel
+    return jsonify({
+        "success": True,
+        "scheme": scheme,
+        "office_url": rel,
+        "full_url": full_url,
+        "uri": f"{scheme}:ofv|u|{full_url}",
+    })
+
+
+@app.route("/api/office/<token>/<path:req_filename>", methods=["GET", "HEAD", "OPTIONS"])
+def api_office_file(token, req_filename):
+    """Liefert Excel/Word/PowerPoint ohne Query-Parameter mit vollem GET/HEAD/OPTIONS-Support für Microsoft Excel/Word auf iOS."""
+    with _OFFICE_TOKEN_LOCK:
+        path = _OFFICE_TOKEN_MAP.get(token)
+    if not path or not os.path.exists(path) or os.path.isdir(path):
+        return abort(404, "File not found")
+    ext = os.path.splitext(path)[1].lower()
+    mime = _OFFICE_MIMES.get(ext, "application/octet-stream")
+    filename = os.path.basename(path)
+
+    if request.method == "OPTIONS":
+        resp = app.response_class("", status=200)
+        resp.headers["Allow"] = "GET, HEAD, OPTIONS"
+        resp.headers["Accept-Ranges"] = "bytes"
+        resp.headers["Content-Length"] = "0"
+        resp.headers["Cache-Control"] = "private, max-age=60"
+        return resp
+
+    if request.method == "HEAD":
+        try:
+            fsize = os.path.getsize(path)
+        except Exception:
+            fsize = 0
+        resp = app.response_class("", status=200, mimetype=mime)
+        resp.headers["Content-Length"] = str(fsize)
+        resp.headers["Accept-Ranges"] = "bytes"
+        resp.headers["Allow"] = "GET, HEAD, OPTIONS"
+        resp.headers["Content-Disposition"] = f'inline; filename="{filename.encode("ascii", "ignore").decode("ascii") or "document" + ext}"'
+        resp.headers["Cache-Control"] = "private, max-age=60"
+        return resp
+
+    resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Allow"] = "GET, HEAD, OPTIONS"
+    resp.headers["Cache-Control"] = "private, max-age=60"
+    return resp
+
+
 @app.route("/api/download", methods=["GET"])
 def download_file_route():
     path = request.args.get("path")
@@ -1874,7 +1986,12 @@ def api_folder_audio():
 def api_preview_info():
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
-    return jsonify(file_service.get_rich_file_preview_info(path, allow_cloud=allow_cloud))
+    info = file_service.get_rich_file_preview_info(path, allow_cloud=allow_cloud)
+    if isinstance(info, dict) and path:
+        off_rel = _build_office_rel_url(path)
+        if off_rel:
+            info["office_url"] = off_rel
+    return jsonify(info)
 
 
 @app.route("/api/browse-folder", methods=["POST"])

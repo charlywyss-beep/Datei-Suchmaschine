@@ -266,18 +266,76 @@ function downloadFileOnDevice(path) {
   showToast(`⬇️ „${filename}“ geladen — auf „Öffnen in…“ / ↓ tippen für Excel, Word oder Dateien.`, 'info');
 }
 
+let _dsmOfficeLinkSeq = 0;
+
 function _dsmUpdateRemotePreviewOpenBtn(path) {
   if (!isRemoteClient()) return;
   const openAppBtn = document.getElementById('btn-preview-open-app');
-  if (!openAppBtn) return;
+  const openExpBtn = document.getElementById('btn-preview-open-exp');
+  const officeBtn = document.getElementById('btn-preview-office-app');
   const ext = (path && path.includes('.')) ? path.slice(path.lastIndexOf('.')).toLowerCase() : '';
+  const isExcel = ['.xlsx', '.xlsm', '.xls', '.ods'].includes(ext);
+  const isWord = ['.docx', '.doc', '.rtf'].includes(ext);
+  const isPpt = ['.pptx', '.ppt'].includes(ext);
+  const isOffice = isExcel || isWord || isPpt;
   const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
-  if (isInAppViewable) {
-    openAppBtn.innerHTML = '<i class="fa-solid fa-expand"></i><span>Im Vollbild öffnen</span>';
-    openAppBtn.title = 'Direkt in der App im Vollbild anzeigen (sofort lesbar mit Zurück-Button!)';
-  } else {
-    openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
-    openAppBtn.title = 'Datei direkt auf diesem Gerät (iPhone / iPad / Browser) öffnen';
+
+  if (openAppBtn) {
+    if (isInAppViewable) {
+      const lbl = isOffice ? 'Vollbild' : 'Im Vollbild öffnen';
+      openAppBtn.innerHTML = `<i class="fa-solid fa-expand"></i><span>${lbl}</span>`;
+      openAppBtn.title = 'Direkt in der App im Vollbild anzeigen (sofort lesbar mit Zurück-Button!)';
+    } else {
+      openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
+      openAppBtn.title = 'Datei direkt auf diesem Gerät (iPhone / iPad / Browser) öffnen';
+    }
+  }
+
+  if (openExpBtn) {
+    if (_dsmCanNativeFileShare()) {
+      const expLbl = isOffice ? 'Teilen' : 'Teilen / Dateien';
+      openExpBtn.innerHTML = `<i class="fa-solid fa-arrow-up-from-bracket"></i><span>${expLbl}</span>`;
+      openExpBtn.title = 'Über iOS-Teilen-Menü in Dateien sichern, drucken oder versenden';
+    } else {
+      openExpBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Herunterladen</span>';
+      openExpBtn.title = 'Datei auf dieses Gerät herunterladen';
+    }
+  }
+
+  if (officeBtn) {
+    if (!path || !isOffice) {
+      officeBtn.classList.add('hidden');
+      officeBtn.removeAttribute('href');
+    } else {
+      const label = isExcel ? 'In Excel' : (isWord ? 'In Word' : 'In PowerPoint');
+      const iconCls = isExcel ? 'fa-solid fa-file-excel' : (isWord ? 'fa-solid fa-file-word' : 'fa-solid fa-file-powerpoint');
+      const colorCls = isExcel
+        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500/60'
+        : (isWord ? 'bg-blue-600 hover:bg-blue-500 border-blue-500/60' : 'bg-orange-600 hover:bg-orange-500 border-orange-500/60');
+      officeBtn.className = `flex-1 px-2.5 py-1.5 rounded-lg ${colorCls} text-white border font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm`;
+      officeBtn.innerHTML = `<i class="${iconCls}"></i><span>${label}</span>`;
+      officeBtn.title = `Direkt in der ${label.replace('In ', '')}-App auf diesem iPhone / iPad öffnen`;
+      officeBtn.href = '#';
+      const mySeq = ++_dsmOfficeLinkSeq;
+      fetch('/api/office-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }),
+      })
+        .then(r => r.json())
+        .then(d => {
+          if (mySeq !== _dsmOfficeLinkSeq) return;
+          if (d && d.success && d.uri) {
+            officeBtn.href = d.uri;
+            officeBtn.classList.remove('hidden');
+          } else {
+            officeBtn.classList.add('hidden');
+          }
+        })
+        .catch(() => {
+          if (mySeq === _dsmOfficeLinkSeq) officeBtn.classList.add('hidden');
+        });
+    }
   }
 }
 

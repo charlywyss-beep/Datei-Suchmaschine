@@ -872,7 +872,24 @@ async function main() {
         await secXlRow.click();
         await secPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
         const secBtnText = ((await secPage.locator('#btn-preview-open-exp').textContent()) || '').trim();
-        assert(secBtnText.includes('In App öffnen'), `Auf HTTPS erwartet Button "In App öffnen", bekam: "${secBtnText}"`);
+        assert(secBtnText.includes('Teilen'), `Auf HTTPS erwartet Teilen-Button, bekam: "${secBtnText}"`);
+        // 12) Direkter Microsoft-Office-Button ("In Excel") mit ms-excel:ofv|u|https://.../api/office/<token>/<name> + HEAD/OPTIONS/GET prüfen!
+        await secPage.waitForFunction(() => {
+          const a = document.getElementById('btn-preview-office-app');
+          return a && !a.classList.contains('hidden') && (a.getAttribute('href') || '').startsWith('ms-excel:ofv|u|https://');
+        }, { timeout: 6000 });
+        const officeHref = await secPage.locator('#btn-preview-office-app').getAttribute('href');
+        const officeLabel = ((await secPage.locator('#btn-preview-office-app').textContent()) || '').trim();
+        assert(officeLabel.includes('In Excel') && !officeHref.includes('?'), `Ungültiger Excel-App-Link: label=${officeLabel}, href=${officeHref}`);
+        // Server-Prüfung auf /api/office/<token>/<name> für OPTIONS, HEAD und GET (erforderlich für iOS Excel/Word!)
+        const officeRel = officeHref.replace(/^ms-excel:ofv\|u\|https?:\/\/[^/]+/, '');
+        const optRes = await fetch(`${lanUrl}${officeRel}`, { method: 'OPTIONS' });
+        assert(optRes.status === 200, `/api/office OPTIONS erwartet 200, bekam ${optRes.status}`);
+        const headRes = await fetch(`${lanUrl}${officeRel}`, { method: 'HEAD' });
+        assert(headRes.status === 200 && Number(headRes.headers.get('content-length') || 0) > 500 && (headRes.headers.get('content-type') || '').includes('spreadsheetml.sheet'), `/api/office HEAD fehlerhaft: status=${headRes.status}, len=${headRes.headers.get('content-length')}`);
+        const getRes = await fetch(`${lanUrl}${officeRel}`, { method: 'GET' });
+        assert(getRes.status === 200 && (await getRes.arrayBuffer()).byteLength > 500, `/api/office GET fehlerhaft: ${getRes.status}`);
+
         const secUrlBefore = secPage.url();
         await secPage.click('#btn-preview-open-exp');
         await secPage.waitForTimeout(250);

@@ -105,13 +105,13 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.18' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.19' }}</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
       <button id="btn-remote-hard-reload" type="button" onclick="hardReloadRemoteClient()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Harte Aktualisierung: Cache leeren &amp; neuesten Stand vom PC laden">
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-        <span id="remote-version-tag">{{ version or 'v1.9.18' }}</span>
+        <span id="remote-version-tag">{{ version or 'v1.9.19' }}</span>
       </button>
 
       <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
@@ -743,11 +743,14 @@
                   <span>Zielordner:</span><span id="preview-pane-target" class="text-blue-400 font-medium truncate">—</span>
                   <span>Quellpfad:</span><span id="preview-pane-folder" class="text-slate-300 font-mono truncate">—</span>
                 </div>
-                <div class="pt-2 flex items-center gap-2">
-                  <button type="button" id="btn-preview-open-app" onclick="previewPaneOpenApp()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-40 text-blue-300 border border-blue-500/30 font-semibold transition flex items-center justify-center gap-1.5">
+                <div class="pt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" id="btn-preview-open-app" onclick="previewPaneOpenApp()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-40 text-blue-300 border border-blue-500/30 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
                     <i class="fa-solid fa-up-right-from-square"></i><span>Standard-App</span>
                   </button>
-                  <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5">
+                  <a id="btn-preview-office-app" href="#" class="hidden flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500/60 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap shadow-sm">
+                    <i class="fa-solid fa-file-excel"></i><span>In Excel</span>
+                  </a>
+                  <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
                     <i class="fa-regular fa-folder-open"></i><span>Im Explorer</span>
                   </button>
                 </div>
