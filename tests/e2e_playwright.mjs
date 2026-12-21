@@ -929,15 +929,15 @@ async function main() {
         assert(bcText.includes('Auf meinem iPhone') && !bcText.includes('Dieser PC'), `iPhone-Breadcrumb darf nicht "Dieser PC" zeigen, bekam: "${bcText}"`);
         const ipInputCheck = await secPage.evaluate(() => {
           const inp = document.getElementById('iphone-local-file-input');
-          const lbl = document.getElementById('btn-iphone-pick-files');
+          const r = inp ? inp.getBoundingClientRect() : { width: 0, height: 0 };
           return {
-            tag: lbl?.tagName,
-            forAttr: lbl?.getAttribute('for'),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
             disp: inp ? getComputedStyle(inp).display : 'none',
             accept: inp?.getAttribute('accept') || '',
           };
         });
-        assert(ipInputCheck.tag === 'LABEL' && ipInputCheck.forAttr === 'iphone-local-file-input' && ipInputCheck.disp !== 'none' && !ipInputCheck.accept, `iOS-Dateieingabe fehlerhaft: ${JSON.stringify(ipInputCheck)}`);
+        assert(ipInputCheck.w >= 180 && ipInputCheck.h >= 30 && ipInputCheck.disp !== 'none' && !ipInputCheck.accept, `iOS-Dateieingabe muss direkt antippbar über Button liegen: ${JSON.stringify(ipInputCheck)}`);
         await secPage.setInputFiles('#iphone-local-file-input', [xlsxFile, pdfFile]);
         await secPage.waitForTimeout(300);
         const ipRows = await secPage.locator('#results-tbody tr.result-row').count();
