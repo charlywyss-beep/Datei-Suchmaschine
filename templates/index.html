@@ -105,13 +105,13 @@
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
-        <span id="header-version-tag">{{ version or 'v1.9.27' }}</span>
+        <span id="header-version-tag">{{ version or 'v1.9.28' }}</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
       <button id="btn-remote-hard-reload" type="button" onclick="hardReloadRemoteClient()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Harte Aktualisierung: Cache leeren &amp; neuesten Stand vom PC laden">
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-        <span id="remote-version-tag">{{ version or 'v1.9.27' }}</span>
+        <span id="remote-version-tag">{{ version or 'v1.9.28' }}</span>
       </button>
 
       <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
@@ -249,15 +249,36 @@
         <!-- Verstecktes Sync-Feld für den aktiven Suchpfad (volle Abwärtskompatibilität für Suche & Favoriten) -->
         <input type="hidden" id="target-directory" value="Dieser PC (Alle lokalen Laufwerke: C:\, D:\)">
 
-        <div class="ui-section-header flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
-            <i class="fa-solid fa-compass text-indigo-400"></i>
-            <span>Suchbereich &amp; Favoriten:</span>
-          </span>
-          <span id="scope-active-readout" class="ui-readout-hint text-[11px] text-slate-400 font-semibold cursor-default">Aktiv: Ganzer PC</span>
+        <div class="ui-section-header flex items-center justify-between gap-2">
+          <div class="flex flex-col min-w-0">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default">
+              <i class="fa-solid fa-compass text-indigo-400"></i>
+              <span>Suchbereich &amp; Favoriten:</span>
+            </span>
+            <span id="scope-active-readout" class="ui-readout-hint text-[11px] text-slate-400 font-semibold cursor-default truncate">Aktiv: Ganzer PC</span>
+          </div>
+          <!-- Aktualisieren & Erweiterte Filter sauber rechts neben der Überschrift -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              id="btn-scope-refresh"
+              onclick="dsmRefreshCurrentDir()"
+              class="ui-action-btn h-8 w-8 justify-center rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold flex items-center transition shadow-sm whitespace-nowrap"
+              title="Suche aktualisieren"
+            >
+              <i id="btn-scope-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
+              <span class="sr-only">Suche aktualisieren</span>
+            </button>
+
+            <button type="button" onclick="toggleAdvancedFilters()" title="Zusätzliche Filter (Endungen, Max. Größe)" class="ui-action-btn h-8 px-2.5 rounded-lg text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 transition whitespace-nowrap">
+              <i class="fa-solid fa-sliders"></i>
+              <span class="sr-only">Filter</span>
+              <i id="adv-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
+            </button>
+          </div>
         </div>
 
-        <!-- Kompakte 1-Zeilen-Leiste: Haupt-Quellen links + Aktionen (inkl. Aktualisieren) rechts, alle exakt 36px hoch! -->
+        <!-- Kompakte 1-Zeilen-Leiste: Haupt-Quellen sauber ohne Icon-Buttons -->
         <div class="flex flex-wrap items-center gap-2" id="scope-selector-group">
           <!-- 1. Ganzer PC -->
           <button type="button" id="scope-btn-pc" onclick="setSearchScope('pc')" class="scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-indigo-500/50 bg-indigo-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap" title="Alle lokalen Laufwerke (C:, D: ...)">
@@ -273,26 +294,6 @@
 
           <!-- 3. Cloud-Quellen (OneDrive Privat, OneDrive Geschäft, iCloud Drive, Google Drive) — dynamisch via renderLocationShortcuts() -->
           <div id="cloud-shortcuts" class="contents"></div>
-
-          <!-- Aktionsbuttons rechts (alle exakt 36px hoch) -->
-          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-            <button
-              type="button"
-              id="btn-scope-refresh"
-              onclick="dsmRefreshCurrentDir()"
-              class="ui-action-btn h-9 w-9 justify-center rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold flex items-center transition shadow-sm whitespace-nowrap"
-              title="Suche aktualisieren"
-            >
-              <i id="btn-scope-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-              <span class="sr-only">Suche aktualisieren</span>
-            </button>
-
-            <button type="button" onclick="toggleAdvancedFilters()" title="Zusätzliche Filter (Endungen, Max. Größe)" class="ui-action-btn h-9 px-3 rounded-xl text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1.5 bg-indigo-500/10 border border-indigo-500/20 transition whitespace-nowrap">
-              <i class="fa-solid fa-sliders"></i>
-              <span class="sr-only">Filter</span>
-              <i id="adv-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
-            </button>
-          </div>
         </div>
 
         <!-- Schnell-Speicherort Buttons (Laufwerke, PC-Ordner & Cloud) -->
@@ -595,17 +596,6 @@
             </div>
           </div>
 
-          <!-- Dateivorschau rechts ein-/ausblenden -->
-          <button
-            id="btn-toggle-preview"
-            onclick="togglePreviewPane()"
-            class="ui-action-btn px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5"
-            title="Rechte Dateivorschau ein- oder ausblenden"
-          >
-            <i class="fa-regular fa-eye"></i>
-            <span>Vorschau</span>
-          </button>
-
           <!-- Ansichts-Umschaltung: Liste / Kacheln -->
           <div id="view-mode-switch" class="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700">
             <button onclick="setViewMode('table')" id="btn-view-table" class="active px-2.5 py-1 rounded-md text-xs transition bg-slate-700 text-white" title="Tabellenansicht">
@@ -675,6 +665,19 @@
                 </button>
               </div>
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
+            </div>
+
+            <!-- Vorschau-Schalter direkt über Diashow starten / Ergebnisliste -->
+            <div id="results-preview-bar" class="hidden flex items-center justify-end px-1">
+              <button
+                id="btn-toggle-preview"
+                onclick="togglePreviewPane()"
+                class="ui-action-btn px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                title="Dateivorschau ein- oder ausblenden"
+              >
+                <i class="fa-regular fa-eye"></i>
+                <span>Vorschau</span>
+              </button>
             </div>
 
             <!-- Tabelle (übersichtliche Standard-Spalten + Drag&Drop + Auto-Fit ohne unnötigen seitlichen Scrollbalken!) -->

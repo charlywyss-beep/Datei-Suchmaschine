@@ -1496,6 +1496,7 @@ function applyClientCategoryFilter() {
     if (emptyState) emptyState.classList.remove('hidden');
     if (tableWrapper) tableWrapper.classList.add('hidden');
     if (gridWrapper) gridWrapper.classList.add('hidden');
+    document.getElementById('results-preview-bar')?.classList.add('hidden');
     if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
   } else {
     if (emptyState) emptyState.classList.add('hidden');
@@ -1822,6 +1823,7 @@ async function executeSearch(opts = {}) {
     document.getElementById('search-spinner').classList.remove('hidden');
     document.getElementById('empty-state').classList.add('hidden');
     document.getElementById('results-toolbar').classList.add('hidden');
+    document.getElementById('results-preview-bar')?.classList.add('hidden');
     document.getElementById('view-table-wrapper').classList.add('hidden');
     document.getElementById('view-grid-wrapper').classList.add('hidden');
     document.getElementById('search-spinner-path').textContent = `Verzeichnis: ${directory}`;
@@ -2905,6 +2907,10 @@ function renderResults() {
 
   if (emptyState) {
     emptyState.classList.add('hidden');
+  }
+  const previewBar = document.getElementById('results-preview-bar');
+  if (previewBar) {
+    previewBar.classList.toggle('hidden', !(state.currentFiles && state.currentFiles.length > 0));
   }
 
   if (state.viewMode === 'table') {
