@@ -807,7 +807,7 @@ async function main() {
         await mPage.screenshot({ path: iphoneXlShot, fullPage: false });
       }
 
-      // 8) Echter Browser-Download beim Klick auf "Herunterladen" (darf App-Seite NICHT verlassen!)
+      // 8) Echter Browser-Download beim Klick auf "Herunterladen" im normalen Safari-Modus (darf App-Seite NICHT verlassen!)
       if (lanIp !== '127.0.0.1') {
         const urlBeforeDl = mPage.url();
         const [dl] = await Promise.all([
@@ -818,15 +818,20 @@ async function main() {
         assert(suggestedName === '7541_Grossstapelauslage.xlsx', `Download-Dateiname erwartet 7541_Grossstapelauslage.xlsx, bekam: ${suggestedName}`);
         assert(mPage.url() === urlBeforeDl, `Download hat die App-Seite verlassen! vorher=${urlBeforeDl}, nachher=${mPage.url()}`);
 
-        // 9) iOS-Home-Screen-Standalone-Route (/api/file/<Dateiname>?standalone=1):
-        //    - Excel liefert echtes Office-MIME inline (für iOS SFSafariViewController QuickLook + Teilen -> Excel/Dateien)
-        //    - Binärdateien (.zip) liefern saubere HTML-Übergabeseite statt weißem Bildschirm
+        // 9) Header-Prüfung (iOS Safari/QuickLook Fix!): KEIN "no-store" und KEIN "Pragma: no-cache" auf Datei-Routen!
+        const dlHead = await fetch(`${lanUrl}/api/download?path=${encodeURIComponent(xlsxFile)}`);
+        assert(dlHead.status === 200, `/api/download HTTP ${dlHead.status}`);
+        const dlCc = (dlHead.headers.get('cache-control') || '').toLowerCase();
+        assert(!dlCc.includes('no-store') && !dlHead.headers.get('pragma'), `/api/download darf kein no-store/pragma senden! cc=${dlCc}`);
+
         const qlRes = await fetch(`${lanUrl}/api/file/7541_Grossstapelauslage.xlsx?path=${encodeURIComponent(xlsxFile)}&standalone=1`);
         assert(qlRes.status === 200, `/api/file XLSX HTTP ${qlRes.status} erwartet 200`);
         const qlCt = (qlRes.headers.get('content-type') || '').toLowerCase();
         const qlCd = (qlRes.headers.get('content-disposition') || '').toLowerCase();
+        const qlCc = (qlRes.headers.get('cache-control') || '').toLowerCase();
         assert(qlCt.includes('spreadsheetml.sheet'), `/api/file XLSX MIME erwartet spreadsheetml.sheet, bekam: ${qlCt}`);
         assert(!qlCd.includes('attachment'), `/api/file XLSX muss inline sein (nicht attachment), bekam: ${qlCd}`);
+        assert(!qlCc.includes('no-store') && !qlRes.headers.get('pragma'), `/api/file darf kein no-store/pragma senden! cc=${qlCc}`);
 
         const zipFile = path.join(tmpRoot, 'Test_Archiv.zip');
         fs.writeFileSync(zipFile, Buffer.from('PK\x05\x06' + '\x00'.repeat(18), 'binary'));
@@ -835,6 +840,44 @@ async function main() {
         const zipCt = (zipRes.headers.get('content-type') || '').toLowerCase();
         const zipHtml = await zipRes.text();
         assert(zipCt.includes('text/html') && zipHtml.includes('Datei herunterladen') && zipHtml.includes('Test_Archiv.zip'), `Standalone ZIP-Übergabeseite fehlerhaft: ct=${zipCt}`);
+
+        // 10) Simulierter alter iPhone-Standalone-Home-Icon-Modus (navigator.standalone === true):
+        //     - Muss Hinweis-Banner anzeigen
+        //     - Klick auf "Teilen / Laden" darf NICHT die App-Seite verlassen (keine Falle!) und KEINEN weißen Popup öffnen
+        //     - Muss sicheres In-App-Modal öffnen -> Klick auf "Direkt hier in der App lesen" öffnet Vollbild mit Zurück-Button!
+        const saCtx = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+        });
+        await saCtx.addInitScript(() => {
+          Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+        });
+        const saPage = await saCtx.newPage();
+        const saErrors = [];
+        let saPopupOpened = false;
+        saPage.on('pageerror', e => saErrors.push(e.message));
+        saPage.on('popup', () => { saPopupOpened = true; });
+        await saPage.goto(lanUrl, { waitUntil: 'networkidle' });
+        await saPage.waitForSelector('#location-shortcuts button', { timeout: 10000 });
+        await saPage.waitForSelector('#ios-standalone-banner:not(.hidden)', { timeout: 10000 });
+        await saPage.evaluate((dir) => setLocation(dir, false), tmpRoot);
+        const saXlRow = saPage.locator('#results-tbody tr.result-row:not(.dsm-folder-row)', { hasText: '7541_Grossstapelauslage.xlsx' }).first();
+        await saXlRow.waitFor({ timeout: 10000 });
+        await saXlRow.click();
+        await saPage.waitForSelector('#dsm-excel-viewer .dsm-excel-table', { timeout: 10000 });
+        const saUrlBefore = saPage.url();
+        await saPage.click('#btn-preview-open-exp');
+        await saPage.waitForSelector('#modal-ios-standalone-dl:not(.hidden)', { timeout: 5000 });
+        assert(!saPopupOpened, 'Im Standalone-Modus darf kein weißes SFSafariViewController-Popup geöffnet werden!');
+        assert(saPage.url() === saUrlBefore, `Standalone-Klick hat App-Seite verlassen (Falle!): ${saPage.url()}`);
+        await saPage.click('#btn-ios-dl-inapp-view');
+        await saPage.waitForSelector('#preview-pane.dsm-fullscreen #dsm-excel-viewer', { timeout: 6000 });
+        await saPage.click('#dsm-fs-exit-fab');
+        await saPage.waitForFunction(() => !document.getElementById('preview-pane')?.classList.contains('dsm-fullscreen'), { timeout: 5000 });
+        assert(saErrors.length === 0, `Standalone-Modus JS-Fehler: ${saErrors.join(' | ')}`);
+        await saCtx.close();
       }
 
       assert(mErrors.length === 0, `iPhone Page-Errors: ${mErrors.join(' | ')}`);

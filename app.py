@@ -23,6 +23,23 @@ app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 
 @app.after_request
 def add_header(response):
+    # WICHTIG für iOS Safari & QuickLook: Binary-/Datei-Routen dürfen KEIN "no-store" / "Pragma: no-cache"
+    # erhalten, da iOS WebKit sonst PDF-/Office-Vorschauen & Downloads mit leerem weißem Bildschirm abbricht!
+    req_path = request.path or ""
+    is_file_route = req_path.startswith((
+        "/api/download",
+        "/api/file/",
+        "/api/view-file",
+        "/api/preview",
+        "/api/file-preview",
+        "/api/video-stream",
+    ))
+    if is_file_route:
+        if "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "private, max-age=30"
+        response.headers.pop("Pragma", None)
+        response.headers.pop("Expires", None)
+        return response
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -746,6 +763,7 @@ def download_file_route():
         download_name=filename,
     )
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "private, max-age=0"
     return resp
 
 
@@ -782,11 +800,11 @@ def view_file_route():
     mime = inline_mimes.get(ext)
     if mime:
         resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "private, max-age=30"
         return resp
     guessed, _ = mimetypes.guess_type(path)
     resp = send_file(path, mimetype=guessed or "application/octet-stream", as_attachment=True, download_name=filename)
-    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Cache-Control"] = "private, max-age=0"
     return resp
 
 
@@ -828,7 +846,7 @@ def quicklook_file_route(req_filename):
     mime = quicklook_mimes.get(ext)
     if mime:
         resp = send_file(path, mimetype=mime, as_attachment=False, download_name=filename, conditional=True)
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "private, max-age=30"
         return resp
     if standalone:
         dl_url = "/api/download?path=" + _url_quote(path, safe="")
@@ -863,7 +881,7 @@ def quicklook_file_route(req_filename):
         return resp
     resp = send_file(path, mimetype="application/octet-stream", as_attachment=True, download_name=filename)
     resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Cache-Control"] = "private, max-age=0"
     return resp
 
 @app.route("/api/file-preview", methods=["GET"])

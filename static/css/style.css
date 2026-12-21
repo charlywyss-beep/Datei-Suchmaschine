@@ -4026,3 +4026,35 @@ html.light .dsm-word-viewer {
   border-radius: 4px;
 }
 
+/* V1.9.16: Light-Fluent Kontrast für iOS-Standalone-Hinweisbanner & Modal */
+html.light #ios-standalone-banner {
+  background-color: #fffbeb !important;
+  border-bottom: 1px solid #fcd34d !important;
+  color: #78350f !important;
+}
+html.light #ios-standalone-banner i {
+  color: #d97706 !important;
+}
+html.light #ios-standalone-banner button[title="Hinweis ausblenden"] {
+  background-color: #fef3c7 !important;
+  color: #78350f !important;
+}
+html.light #modal-ios-standalone-dl .bg-amber-500\/10 {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #334155 !important;
+}
+html.light #modal-ios-standalone-dl .text-amber-300 {
+  color: #b45309 !important;
+}
+html.light #modal-ios-standalone-dl .text-blue-300 {
+  color: #1d4ed8 !important;
+}
+html.light #modal-ios-standalone-dl .text-white {
+  color: #0f172a !important;
+}
+html.light #modal-ios-standalone-dl #btn-ios-dl-inapp-view,
+html.light #modal-ios-standalone-dl #btn-ios-dl-copy-link {
+  color: #ffffff !important;
+}
+

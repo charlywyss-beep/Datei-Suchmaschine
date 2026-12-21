@@ -80,6 +80,78 @@ function _applyRemoteClientModeUI() {
     if (lbl) lbl.textContent = 'Upload zum PC';
     syncBtn.title = 'Foto oder Datei von diesem Gerät auf den PC übertragen';
   }
+  if (isIosStandaloneMode() && sessionStorage.getItem('dsm_ios_standalone_banner_dismissed') !== '1') {
+    const banner = document.getElementById('ios-standalone-banner');
+    const urlSpan = document.getElementById('ios-standalone-banner-url');
+    if (urlSpan) urlSpan.textContent = window.location.origin;
+    if (banner) banner.classList.remove('hidden');
+  }
+}
+
+function dismissIosStandaloneBanner() {
+  try { sessionStorage.setItem('dsm_ios_standalone_banner_dismissed', '1'); } catch (_) {}
+  const banner = document.getElementById('ios-standalone-banner');
+  if (banner) banner.classList.add('hidden');
+}
+
+function copyStandaloneSafariUrl(urlText) {
+  const txt = String(urlText || window.location.origin || '');
+  if (!txt) return;
+  const fallbackCopy = () => {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+  showToast('📋 Link kopiert — in Safari in die Adresszeile einfügen!', 'success');
+}
+
+let _iosStandaloneDlPath = '';
+
+function openIosStandaloneDownloadModal(path) {
+  if (!path) return;
+  _iosStandaloneDlPath = path;
+  const filename = path.split(/[\\/]/).pop() || 'Datei';
+  const ext = (filename.includes('.') ? filename.slice(filename.lastIndexOf('.')).toLowerCase() : '');
+  const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
+
+  const modal = document.getElementById('modal-ios-standalone-dl');
+  const extEl = document.getElementById('ios-dl-modal-ext');
+  const nameEl = document.getElementById('ios-dl-modal-name');
+  const originEl = document.getElementById('ios-dl-modal-origin');
+  const viewBtn = document.getElementById('btn-ios-dl-inapp-view');
+  if (extEl) extEl.textContent = (ext.replace(/^\./, '').toUpperCase() || 'DATEI');
+  if (nameEl) nameEl.textContent = filename;
+  if (originEl) originEl.textContent = window.location.origin;
+  if (viewBtn) viewBtn.classList.toggle('hidden', !isInAppViewable);
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeIosStandaloneDownloadModal() {
+  const modal = document.getElementById('modal-ios-standalone-dl');
+  if (modal) modal.classList.add('hidden');
+}
+
+function iosStandaloneModalOpenInApp() {
+  const p = _iosStandaloneDlPath;
+  closeIosStandaloneDownloadModal();
+  if (p) openFileOnRemoteDevice(p, true);
+}
+
+function iosStandaloneModalCopyLink() {
+  if (!_iosStandaloneDlPath) return;
+  const dlUrl = window.location.origin + '/api/download?path=' + encodeURIComponent(_iosStandaloneDlPath);
+  copyStandaloneSafariUrl(dlUrl);
 }
 
 function _isAppleTouchDevice() {
@@ -125,16 +197,11 @@ function downloadFileOnDevice(path) {
   const filename = path.split(/[\\/]/).pop() || 'datei';
   const url = '/api/download?path=' + encodeURIComponent(path);
 
-  // iOS Home-Bildschirm Standalone-App (SFSafariViewController):
-  // Apple blockiert/ignoriert Content-Disposition: attachment (application/octet-stream) in SFSafariViewController -> weißer Bildschirm!
-  // Lösung: Über /api/file/<Dateiname>?path=...&standalone=1 mit echtem MIME-Type (inline) öffnen:
-  // iOS QuickLook rendert Excel/Word/PDF/Bilder direkt, unten über Teilen (⬆) -> „In Excel öffnen“ / „In Dateien sichern“,
-  // und oben links über ✕ kommt man sauber zurück in die App!
+  // Altes iOS Home-Bildschirm Standalone-Icon (ohne Safari-Leiste):
+  // NIEMALS window.location.assign (Falle ohne Zurück-Button!) und NIEMALS blindes window.open (weißer Screen!).
+  // Stattdessen sauberes In-App-Modal mit Direkt-Lesen (Vollbild mit Zurück), Safari-Link kopieren & 1x-Anleitung!
   if (isIosStandaloneMode()) {
-    const quickLookUrl = '/api/file/' + encodeURIComponent(filename) + '?path=' + encodeURIComponent(path) + '&standalone=1';
-    const pop = window.open(quickLookUrl, '_blank');
-    if (!pop) window.location.assign(quickLookUrl);
-    showToast(`📤 „${filename}“ geöffnet — unten auf Teilen (⬆) für „In Excel öffnen“ / „In Dateien sichern“, oben ✕ für Zurück.`, 'info');
+    openIosStandaloneDownloadModal(path);
     return;
   }
 
@@ -159,11 +226,11 @@ function downloadFileOnDevice(path) {
     return;
   }
 
-  // Normaler Safari / Chrome / Edge: Synchroner Download-Aufruf ohne verstecktes target="_blank"-Element.
-  // Da /api/download Content-Type: application/octet-stream + Content-Disposition: attachment + nosniff sendet,
-  // bleibt Safari auf der App-Seite und zeigt sofort den nativen iOS-Download-Dialog („Möchtest du … laden?“)!
+  // Normaler Safari / Chrome / Edge (inkl. neu erstelltem Home-Bildschirm-Icon):
+  // Synchroner Aufruf von /api/download (Cache-Control: private + Content-Disposition: attachment + nosniff)
+  // -> Safari bleibt auf der App-Seite und zeigt sofort den nativen iOS-Download-Dialog („Möchtest du … laden?“)!
   window.location.assign(url);
-  showToast(`⬇️ Download „${filename}“ gestartet (in Safari über ↓ öffnen / in Excel oder Dateien speichern).`, 'info');
+  showToast(`⬇️ Download „${filename}“ gestartet (in Safari über ↓ öffnen → In Excel/Word/Dateien sichern).`, 'info');
 }
 
 function _dsmUpdateRemotePreviewOpenBtn(path) {
@@ -207,6 +274,10 @@ function openFileOnRemoteDevice(path, forceBrowserTab = false) {
     } else if (wantFullscreen) {
       _dsmPokeFsHud(2200);
     }
+    return;
+  }
+  if (isIosStandaloneMode()) {
+    openIosStandaloneDownloadModal(path);
     return;
   }
   const url = '/api/view-file?path=' + encodeURIComponent(path);
