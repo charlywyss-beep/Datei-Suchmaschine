@@ -1389,6 +1389,15 @@ html.light #preview-pane-badge {
 html.light #preview-pane-name {
   color: #0f172a !important;
 }
+html.light #btn-preview-meta-toggle {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #btn-preview-meta-toggle:hover {
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
 html.light #preview-pane-typesize,
 html.light #preview-pane-date,
 html.light #preview-pane-cat,
@@ -2561,16 +2570,24 @@ html.light #preview-pane.dsm-fullscreen.dsm-img-fs {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 7px;
   padding: 10px 14px;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.dsm-mp-card > .dsm-mp-cover-wrap {
+  margin-top: auto;
+}
+.dsm-mp-card > .dsm-mp-extras {
+  margin-bottom: auto;
 }
 .dsm-mp-cover-wrap {
   position: relative;
-  flex: 1 1 0;
-  min-height: 105px;
+  flex: 1 1 auto;
+  min-height: 120px;
   max-height: 235px;
   width: 100%;
   display: flex;
@@ -2583,11 +2600,13 @@ html.light #preview-pane.dsm-fullscreen.dsm-img-fs {
   max-width: 100%;
   max-height: 100%;
   width: auto;
-  height: 100%;
+  height: auto;
+  max-height: min(100%, 230px);
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
   cursor: pointer;
+  display: block;
 }
 .dsm-mp-cover-gif {
   position: relative;
@@ -2796,6 +2815,10 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
   padding: 24px 32px !important;
   align-items: center;
 }
+#preview-pane.dsm-fullscreen .dsm-mp-card > .dsm-mp-cover-wrap,
+#preview-pane.dsm-fullscreen .dsm-mp-card > .dsm-mp-extras {
+  margin: 0 !important;
+}
 #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
   grid-column: 1;
   grid-row: 1 / 7;
@@ -2803,6 +2826,11 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
   height: 100% !important;
   max-height: none !important;
   aspect-ratio: auto !important;
+}
+#preview-pane.dsm-fullscreen .dsm-mp-cover-img,
+#preview-pane.dsm-fullscreen .dsm-mp-cover-gif {
+  max-height: 100% !important;
+  height: 100% !important;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-meta { grid-column: 2; grid-row: 2; }
 #preview-pane.dsm-fullscreen .dsm-mp-title { font-size: 22px; }
@@ -3047,8 +3075,71 @@ html.light #view-grid-wrapper .glass-card.ring-2 {
   justify-content: center;
 }
 #preview-pane.has-media-preview:not(.dsm-fullscreen) {
-  height: min(680px, calc(100vh - 140px)) !important;
-  min-height: 510px;
+  height: min(720px, calc(100dvh - 82px)) !important;
+  max-height: calc(100dvh - 76px) !important;
+  min-height: 540px;
+}
+@media (min-width: 769px) and (max-width: 1280px) {
+  header.sticky {
+    padding: 7px 12px !important;
+    gap: 6px 8px !important;
+  }
+  header.sticky h1 {
+    font-size: 15px !important;
+  }
+  #main-header-nav .tab-btn {
+    padding: 5px 9px !important;
+    font-size: 12px !important;
+    gap: 5px !important;
+  }
+  #header-right-actions {
+    gap: 5px !important;
+    margin-left: auto;
+  }
+  #header-right-actions > * {
+    margin-left: 0 !important;
+  }
+  #header-right-actions > button,
+  #header-right-actions > a {
+    padding: 5px 8px !important;
+    font-size: 11.5px !important;
+  }
+  #btn-transfer-guide > span {
+    display: none !important;
+  }
+}
+@media (pointer: coarse) and (min-width: 769px) {
+  #preview-pane:not(.dsm-fullscreen) {
+    top: 62px !important;
+    max-height: calc(100dvh - 74px) !important;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) {
+    height: min(680px, calc(100dvh - 74px)) !important;
+    min-height: 500px;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) #preview-pane-meta {
+    padding: 8px 12px !important;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-card {
+    gap: 5px;
+    padding: 8px 12px;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-cover-wrap {
+    min-height: 160px;
+    max-height: 260px;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-cover-img,
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-cover-gif {
+    max-height: min(100%, 255px);
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-play {
+    width: 44px;
+    height: 44px;
+  }
+  #preview-pane.has-media-preview:not(.dsm-fullscreen) .dsm-mp-btn {
+    width: 36px;
+    height: 36px;
+  }
 }
 #preview-pane.dsm-fullscreen {
   height: 100vh !important;

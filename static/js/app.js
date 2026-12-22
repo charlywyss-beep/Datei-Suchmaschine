@@ -1402,8 +1402,20 @@ function switchTab(tabName) {
   document.getElementById('tab-duplicates').classList.toggle('active', tabName === 'duplicates');
   document.getElementById('tab-rename').classList.toggle('active', tabName === 'rename');
 
-  if (tabName === 'rename' && state.renameFiles.length === 0 && state.selectedFilePaths.size > 0) {
-    openBatchRenameWithSelected();
+  if (tabName === 'rename') {
+    const nextList = state.selectedFilePaths.size > 0
+      ? state.currentFiles.filter(f => state.selectedFilePaths.has(f.path))
+      : [...state.currentFiles];
+    if (nextList.length > 0) {
+      state.renameFiles = nextList;
+      const cntEl = document.getElementById('rename-selected-count');
+      if (cntEl) cntEl.textContent = state.renameFiles.length;
+      document.getElementById('rename-selection-bar')?.classList.add('hidden');
+      updateRenameStudioLabels();
+      renderRenameTrimSuggestions();
+      renderRenameReplaceSuggestions();
+      updateRenamePreview();
+    }
   }
 }
 
@@ -5715,6 +5727,25 @@ function _initPreviewSplitter() {
     document.addEventListener('mouseup', onUp);
   });
 }
+
+function togglePreviewMetaDetails(forceOpen = null) {
+  const detailsEl = document.getElementById('preview-pane-meta-details');
+  const chevEl = document.getElementById('icon-preview-meta-chevron');
+  if (!detailsEl) return;
+  const currentlyOpen = !detailsEl.classList.contains('hidden');
+  const nextOpen = (typeof forceOpen === 'boolean') ? forceOpen : !currentlyOpen;
+  detailsEl.classList.toggle('hidden', !nextOpen);
+  if (chevEl) chevEl.style.transform = nextOpen ? 'rotate(180deg)' : '';
+  try { localStorage.setItem('dsm_preview_meta_open', nextOpen ? '1' : '0'); } catch (_) {}
+}
+
+// Initialzustand Datei-Details in Vorschau (Standard: eingeklappt für mehr Platz für Cover & Vorschau)
+document.addEventListener('DOMContentLoaded', () => {
+  try {
+    const saved = localStorage.getItem('dsm_preview_meta_open');
+    if (saved === '1') togglePreviewMetaDetails(true);
+  } catch (_) {}
+});
 
 function togglePreviewPane(forceState = null) {
   const next = forceState === null ? !state.previewVisible : Boolean(forceState);
