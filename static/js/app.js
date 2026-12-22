@@ -6895,6 +6895,9 @@ const _dsmMusic = {
   autoNext: true,
   volume: 1,
   autoPlayPending: false,
+  currentAllowCloud: false,
+  airplayAvailable: false,
+  airplayActive: false,
   bound: false
 };
 
@@ -8624,11 +8627,25 @@ function _dsmAudioEl() {
   const el = document.getElementById('dsm-global-audio');
   if (el && !_dsmMusic.bound) {
     _dsmMusic.bound = true;
+    el.setAttribute('x-webkit-airplay', 'allow');
     el.volume = _dsmMusic.volume;
     el.addEventListener('timeupdate', _dsmSyncMusicUi);
     el.addEventListener('loadedmetadata', _dsmSyncMusicUi);
     el.addEventListener('play', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); });
     el.addEventListener('pause', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); });
+    el.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
+      _dsmMusic.airplayAvailable = !!(e && e.availability === 'available');
+      _dsmSyncAirplayUi();
+    });
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      const wasActive = !!_dsmMusic.airplayActive;
+      const isNowActive = !!el.webkitCurrentPlaybackTargetIsWireless;
+      _dsmMusic.airplayActive = isNowActive;
+      _dsmSyncAirplayUi();
+      if (isNowActive && !wasActive) {
+        _dsmSwitchToAirplayTvStreamIfNeeded();
+      }
+    });
     el.addEventListener('ended', () => {
       if (_dsmMusic.repeat === 'one') {
         el.currentTime = 0;
@@ -8643,6 +8660,111 @@ function _dsmAudioEl() {
     });
   }
   return el;
+}
+
+function _dsmSyncAirplayUi() {
+  const btn = document.getElementById('dsm-mp-airplay');
+  if (!btn) return;
+  const el = document.getElementById('dsm-global-audio');
+  const active = !!(el && el.webkitCurrentPlaybackTargetIsWireless) || _dsmMusic.airplayActive;
+  _dsmMusic.airplayActive = active;
+  btn.classList.toggle('airplay-active', active);
+  btn.title = active ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben';
+}
+
+function _dsmAirplayTvUrl(path, allowCloud = false) {
+  const baseName = (path || '').split('\\').pop() || 'track';
+  const stem = baseName.replace(/\.[^.]+$/, '') || 'track';
+  return '/api/airplay-tv/' + encodeURIComponent(stem + '.mp4') + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+}
+
+function _dsmPrewarmAirplayTv(path, allowCloud = false) {
+  if (!path) return;
+  fetch('/api/airplay-tv-prepare?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '')).catch(() => {});
+}
+
+function _dsmPrewarmNextAirplayTv() {
+  if (!_dsmMusic.currentPath) return;
+  const list = _dsmGetActiveMusicPlaylist(_dsmMusic.currentPath);
+  if (!list || list.length < 2) return;
+  const idx = list.findIndex(f => f.path === _dsmMusic.currentPath);
+  if (idx < 0) return;
+  const nextItem = list[(idx + 1) % list.length];
+  if (nextItem && nextItem.path && nextItem.path !== _dsmMusic.currentPath) {
+    _dsmPrewarmAirplayTv(nextItem.path, false);
+  }
+}
+
+function _dsmSwitchToAirplayTvStreamIfNeeded() {
+  const el = _dsmAudioEl();
+  const path = _dsmMusic.currentPath;
+  if (!el || !path) return;
+  const curSrc = el.currentSrc || el.src || '';
+  if (curSrc.includes('/api/airplay-tv/')) {
+    _dsmPrewarmNextAirplayTv();
+    return;
+  }
+  const resumeTime = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+  const wasPlaying = !el.paused;
+  const tvUrl = _dsmAirplayTvUrl(path, !!_dsmMusic.currentAllowCloud);
+  showToast('📺 TV-Cover für AirPlay wird geladen…', 'info');
+  el.src = tvUrl;
+  el.load();
+  const onReady = () => {
+    el.removeEventListener('loadedmetadata', onReady);
+    try {
+      if (resumeTime > 1 && Number.isFinite(el.duration) && resumeTime < el.duration - 2) {
+        el.currentTime = resumeTime;
+      }
+    } catch (_) {}
+    if (wasPlaying) el.play().catch(() => {});
+  };
+  el.addEventListener('loadedmetadata', onReady);
+  if (wasPlaying) el.play().catch(() => {});
+  _dsmPrewarmNextAirplayTv();
+}
+
+function dsmMusicShowAirplay() {
+  const el = _dsmAudioEl();
+  if (!el) return;
+  // Bereits beim Öffnen der AirPlay-Auswahl TV-Cover-MP4 am PC vorbauen (fertig, bevor TV gewählt ist!)
+  if (_dsmMusic.currentPath) {
+    _dsmPrewarmAirplayTv(_dsmMusic.currentPath, !!_dsmMusic.currentAllowCloud);
+  }
+  if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
+    try {
+      el.webkitShowPlaybackTargetPicker();
+    } catch (_) {
+      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
+    }
+  }
+}
+
+function _dsmUpdateMediaSession(title, album, coverUrl) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    const artwork = coverUrl
+      ? [{ src: new URL(coverUrl, window.location.href).href, sizes: '512x512', type: 'image/jpeg' }]
+      : [];
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: title || 'Musik',
+      artist: album || 'Datei-Suchmaschine Pro',
+      album: album || '',
+      artwork
+    });
+    if (!_dsmMusic.mediaSessionBound) {
+      _dsmMusic.mediaSessionBound = true;
+      const safeHandle = (action, fn) => {
+        try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) {}
+      };
+      safeHandle('play', () => { const a = _dsmAudioEl(); if (a) a.play().catch(() => {}); });
+      safeHandle('pause', () => { const a = _dsmAudioEl(); if (a) a.pause(); });
+      safeHandle('previoustrack', () => dsmMusicStep(-1, true));
+      safeHandle('nexttrack', () => dsmMusicStep(1, true));
+      safeHandle('seekbackward', () => dsmMusicSkip(-10));
+      safeHandle('seekforward', () => dsmMusicSkip(10));
+    }
+  } catch (_) {}
 }
 
 function dsmIsAudioActive() {
@@ -8783,15 +8905,21 @@ function _dsmSyncMusicUi() {
 
 function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false) {
   const audioEl = _dsmAudioEl();
-  const streamUrl = '/api/preview?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+  const rawName = (fileObj && fileObj.name) || path.split('\\').pop() || 'track.mp3';
+  const useAirplayTv = !!(audioEl && audioEl.webkitCurrentPlaybackTargetIsWireless) || !!_dsmMusic.airplayActive;
+  const streamUrl = useAirplayTv
+    ? _dsmAirplayTvUrl(path, allowCloud)
+    : ('/api/media/' + encodeURIComponent(rawName) + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : ''));
   const autoPlay = _dsmMusic.autoPlayPending;
   _dsmMusic.autoPlayPending = false;
   if (audioEl) {
     if (_dsmMusic.currentPath !== path) {
       _dsmMusic.currentPath = path;
+      _dsmMusic.currentAllowCloud = !!allowCloud;
       audioEl.src = streamUrl;
       audioEl.load();
       if (autoPlay) audioEl.play().catch(() => {});
+      if (useAirplayTv) _dsmPrewarmNextAirplayTv();
     } else if (autoPlay && audioEl.paused) {
       audioEl.play().catch(() => {});
     }
@@ -8800,11 +8928,21 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   const audioList = _dsmGetActiveMusicPlaylist(path);
   const trackIdx = audioList.findIndex(f => f.path === path);
   const trackBadge = (trackIdx >= 0 && audioList.length > 1) ? `<span class="dsm-mp-track-badge">Titel ${trackIdx + 1} / ${audioList.length}</span>` : '';
-  const rawName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
   const cleanTitle = rawName.replace(/\.[^.]+$/, '');
   const rawFolderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
   const folderName = typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawFolderName) : rawFolderName;
   const volPct = Math.round((audioEl ? audioEl.volume : _dsmMusic.volume) * 100);
+  const supportsAirplay = !!(audioEl && typeof audioEl.webkitShowPlaybackTargetPicker === 'function');
+  const airplayBtnHtml = supportsAirplay
+    ? `<button id="dsm-mp-airplay" type="button" class="dsm-mp-mini dsm-mp-airplay ${_dsmMusic.airplayActive ? 'airplay-active' : ''}" onclick="dsmMusicShowAirplay()" title="${_dsmMusic.airplayActive ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben'}">
+         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+           <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
+           <polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/>
+         </svg>
+         <span>AirPlay</span>
+       </button>`
+    : '';
+  _dsmUpdateMediaSession(cleanTitle, folderName, '');
 
   stage.innerHTML = `
     <div id="dsm-mp-card" class="dsm-mp-card">
@@ -8839,6 +8977,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
         <div class="flex items-center justify-center gap-2 flex-wrap">
           <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
           <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
+          ${airplayBtnHtml}
           ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
             <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
             <input type="range" min="0" max="100" value="${volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
@@ -8853,6 +8992,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
 
   _dsmRefreshOverlayIcons();
   _dsmSyncMusicUi();
+  _dsmSyncAirplayUi();
   _dsmStopCoverTimer();
   _dsmMusic.covers = [];
   _dsmMusic.coverIdx = 0;
@@ -8877,6 +9017,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
              </div>`
           : '';
         slot.innerHTML = `<img id="dsm-mp-cover-img" class="dsm-mp-cover-img" src="${covers[0].url}" alt="Cover" title="${escapeHtml(covers[0].label || 'Cover')}">${navPill}`;
+        _dsmUpdateMediaSession(cleanTitle, folderName, covers[0].url);
         if (rotBtn) rotBtn.classList.toggle('hidden', covers.length < 2);
         if (covers.length >= 2) _dsmSyncCoverTimer();
       } else {

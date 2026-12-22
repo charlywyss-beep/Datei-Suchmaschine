@@ -34,6 +34,7 @@ def add_header(response):
         "/api/preview",
         "/api/file-preview",
         "/api/media/",
+        "/api/airplay-tv/",
         "/api/video-stream",
         "/api/ios-cert",
     ))
@@ -1518,9 +1519,11 @@ def file_preview(filename=None):
     })
 
 
-_FFMPEG_CACHE = {"checked": False, "exe": "", "vcodec": ""}
+_FFMPEG_CACHE = {"checked": False, "exe": "", "vcodec": "", "acodec": ""}
 _VIDEO_STREAM_LOCK = threading.Lock()
 _ACTIVE_VIDEO_PROCS = []
+_AIRPLAY_TV_LOCK_GUARD = threading.Lock()
+_AIRPLAY_TV_KEY_LOCKS = {}
 
 
 def _find_ffmpeg_and_encoder():
@@ -1547,6 +1550,7 @@ def _find_ffmpeg_and_encoder():
 
     found_exe = ""
     found_vcodec = ""
+    found_acodec = "aac"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     for cand in candidates:
         if not cand or not os.path.isfile(cand):
@@ -1566,6 +1570,7 @@ def _find_ffmpeg_and_encoder():
                     found_vcodec = enc
                     break
             if found_exe:
+                found_acodec = "aac_mf" if (" aac_mf " in out or " aac_mf\n" in out) else "aac"
                 break
         except Exception:
             continue
@@ -1573,6 +1578,7 @@ def _find_ffmpeg_and_encoder():
     _FFMPEG_CACHE["checked"] = True
     _FFMPEG_CACHE["exe"] = found_exe
     _FFMPEG_CACHE["vcodec"] = found_vcodec
+    _FFMPEG_CACHE["acodec"] = found_acodec
     return found_exe, found_vcodec
 
 
@@ -2064,6 +2070,354 @@ def api_audio_covers():
             pass
 
     return jsonify({"covers": covers})
+
+
+def _clean_tv_album_title(name: str) -> str:
+    import re
+    s = (name or "").strip()
+    s = re.sub(r"\s*\(\d{1,2}\.\d{1,2}\.\d{4}\)\s*$", "", s).strip()
+    return s
+
+
+def _load_tv_cover_pil_image(audio_path: str):
+    """Lädt das primäre Cover (eingebettet oder Ordner-Bild) als PIL-Image + Cache-Signatur."""
+    from io import BytesIO
+    from PIL import Image
+    import hashlib
+
+    # 1) Eingebettetes Cover aus der Audiodatei
+    try:
+        emb_data, _ = _extract_embedded_cover_bytes(audio_path)
+        if emb_data:
+            sig = "emb_" + hashlib.md5(emb_data).hexdigest()[:12]
+            img = Image.open(BytesIO(emb_data)).convert("RGB")
+            return img, sig
+    except Exception:
+        pass
+
+    # 2) Ordner-Cover (auch Elternordner bei CD1/Disc1)
+    stem = os.path.splitext(os.path.basename(audio_path))[0]
+    track_dir = os.path.dirname(audio_path)
+    img_file = _find_folder_image_file(track_dir, track_stem=stem)
+    if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
+        img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
+    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
+        try:
+            st = os.stat(img_file)
+            sig = f"file_{st.st_mtime_ns}_{st.st_size}"
+            img = Image.open(img_file).convert("RGB")
+            return img, sig
+        except Exception:
+            pass
+    return None, "nocover"
+
+
+def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
+    """Erzeugt eine gestochen scharfe 1920x1080 Full-HD-TV-Ansicht (seidiger Ambient-Hintergrund + großes Cover + Titel/Album)."""
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+
+    W, H = 1920, 1080
+    if cover_img is not None:
+        # 2-stufiges Ambient-Smoothing (wie Apple Music / tvOS): entfernt Kanten/Blockmuster komplett
+        small = ImageOps.fit(cover_img, (160, 90), method=Image.Resampling.LANCZOS)
+        small = small.filter(ImageFilter.GaussianBlur(radius=18))
+        bg = small.resize((W, H), resample=Image.Resampling.BICUBIC)
+        bg = bg.filter(ImageFilter.GaussianBlur(radius=24))
+        # Sanft abdunkeln + warme Tiefe erhalten
+        overlay = Image.new("RGB", (W, H), (8, 12, 24))
+        bg = Image.blend(bg, overlay, 0.68)
+    else:
+        # Seidiger tiefblauer Verlauf
+        grad_small = Image.new("RGB", (64, 36))
+        gpx = grad_small.load()
+        for gy in range(36):
+            for gx in range(64):
+                tx = gx / 63.0
+                ty = gy / 35.0
+                r = int(10 + 14 * (1.0 - tx) * (1.0 - ty * 0.5))
+                g = int(16 + 24 * (1.0 - tx * 0.7) * (1.0 - ty * 0.4))
+                b = int(32 + 48 * (1.0 - tx * 0.5) * (1.0 - ty * 0.3))
+                gpx[gx, gy] = (r, g, b)
+        bg = grad_small.resize((W, H), resample=Image.Resampling.BICUBIC)
+
+    # Weiche Vignette (dunklere Ränder -> mehr Tiefe, weniger Banding auf QLED/OLED)
+    vig_small = Image.new("L", (160, 90), 0)
+    vpx = vig_small.load()
+    for vy in range(90):
+        dy = (vy - 45.0) / 45.0
+        for vx in range(160):
+            dx = (vx - 62.0) / 98.0  # leicht nach links zum Cover verschoben
+            dist = min(1.0, (dx * dx + dy * dy) ** 0.5)
+            vpx[vx, vy] = int(max(0, min(145, (dist ** 1.6) * 145)))
+    vig_alpha = vig_small.resize((W, H), resample=Image.Resampling.BICUBIC)
+    vig_layer = Image.new("RGBA", (W, H), (4, 7, 15, 255))
+    vig_layer.putalpha(vig_alpha)
+
+    canvas = Image.alpha_composite(bg.convert("RGBA"), vig_layer)
+
+    # Feines, unsichtbares Dithering gegen 8-Bit-H.264-Banding in dunklen Verläufen
+    try:
+        noise = Image.effect_noise((W, H), 3.2).convert("L")
+        noise_rgba = Image.merge("RGBA", (noise, noise, noise, Image.new("L", (W, H), 6)))
+        canvas = Image.alpha_composite(canvas, noise_rgba)
+    except Exception:
+        pass
+
+    # Linke Seite: großes 740x740 Full-HD Album-Cover mit weichem Schatten & abgerundeten Ecken
+    cov_size = 740
+    cov_x, cov_y = 140, (H - cov_size) // 2
+    radius = 36
+
+    shadow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sdraw = ImageDraw.Draw(shadow_layer)
+    sdraw.rounded_rectangle(
+        [cov_x, cov_y + 22, cov_x + cov_size, cov_y + cov_size + 22],
+        radius=radius,
+        fill=(0, 0, 0, 165),
+    )
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=34))
+    canvas = Image.alpha_composite(canvas, shadow_layer)
+
+    mask = Image.new("L", (cov_size, cov_size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cov_size, cov_size], radius=radius, fill=255)
+
+    if cover_img is not None:
+        cov_fit = ImageOps.fit(cover_img, (cov_size, cov_size), method=Image.Resampling.LANCZOS).convert("RGBA")
+        cov_fit.putalpha(mask)
+        canvas.paste(cov_fit, (cov_x, cov_y), cov_fit)
+    else:
+        ph = Image.new("RGBA", (cov_size, cov_size), (30, 41, 59, 255))
+        pdraw = ImageDraw.Draw(ph)
+        pdraw.rounded_rectangle([3, 3, cov_size - 4, cov_size - 4], radius=radius, outline=(71, 85, 105, 255), width=4)
+        pdraw.ellipse([252, 444, 352, 524], fill=(96, 165, 250, 255))
+        pdraw.ellipse([418, 406, 518, 486], fill=(96, 165, 250, 255))
+        pdraw.rectangle([334, 224, 355, 482], fill=(96, 165, 250, 255))
+        pdraw.rectangle([500, 190, 521, 444], fill=(96, 165, 250, 255))
+        pdraw.polygon([(334, 224), (521, 186), (521, 224), (334, 262)], fill=(96, 165, 250, 255))
+        ph.putalpha(mask)
+        canvas.paste(ph, (cov_x, cov_y), ph)
+
+    # Rechte Seite: gestochen scharfer Titel & Album vertikal zentriert
+    draw = ImageDraw.Draw(canvas)
+
+    def _load_font(paths, size):
+        for fp in paths:
+            if os.path.isfile(fp):
+                try:
+                    return ImageFont.truetype(fp, size)
+                except Exception:
+                    pass
+        return ImageFont.load_default()
+
+    font_title = _load_font([r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\arialbd.ttf"], 66)
+    font_album = _load_font([r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\arial.ttf"], 40)
+
+    raw_title = os.path.splitext(os.path.basename(audio_path))[0]
+    raw_album = os.path.basename(os.path.dirname(audio_path).rstrip("\\/"))
+    album_text = _clean_tv_album_title(raw_album)
+
+    def _wrap_text(text, font, max_w, max_lines):
+        words = (text or "").split()
+        if not words:
+            return []
+        lines = []
+        cur = words[0]
+        for w in words[1:]:
+            test = cur + " " + w
+            bbox = draw.textbbox((0, 0), test, font=font)
+            if (bbox[2] - bbox[0]) <= max_w:
+                cur = test
+            else:
+                lines.append(cur)
+                cur = w
+                if len(lines) >= max_lines - 1:
+                    break
+        lines.append(cur)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+        last = lines[-1]
+        while len(last) > 3:
+            bbox = draw.textbbox((0, 0), last, font=font)
+            if (bbox[2] - bbox[0]) <= max_w:
+                break
+            last = last[:-2].rstrip() + "…"
+        lines[-1] = last
+        return lines
+
+    text_x = cov_x + cov_size + 84
+    text_max_w = W - text_x - 96
+    title_lines = _wrap_text(raw_title, font_title, text_max_w, 3)
+    album_lines = _wrap_text(album_text, font_album, text_max_w, 2) if album_text else []
+
+    title_lh = 84
+    album_lh = 56
+    block_h = len(title_lines) * title_lh + (28 + len(album_lines) * album_lh if album_lines else 0)
+    cur_y = max(130, (H - block_h) // 2)
+
+    for line in title_lines:
+        draw.text((text_x, cur_y + 3), line, font=font_title, fill=(0, 0, 0, 150))
+        draw.text((text_x, cur_y), line, font=font_title, fill=(255, 255, 255, 255))
+        cur_y += title_lh
+
+    if album_lines:
+        cur_y += 28
+        for line in album_lines:
+            draw.text((text_x, cur_y + 2), line, font=font_album, fill=(0, 0, 0, 130))
+            draw.text((text_x, cur_y), line, font=font_album, fill=(203, 213, 225, 245))
+            cur_y += album_lh
+
+    # Verlustfreies BMP als Eingang für FFmpeg -> keinerlei JPEG-Blockartefakte!
+    canvas.convert("RGB").save(out_img, format="BMP")
+
+
+def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
+    """Erstellt (oder liefert gecacht) ein universelles 1920x1080 Full-HD H.264+AAC MP4 mit seidigem Cover-Hintergrund für Apple TV & Samsung QLED."""
+    import hashlib
+    import re
+    import subprocess
+    import tempfile
+
+    if not audio_path or not os.path.isfile(audio_path):
+        return None, 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(audio_path):
+        return None, 423
+
+    ff_exe, vcodec = _find_ffmpeg_and_encoder()
+    if not ff_exe or not vcodec:
+        return None, 501
+    acodec = _FFMPEG_CACHE.get("acodec") or "aac"
+
+    cover_img, cover_sig = _load_tv_cover_pil_image(audio_path)
+    st = os.stat(audio_path)
+    key_raw = f"v3|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|{cover_sig}"
+    key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
+
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
+    os.makedirs(cache_dir, exist_ok=True)
+    final_mp4 = os.path.join(cache_dir, f"tv_{key}.mp4")
+
+    if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+        return final_mp4, 200
+
+    with _AIRPLAY_TV_LOCK_GUARD:
+        lock = _AIRPLAY_TV_KEY_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _AIRPLAY_TV_KEY_LOCKS[key] = lock
+
+    with lock:
+        if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+            return final_mp4, 200
+
+        poster_bmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}.bmp")
+        tmp_mp4 = os.path.join(cache_dir, f"tv_{key}_{os.getpid()}.tmp.mp4")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            _render_airplay_tv_poster(audio_path, poster_bmp, cover_img=cover_img)
+
+            # Exakte Audiodauer auslesen, damit das Standbild-Video exakt mit dem Lied endet
+            dur_args = []
+            try:
+                pr = subprocess.run(
+                    [ff_exe, "-hide_banner", "-i", audio_path],
+                    capture_output=True,
+                    timeout=6,
+                    creationflags=flags,
+                )
+                m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", pr.stderr.decode("utf-8", "replace"))
+                if m:
+                    dur_sec = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+                    if dur_sec > 0.5:
+                        dur_args = ["-t", f"{dur_sec:.2f}"]
+            except Exception:
+                pass
+
+            ext = os.path.splitext(audio_path)[1].lower()
+            audio_args = ["-c:a", "copy"] if ext in {".m4a", ".aac"} else ["-c:a", acodec, "-b:a", "192k"]
+
+            if vcodec == "libx264":
+                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+            elif vcodec == "h264_mf":
+                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "96", "-scenario", "archive", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+            else:
+                video_args = ["-c:v", vcodec, "-b:v", "2500k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+
+            cmd = [
+                ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                "-loop", "1", "-framerate", "1", *dur_args, "-i", poster_bmp,
+                "-i", audio_path,
+                "-map", "0:v:0", "-map", "1:a:0",
+                *video_args,
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                *audio_args,
+                "-shortest",
+                "-movflags", "+faststart",
+                tmp_mp4,
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=45, creationflags=flags)
+            if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
+                return None, 500
+
+            os.replace(tmp_mp4, final_mp4)
+
+            # Cache auf maximal 15 Tracks begrenzen
+            try:
+                cached_mp4s = [
+                    os.path.join(cache_dir, fn)
+                    for fn in os.listdir(cache_dir)
+                    if fn.startswith("tv_") and fn.endswith(".mp4") and ".tmp." not in fn
+                ]
+                if len(cached_mp4s) > 15:
+                    cached_mp4s.sort(key=lambda p: os.path.getmtime(p))
+                    for old_p in cached_mp4s[:-15]:
+                        try:
+                            os.remove(old_p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+            return final_mp4, 200
+        except Exception:
+            return None, 500
+        finally:
+            for cleanup_p in (poster_bmp, tmp_mp4):
+                try:
+                    if os.path.isfile(cleanup_p):
+                        os.remove(cleanup_p)
+                except Exception:
+                    pass
+
+
+@app.route("/api/airplay-tv/<path:filename>", methods=["GET"])
+def api_airplay_tv(filename=None):
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud)
+    if status == 200 and mp4_path:
+        return send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
+    if status == 423:
+        return ("Cloud-Datei (kein automatischer Download)", 423)
+    if status == 404:
+        return abort(404, "File not found")
+    # Fallback: reine Audiodatei liefern, falls FFmpeg nicht verfügbar ist
+    return file_preview(filename=filename)
+
+
+@app.route("/api/airplay-tv-prepare", methods=["GET"])
+def api_airplay_tv_prepare():
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    if not path or not os.path.isfile(path):
+        return jsonify({"ok": False}), 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return jsonify({"ok": False, "cloud": True}), 423
+    threading.Thread(
+        target=_build_airplay_tv_mp4,
+        args=(path, allow_cloud),
+        daemon=True,
+    ).start()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/folder-cover", methods=["GET"])

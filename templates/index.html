@@ -2130,8 +2130,8 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
-  <!-- Persistente Audio-Engine für Musik-Player (Auto-Weiter, Shuffle, Repeat, Vollbild) -->
-  <audio id="dsm-global-audio" preload="auto" style="display:none;"></audio>
+  <!-- Persistente Medien-Engine für Musik-Player (Audio + AirPlay TV-Cover-Stream auf Apple TV & QLED) -->
+  <video id="dsm-global-audio" preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="position:fixed; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;"></video>
 
   <!-- Scripts -->
   <script src="/static/js/app.js?v={{ asset_v or version or 'v1.8.0' }}"></script>
