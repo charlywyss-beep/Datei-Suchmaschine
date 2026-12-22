@@ -1891,30 +1891,107 @@ def _extract_embedded_cover_bytes(audio_path: str):
             pos += blen
             if is_last:
                 break
+
+    elif ext in (".m4a", ".mp4", ".m4b", ".aac"):
+        # MP4/M4A ISO-BMFF Box-Walker: springt per seek() direkt zu moov -> udta -> meta -> ilst -> covr -> data
+        # (funktioniert unabhängig davon, ob moov am Anfang oder nach mdat am Dateiende liegt!)
+        try:
+            def _find_mp4_boxes(fh, start_off, end_off):
+                pos = start_off
+                while pos + 8 <= end_off:
+                    fh.seek(pos)
+                    hdr = fh.read(8)
+                    if len(hdr) < 8:
+                        break
+                    size = int.from_bytes(hdr[:4], "big")
+                    btype = hdr[4:8]
+                    hdr_len = 8
+                    if size == 1:
+                        ext_sz = fh.read(8)
+                        if len(ext_sz) < 8:
+                            break
+                        size = int.from_bytes(ext_sz, "big")
+                        hdr_len = 16
+                    elif size == 0:
+                        size = end_off - pos
+                    if size < hdr_len or pos + size > end_off + 16:
+                        break
+                    yield btype, pos + hdr_len, min(end_off, pos + size)
+                    pos += size
+
+            with open(audio_path, "rb") as fh:
+                fh.seek(0, 2)
+                fsize = fh.tell()
+                for t1, s1, e1 in _find_mp4_boxes(fh, 0, fsize):
+                    if t1 != b"moov":
+                        continue
+                    for t2, s2, e2 in _find_mp4_boxes(fh, s1, e1):
+                        if t2 != b"udta":
+                            continue
+                        for t3, s3, e3 in _find_mp4_boxes(fh, s2, e2):
+                            if t3 != b"meta":
+                                continue
+                            # 'meta' ist eine FullBox (4 Bytes Version/Flags nach dem 8-Byte-Header)
+                            for t4, s4, e4 in _find_mp4_boxes(fh, s3 + 4, e3):
+                                if t4 != b"ilst":
+                                    continue
+                                for t5, s5, e5 in _find_mp4_boxes(fh, s4, e4):
+                                    if t5 != b"covr":
+                                        continue
+                                    for t6, s6, e6 in _find_mp4_boxes(fh, s5, e5):
+                                        if t6 != b"data" or (e6 - s6) <= 8:
+                                            continue
+                                        fh.seek(s6)
+                                        raw = fh.read(min(e6 - s6, 12 * 1024 * 1024))
+                                        if len(raw) <= 72:
+                                            continue
+                                        dtype = int.from_bytes(raw[:4], "big")
+                                        img_data = raw[8:]
+                                        if dtype == 14 or img_data[:4] == b"\x89PNG":
+                                            mime = "image/png"
+                                        elif img_data[:4] == b"RIFF" and img_data[8:12] == b"WEBP":
+                                            mime = "image/webp"
+                                        elif dtype == 27 or img_data[:2] == b"BM":
+                                            mime = "image/bmp"
+                                        else:
+                                            mime = "image/jpeg"
+                                        return img_data, mime
+        except Exception:
+            pass
     return None, None
 
 
+def _norm_cover_key(s: str) -> str:
+    import re
+    return re.sub(r"[\s_\-]+", " ", (s or "").strip().lower()).strip()
+
+
 def _sort_cover_images(imgs: list, folder_name: str = "", track_stem: str = "") -> list:
-    """Sortiert Cover-Bilder intelligent: Track-/Ordnername & Front/Cover zuerst, Back/Inlay/Disc danach."""
+    """Sortiert Cover-Bilder intelligent: exakter/präfix Trackname, Ordnername, Front/Cover zuerst, Back/Inlay/Disc danach."""
     fn_low = (folder_name or "").strip().lower()
+    fn_norm = _norm_cover_key(folder_name)
     ts_low = (track_stem or "").strip().lower()
+    ts_norm = _norm_cover_key(track_stem)
     front_keys = ("front", "cover", "folder", "album", "artwork")
     back_keys = ("back", "rear", "inlay", "tray", "disc", "cd", "matrix", "inside", "booklet", "obi")
 
     def _score(p: str):
         bn = os.path.splitext(os.path.basename(p))[0].strip().lower()
-        if ts_low and bn == ts_low:
+        bn_norm = _norm_cover_key(bn)
+        if ts_low and (bn == ts_low or (ts_norm and bn_norm == ts_norm)):
             rank = 0
-        elif fn_low and bn == fn_low:
+        elif ts_norm and len(ts_norm) >= 6 and (bn_norm.startswith(ts_norm) or ts_norm.startswith(bn_norm)):
             rank = 1
-        elif any(k in bn for k in front_keys) and not any(k in bn for k in back_keys):
+        elif fn_low and (bn == fn_low or (fn_norm and bn_norm == fn_norm)):
             rank = 2
-        elif fn_low and (fn_low in bn or bn in fn_low) and not any(k in bn for k in back_keys):
+        elif any(k in bn for k in front_keys) and not any(k in bn for k in back_keys):
             rank = 3
-        elif not any(k in bn for k in back_keys):
+        elif fn_norm and (fn_norm in bn_norm or bn_norm in fn_norm) and not any(k in bn for k in back_keys):
             rank = 4
-        else:
+        elif not any(k in bn for k in back_keys):
             rank = 5
+        else:
+            rank = 6
         return (rank, bn)
 
     return sorted(imgs, key=_score)
@@ -1961,7 +2038,7 @@ def api_audio_cover():
     if not file_service.is_cloud_placeholder_or_stream(path):
         img_data, mime = _extract_embedded_cover_bytes(path)
         if img_data:
-            return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+            return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
     if only_embedded:
         return ("", 204)
     stem = os.path.splitext(os.path.basename(path))[0]
@@ -1971,7 +2048,7 @@ def api_audio_cover():
         img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
     if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
         mt, _ = mimetypes.guess_type(img_file)
-        return send_file(img_file, mimetype=mt or "image/jpeg", max_age=3600)
+        return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
     return ("", 204)
 
 
@@ -2040,9 +2117,53 @@ def api_audio_covers():
     track_dir = os.path.dirname(path)
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
     stem = os.path.splitext(os.path.basename(path))[0]
+    ts_norm = _norm_cover_key(stem)
+    fn_norm = _norm_cover_key(track_dir_name)
 
-    # 2) Bilder direkt im Ordner des Titels
+    # Andere Audio-Dateinamen & Künstler-Präfixe im selben Ordner sammeln, damit in Sampler-/Hits-Ordnern
+    # keine fremden Song-JPGs (z. B. anderes Lied oder anderer Interpret) in den Cover-Wechsel gemischt werden!
+    audio_exts = {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+    other_track_norms = []
+    other_artists = set()
+    cur_artist = _norm_cover_key(stem.split(" - ", 1)[0]) if " - " in stem else ""
+    try:
+        cur_abs = os.path.normcase(os.path.abspath(path))
+        for entry in os.scandir(track_dir):
+            if not entry.is_file():
+                continue
+            if os.path.splitext(entry.name)[1].lower() not in audio_exts:
+                continue
+            if os.path.normcase(os.path.abspath(entry.path)) == cur_abs:
+                continue
+            ostem = os.path.splitext(entry.name)[0]
+            on = _norm_cover_key(ostem)
+            if len(on) >= 6:
+                other_track_norms.append(on)
+            if " - " in ostem:
+                oa = _norm_cover_key(ostem.split(" - ", 1)[0])
+                if len(oa) >= 4 and oa != cur_artist:
+                    other_artists.add(oa)
+    except Exception:
+        pass
+
+    # 2) Bilder direkt im Ordner des Titels (fremde Song-/Künstler-Cover ausfiltern!)
     for img_p in _sort_cover_images(_list_dir_cover_images(track_dir), folder_name=track_dir_name, track_stem=stem):
+        img_stem = os.path.splitext(os.path.basename(img_p))[0]
+        bn_norm = _norm_cover_key(img_stem)
+        img_artist = _norm_cover_key(img_stem.split(" - ", 1)[0]) if " - " in img_stem else ""
+        is_this_track = bool(
+            (ts_norm and len(ts_norm) >= 6 and (bn_norm == ts_norm or bn_norm.startswith(ts_norm) or ts_norm.startswith(bn_norm)))
+            or (cur_artist and img_artist and img_artist == cur_artist)
+        )
+        is_exact_folder_art = bool(fn_norm and bn_norm == fn_norm)
+        if not is_this_track and not is_exact_folder_art:
+            belongs_to_other_track = any(
+                bn_norm == on or bn_norm.startswith(on) or (len(bn_norm) >= 8 and on.startswith(bn_norm))
+                for on in other_track_norms
+            )
+            belongs_to_other_artist = bool(img_artist and img_artist in other_artists)
+            if belongs_to_other_track or belongs_to_other_artist:
+                continue
         _add_file_cover(img_p)
 
     # 3) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): auch Bilder des Eltern-Albumordners!
@@ -2433,7 +2554,7 @@ def api_folder_cover():
     # Fallback: eingebettetes Cover der ersten LOKAL vorhandenen MP3/FLAC-Datei direkt im Ordner (kein Cloud-Download!)
     try:
         audio_files = sorted(
-            (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac"}),
+            (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac", ".m4a"}),
             key=lambda p: os.path.basename(p).lower()
         )
         for af in audio_files[:3]:
