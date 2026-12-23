@@ -872,6 +872,9 @@ def find_duplicates_route():
     data = request.get_json() or {}
     files = data.get("files")
     directory = data.get("directory")
+    mode = (data.get("mode") or "hash").strip().lower()
+    if mode not in ("hash", "same_name"):
+        mode = "hash"
 
     if files and isinstance(files, list) and len(files) > 0:
         target = files
@@ -880,7 +883,7 @@ def find_duplicates_route():
     else:
         return jsonify({"error": "Keine Dateien oder ungültiger Pfad angegeben"}), 400
 
-    report = file_service.find_duplicates(target)
+    report = file_service.find_duplicates(target, mode=mode)
     return jsonify(report)
 
 @app.route("/api/delete-files", methods=["POST"])
@@ -2263,37 +2266,80 @@ def _clean_tv_track_title(name: str) -> str:
     return stripped or base
 
 
-def _load_tv_cover_pil_image(audio_path: str):
-    """Lädt das primäre Cover (eingebettet oder Ordner-Bild) als PIL-Image + Cache-Signatur."""
+def _load_tv_cover_pil_images(audio_path: str, max_covers: int = 6):
+    """Lädt alle eindeutigen Cover eines Songs (eingebettet + Ordner + Booklet, bis max_covers) als PIL-Images + Cache-Signatur."""
     from io import BytesIO
     from PIL import Image
     import hashlib
 
-    # 1) Eingebettetes Cover aus der Audiodatei
-    try:
-        emb_data, _ = _extract_embedded_cover_bytes(audio_path)
-        if emb_data:
-            sig = "emb_" + hashlib.md5(emb_data).hexdigest()[:12]
-            img = Image.open(BytesIO(emb_data)).convert("RGB")
-            return img, sig
-    except Exception:
-        pass
+    imgs = []
+    sigs = []
+    seen_hashes = set()
 
-    # 2) Ordner-Cover (auch Elternordner bei CD1/Disc1)
-    stem = os.path.splitext(os.path.basename(audio_path))[0]
-    track_dir = os.path.dirname(audio_path)
-    img_file = _find_folder_image_file(track_dir, track_stem=stem, track_path=audio_path)
-    if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
-        img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
-    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
+    # 1) Eingebettetes Cover aus der Audiodatei
+    if not file_service.is_cloud_placeholder_or_stream(audio_path):
         try:
-            st = os.stat(img_file)
-            sig = f"file_{st.st_mtime_ns}_{st.st_size}"
-            img = Image.open(img_file).convert("RGB")
-            return img, sig
+            emb_data, _ = _extract_embedded_cover_bytes(audio_path)
+            if emb_data:
+                h = hashlib.md5(emb_data).hexdigest()
+                seen_hashes.add(h)
+                imgs.append(Image.open(BytesIO(emb_data)).convert("RGB"))
+                sigs.append("emb_" + h[:10])
         except Exception:
             pass
-    return None, "nocover"
+
+    def _try_add_file(fp: str):
+        if len(imgs) >= max_covers:
+            return
+        if not fp or file_service.is_cloud_placeholder_or_stream(fp):
+            return
+        try:
+            with open(fp, "rb") as fh:
+                raw = fh.read()
+            if not raw:
+                return
+            h = hashlib.md5(raw).hexdigest()
+            if h in seen_hashes:
+                return
+            seen_hashes.add(h)
+            imgs.append(Image.open(BytesIO(raw)).convert("RGB"))
+            sigs.append("f_" + h[:10])
+        except Exception:
+            pass
+
+    track_dir = os.path.dirname(audio_path)
+    track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
+    for img_p in _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, audio_path):
+        _try_add_file(img_p)
+
+    parent_dir = os.path.dirname(track_dir)
+    is_disc_sub = _is_disc_subfolder_name(track_dir_name) and bool(parent_dir) and os.path.isdir(parent_dir)
+    if is_disc_sub and len(imgs) < max_covers:
+        parent_name = os.path.basename(parent_dir.rstrip("\\/"))
+        for img_p in _sort_cover_images(_list_dir_cover_images(parent_dir), folder_name=parent_name):
+            _try_add_file(img_p)
+
+    art_sub_names = {"sleeves", "scans", "artwork", "covers", "cover", "booklet", "inlay", "art"}
+    for base_d in ([track_dir] + ([parent_dir] if is_disc_sub else [])):
+        if len(imgs) >= max_covers:
+            break
+        try:
+            for entry in sorted(os.scandir(base_d), key=lambda e: e.name.lower()):
+                if entry.is_dir() and entry.name.lower() in art_sub_names:
+                    for img_p in _list_dir_cover_images(entry.path):
+                        _try_add_file(img_p)
+                        if len(imgs) >= max_covers:
+                            break
+        except Exception:
+            pass
+
+    return imgs, ("_".join(sigs) if sigs else "nocover")
+
+
+def _load_tv_cover_pil_image(audio_path: str):
+    """Lädt das primäre Cover (eingebettet oder Ordner-Bild) als PIL-Image + Cache-Signatur."""
+    imgs, sig = _load_tv_cover_pil_images(audio_path, max_covers=1)
+    return (imgs[0] if imgs else None), sig
 
 
 def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
@@ -2454,8 +2500,8 @@ def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
     canvas.convert("RGB").save(out_img, format="BMP")
 
 
-def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
-    """Erstellt (oder liefert gecacht) ein universelles 1920x1080 Full-HD H.264+AAC MP4 mit seidigem Cover-Hintergrund für Apple TV & Samsung QLED."""
+def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_covers: bool = True):
+    """Erstellt (oder liefert gecacht) ein universelles 1920x1080 Full-HD H.264+AAC MP4 mit seidigem Cover-Hintergrund (inkl. automatischem Cover-Wechsel alle 10 Sek.) für Samsung Neo QLED & Apple TV."""
     import hashlib
     import re
     import subprocess
@@ -2471,9 +2517,10 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
         return None, 501
     acodec = _FFMPEG_CACHE.get("acodec") or "aac"
 
-    cover_img, cover_sig = _load_tv_cover_pil_image(audio_path)
+    cover_imgs, cover_sig = _load_tv_cover_pil_images(audio_path, max_covers=(6 if rotate_covers else 1))
+    use_multi = bool(rotate_covers and len(cover_imgs) >= 2)
     st = os.stat(audio_path)
-    key_raw = f"v4|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|{cover_sig}"
+    key_raw = f"v5|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
 
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
@@ -2493,13 +2540,13 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
         if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
             return final_mp4, 200
 
-        poster_bmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}.bmp")
+        cleanup_files = []
         tmp_mp4 = os.path.join(cache_dir, f"tv_{key}_{os.getpid()}.tmp.mp4")
+        cleanup_files.append(tmp_mp4)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            _render_airplay_tv_poster(audio_path, poster_bmp, cover_img=cover_img)
-
-            # Exakte Audiodauer auslesen, damit das Standbild-Video exakt mit dem Lied endet
+            # Exakte Audiodauer auslesen, damit das Video exakt mit dem Lied endet
+            dur_sec = 0.0
             dur_args = []
             try:
                 pr = subprocess.run(
@@ -2516,6 +2563,34 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
             except Exception:
                 pass
 
+            if use_multi:
+                slide_sec = 10
+                slide_bmps = []
+                for idx_c, cimg in enumerate(cover_imgs):
+                    sbmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}_{idx_c}.bmp")
+                    _render_airplay_tv_poster(audio_path, sbmp, cover_img=cimg)
+                    slide_bmps.append(sbmp)
+                    cleanup_files.append(sbmp)
+                concat_txt = os.path.join(cache_dir, f"slides_{key}_{os.getpid()}.txt")
+                cleanup_files.append(concat_txt)
+                total_need = max(60.0, (dur_sec if dur_sec > 1.0 else 600.0) + slide_sec * 2)
+                n_steps = max(len(slide_bmps), int(total_need // slide_sec) + 2)
+                lines = ["ffconcat version 1.0"]
+                for step_i in range(n_steps):
+                    bp = slide_bmps[step_i % len(slide_bmps)].replace("\\", "/").replace("'", "'\\''")
+                    lines.append(f"file '{bp}'")
+                    lines.append(f"duration {slide_sec}")
+                bp_last = slide_bmps[n_steps % len(slide_bmps)].replace("\\", "/").replace("'", "'\\''")
+                lines.append(f"file '{bp_last}'")
+                with open(concat_txt, "w", encoding="utf-8") as cf:
+                    cf.write("\n".join(lines) + "\n")
+                video_input_args = ["-f", "concat", "-safe", "0", "-i", concat_txt]
+            else:
+                poster_bmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}.bmp")
+                cleanup_files.append(poster_bmp)
+                _render_airplay_tv_poster(audio_path, poster_bmp, cover_img=(cover_imgs[0] if cover_imgs else None))
+                video_input_args = ["-loop", "1", "-framerate", "1", *dur_args, "-i", poster_bmp]
+
             ext = os.path.splitext(audio_path)[1].lower()
             audio_args = ["-c:a", "copy"] if ext in {".m4a", ".aac"} else ["-c:a", acodec, "-b:a", "192k"]
 
@@ -2528,7 +2603,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
 
             cmd = [
                 ff_exe, "-y", "-hide_banner", "-loglevel", "error",
-                "-loop", "1", "-framerate", "1", *dur_args, "-i", poster_bmp,
+                *video_input_args,
                 "-i", audio_path,
                 "-map", "0:v:0", "-map", "1:a:0",
                 *video_args,
@@ -2565,7 +2640,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
         except Exception:
             return None, 500
         finally:
-            for cleanup_p in (poster_bmp, tmp_mp4):
+            for cleanup_p in cleanup_files:
                 try:
                     if os.path.isfile(cleanup_p):
                         os.remove(cleanup_p)
@@ -2577,7 +2652,8 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
 def api_airplay_tv(filename=None):
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
-    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud)
+    rotate = request.args.get("rotate", "1") not in ("0", "false", "no")
+    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate)
     if status == 200 and mp4_path:
         return send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
     if status == 423:
@@ -2592,13 +2668,14 @@ def api_airplay_tv(filename=None):
 def api_airplay_tv_prepare():
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    rotate = request.args.get("rotate", "1") not in ("0", "false", "no")
     if not path or not os.path.isfile(path):
         return jsonify({"ok": False}), 404
     if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
         return jsonify({"ok": False, "cloud": True}), 423
     threading.Thread(
         target=_build_airplay_tv_mp4,
-        args=(path, allow_cloud),
+        args=(path, allow_cloud, rotate),
         daemon=True,
     ).start()
     return jsonify({"ok": True})
@@ -2671,6 +2748,8 @@ def _dlna_discover_devices(force_refresh: bool = False):
                 sock.bind((local_ip, 0))
                 sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local_ip))
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            sock.sendto(msg, ("239.255.255.250", 1900))
+            time.sleep(0.18)
             sock.sendto(msg, ("239.255.255.250", 1900))
             while True:
                 data, addr = sock.recvfrom(65535)
@@ -3386,9 +3465,20 @@ def api_dlna_play():
     q_path = urllib.parse.quote(path)
     cloud_q = "&allow_cloud=1" if allow_cloud else ""
 
+    ext = os.path.splitext(path)[1].lower()
+    video_mimes = {
+        ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
+        ".webm": "video/webm", ".mkv": "video/x-matroska",
+        ".avi": "video/x-msvideo", ".wmv": "video/x-ms-wmv",
+        ".flv": "video/x-flv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
+        ".vob": "video/mpeg", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".3gp": "video/3gpp",
+    }
+    is_video = ext in video_mimes
+
     # Google Cast (z. B. Samsung Q-Series Soundbar): Original-Audio direkt ohne Transcoding!
     if dev.get("protocol") == "cast":
-        ext = os.path.splitext(path)[1].lower()
+        if is_video:
+            return jsonify({"ok": False, "error": "Dieses Gerät ist ein reiner Audio-Lautsprecher – bitte den TV (z. B. 65\" Neo QLED) wählen."}), 400
         audio_mimes = {
             ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
             ".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg",
@@ -3406,14 +3496,23 @@ def api_dlna_play():
         except Exception as e:
             return jsonify({"ok": False, "error": f"Soundbar-Cast fehlgeschlagen: {e}"}), 502
 
-    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud)
-    if status == 423:
-        return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
-    if status != 200 or not mp4_path:
-        return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
-
-    safe_fn = urllib.parse.quote(clean_title + ".mp4")
-    stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}"
+    if is_video:
+        if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+            return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+        raw_fn = urllib.parse.quote(os.path.basename(path))
+        stream_url = f"http://{local_ip}:5005/api/media/{raw_fn}?path={q_path}{cloud_q}"
+        vid_mime = video_mimes[ext]
+    else:
+        rotate_covers = bool(data.get("rotate_covers", True))
+        mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+        if status == 423:
+            return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+        if status != 200 or not mp4_path:
+            return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
+        safe_fn = urllib.parse.quote(clean_title + ".mp4")
+        rot_q = "&rotate=1" if rotate_covers else "&rotate=0"
+        stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}{rot_q}"
+        vid_mime = "video/mp4"
 
     didl = (
         '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
@@ -3422,7 +3521,7 @@ def api_dlna_play():
         '<item id="0" parentID="-1" restricted="1">'
         f"<dc:title>{xml_escape(clean_title)}</dc:title>"
         "<upnp:class>object.item.videoItem</upnp:class>"
-        f'<res protocolInfo="http-get:*:video/mp4:DLNA.ORG_OP=01;DLNA.ORG_CI=0">{xml_escape(stream_url)}</res>'
+        f'<res protocolInfo="http-get:*:{vid_mime}:DLNA.ORG_OP=01;DLNA.ORG_CI=0">{xml_escape(stream_url)}</res>'
         "</item>"
         "</DIDL-Lite>"
     )
@@ -3584,10 +3683,72 @@ def api_cover_search():
 
     raw_q = (request.args.get("q") or "").strip()
     is_dir = (request.args.get("is_dir") or "").lower() in ("1", "true", "yes")
+    media_mode = (request.args.get("media") or "music").strip().lower()
     artist_filter = _clean_cover_query_text(request.args.get("artist") or "").lower()
     q = _clean_cover_query_text(raw_q) or raw_q
     if not q:
         return jsonify({"ok": True, "results": []})
+
+    if media_mode == "video":
+        vid_results = []
+        seen_v = set()
+
+        def _add_vid(url_hi: str, thumb: str, title: str, sub: str):
+            if not url_hi or url_hi in seen_v:
+                return
+            seen_v.add(url_hi)
+            vid_results.append({
+                "url": url_hi,
+                "thumb": thumb or url_hi,
+                "artist": sub,
+                "title": title,
+                "album": sub,
+            })
+
+        # 1) TVmaze (offizielle Serien-Poster in Original-HD)
+        try:
+            u_tv = "https://api.tvmaze.com/search/shows?q=" + urllib.parse.quote(q)
+            req = urllib.request.Request(u_tv, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+            with urllib.request.urlopen(req, timeout=7) as resp:
+                tv_data = json.loads(resp.read().decode("utf-8", "replace"))
+            for item in (tv_data or [])[:8]:
+                sh = item.get("show") or {}
+                im = sh.get("image") or {}
+                orig = (im.get("original") or "").strip()
+                med = (im.get("medium") or orig).strip()
+                if orig:
+                    yr = (sh.get("premiered") or "")[:4]
+                    sub = f"Serie{(' · ' + yr) if yr else ''}"
+                    _add_vid(orig, med, (sh.get("name") or q).strip(), sub)
+        except Exception:
+            pass
+
+        # 2) Apple iTunes TV-Serien & Filme (DE + US)
+        for m_type, ent, label_prefix in (("tvShow", "tvSeason", "TV-Serie"), ("movie", "movie", "Film")):
+            for ctry in ("DE", "US"):
+                if len(vid_results) >= 14:
+                    break
+                try:
+                    u_it = (
+                        "https://itunes.apple.com/search?term="
+                        + urllib.parse.quote(q)
+                        + f"&country={ctry}&media={m_type}&entity={ent}&limit=6"
+                    )
+                    req = urllib.request.Request(u_it, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+                    with urllib.request.urlopen(req, timeout=6) as resp:
+                        d_it = json.loads(resp.read().decode("utf-8", "replace"))
+                    for it in d_it.get("results") or []:
+                        art100 = (it.get("artworkUrl100") or "").strip()
+                        if not art100:
+                            continue
+                        art600 = art100.replace("100x100bb", "600x600bb")
+                        title = (it.get("trackName") or it.get("collectionName") or "").strip()
+                        yr = (it.get("releaseDate") or "")[:4]
+                        _add_vid(art600, art100.replace("100x100bb", "300x300bb"), title, f"{label_prefix}{(' · ' + yr) if yr else ''}")
+                except Exception:
+                    pass
+
+        return jsonify({"ok": True, "query": q, "results": vid_results[:16]})
 
     filler_words = {
         "the", "of", "and", "der", "die", "das", "und", "von", "mit", "für", "for", "with", "from",
@@ -3827,7 +3988,8 @@ def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:
 
 
 def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool = True) -> dict:
-    """Speichert 1-3 Cover-Bilder (URL, lokaler Pfad oder Bytes) im Ziel-Ordner und bettet optional #1 ein."""
+    """Speichert 1-3 neue Cover-Bilder zusätzlich im Ziel-Ordner, OHNE bestehende Cover zu überschreiben."""
+    import hashlib
     import re
     import urllib.request
     from io import BytesIO
@@ -3838,32 +4000,84 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
     base_name = os.path.basename(path.rstrip("\\/")) if is_dir else os.path.splitext(os.path.basename(path))[0].strip()
     safe_base = re.sub(r'[<>:"/\\|?*]+', "_", base_name).strip(" .") or "Cover"
 
+    def _next_free_cover_path() -> str:
+        first = os.path.join(target_dir, f"{safe_base}.jpg")
+        if not os.path.exists(first):
+            return first
+        for n in range(2, 50):
+            cand = os.path.join(target_dir, f"{safe_base} - Cover {n}.jpg")
+            if not os.path.exists(cand):
+                return cand
+        return os.path.join(target_dir, f"{safe_base} - Cover {int(time.time())}.jpg")
+
+    def _existing_dir_hashes() -> set:
+        hs = set()
+        for img_p in _list_dir_cover_images(target_dir):
+            try:
+                if file_service.is_cloud_placeholder_or_stream(img_p):
+                    continue
+                with open(img_p, "rb") as fh:
+                    hs.add(hashlib.md5(fh.read()).hexdigest())
+            except Exception:
+                pass
+        return hs
+
+    # Wenn in der Audiodatei bereits ein eingebettetes Cover steckt und wir gleich ein neues Cover #1 einbetten,
+    # sichern wir das bisherige eingebettete Cover zuerst im Ordner, damit es NICHT verloren geht!
+    old_emb_data = None
+    if not is_dir and embed_primary and not file_service.is_cloud_placeholder_or_stream(path):
+        try:
+            old_emb_data, _ = _extract_embedded_cover_bytes(path)
+        except Exception:
+            old_emb_data = None
+
+    existing_hashes = _existing_dir_hashes()
     saved_files = []
     embedded = False
     for idx, src in enumerate(sources[:3], start=1):
         try:
-            fn = f"{safe_base}.jpg" if idx == 1 else f"{safe_base} - Cover {idx}.jpg"
-            out_path = os.path.join(target_dir, fn)
             kind, payload = src
             if kind == "url":
                 req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
                 raw = urllib.request.urlopen(req, timeout=10).read()
                 im = Image.open(BytesIO(raw)).convert("RGB")
+                out_path = _next_free_cover_path()
                 im.save(out_path, format="JPEG", quality=93)
             elif kind == "file":
-                same_dest = os.path.normcase(os.path.abspath(payload)) == os.path.normcase(os.path.abspath(out_path))
-                if not same_dest:
+                # Falls der Benutzer eine bereits im Ziel-Ordner liegende Bilddatei gewählt hat, nicht doppelt anlegen
+                same_dir = os.path.normcase(os.path.dirname(os.path.abspath(payload))) == os.path.normcase(os.path.abspath(target_dir))
+                if same_dir and os.path.splitext(payload)[1].lower() in {".jpg", ".jpeg"} and os.path.splitext(os.path.basename(payload))[0].lower().startswith(safe_base.lower()):
+                    out_path = payload
+                else:
+                    out_path = _next_free_cover_path()
                     with Image.open(payload) as raw_im:
                         im = raw_im.convert("RGB")
                         im.save(out_path, format="JPEG", quality=93)
             elif kind == "bytes":
                 im = Image.open(BytesIO(payload)).convert("RGB")
+                out_path = _next_free_cover_path()
                 im.save(out_path, format="JPEG", quality=93)
             else:
                 continue
 
             saved_files.append(out_path)
+            try:
+                with open(out_path, "rb") as fh:
+                    existing_hashes.add(hashlib.md5(fh.read()).hexdigest())
+            except Exception:
+                pass
+
             if idx == 1 and not is_dir and embed_primary and not file_service.is_cloud_placeholder_or_stream(path):
+                # Bisheriges eingebettetes Cover vor dem Überschreiben als Datei bewahren (falls noch nicht vorhanden)
+                if old_emb_data:
+                    old_h = hashlib.md5(old_emb_data).hexdigest()
+                    if old_h not in existing_hashes:
+                        try:
+                            backup_path = _next_free_cover_path()
+                            Image.open(BytesIO(old_emb_data)).convert("RGB").save(backup_path, format="JPEG", quality=93)
+                            existing_hashes.add(old_h)
+                        except Exception:
+                            pass
                 embedded = _embed_cover_into_audio_file(path, out_path)
         except Exception as e:
             if idx == 1:
@@ -4034,30 +4248,506 @@ def api_cover_assign_upload():
     return jsonify(res), (200 if res.get("ok") else 400)
 
 
+# ============================================================================
+# APPLE MUSIC / ITUNES AUTO-IMPORT (NUR DESKTOP — MIT FORMATPRÜFUNG & M4A-KONVERTIERUNG)
+# ============================================================================
+_APPLE_NATIVE_AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".m4b", ".alac"}
+_APPLE_CONVERT_AUDIO_EXTS = {".flac", ".ogg", ".opus", ".wma"}
+_APPLE_UNSUPPORTED_AUDIO_EXTS = {".ape", ".wv", ".mpc", ".dts", ".ac3", ".mid", ".midi", ".ra", ".rm"}
+
+
+def _get_windows_music_roots() -> list[str]:
+    roots = []
+    home_music = os.path.join(os.path.expanduser("~"), "Music")
+    if home_music and os.path.isdir(home_music):
+        roots.append(home_music)
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as k:
+                val, _ = winreg.QueryValueEx(k, "My Music")
+                if val and os.path.isdir(val):
+                    if not any(os.path.normcase(val) == os.path.normcase(r) for r in roots):
+                        roots.append(val)
+        except Exception:
+            pass
+    return roots
+
+
+def _detect_apple_music_auto_add() -> dict:
+    """Erkennt automatisch den Ordner 'Automatisch zu iTunes hinzufügen' / 'Automatisch zu Apple Music hinzufügen'."""
+    cfg = file_service.load_config() or {}
+    custom_dir = (cfg.get("apple_music_auto_add_dir") or "").strip()
+
+    candidates = []
+    seen = set()
+
+    def _add_candidate(path: str, app_name: str, lib_hint: str = "", is_custom: bool = False):
+        if not path or not os.path.isdir(path):
+            return
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in seen:
+            return
+        seen.add(norm)
+        mtime = 0.0
+        for probe in (lib_hint, path):
+            try:
+                if probe and os.path.exists(probe):
+                    mtime = max(mtime, float(os.path.getmtime(probe)))
+            except Exception:
+                pass
+        candidates.append({
+            "path": os.path.abspath(path),
+            "app_name": app_name,
+            "is_custom": is_custom,
+            "mtime": mtime,
+        })
+
+    if custom_dir and os.path.isdir(custom_dir):
+        low = custom_dir.lower()
+        lbl = "Apple Music" if "apple music" in low else ("iTunes" if "itunes" in low else "Apple Music / iTunes")
+        _add_candidate(custom_dir, lbl, is_custom=True)
+
+    for root in _get_windows_music_roots():
+        am_base = os.path.join(root, "Apple Music")
+        am_media = os.path.join(am_base, "Apple Music Media")
+        am_lib = os.path.join(am_base, "Apple Music Library.musiclibrary")
+        for sub in (
+            "Automatisch zu Apple Music hinzufügen",
+            "Automatically Add to Apple Music",
+            "Automatisch zu Musik hinzufügen",
+            "Automatically Add to Music",
+        ):
+            _add_candidate(os.path.join(am_media, sub), "Apple Music", am_lib)
+
+        it_base = os.path.join(root, "iTunes")
+        it_media = os.path.join(it_base, "iTunes Media")
+        it_lib = os.path.join(it_base, "iTunes Library.itl")
+        for sub in (
+            "Automatisch zu iTunes hinzufügen",
+            "Automatically Add to iTunes",
+        ):
+            _add_candidate(os.path.join(it_media, sub), "iTunes", it_lib)
+
+    chosen = None
+    if candidates:
+        custom_list = [c for c in candidates if c["is_custom"]]
+        if custom_list:
+            chosen = custom_list[0]
+        else:
+            candidates.sort(key=lambda c: c["mtime"], reverse=True)
+            chosen = candidates[0]
+
+    ffmpeg_exe = _find_ffmpeg_and_encoder()[0]
+    return {
+        "found": bool(chosen),
+        "target_dir": chosen["path"] if chosen else "",
+        "app_name": chosen["app_name"] if chosen else "Apple Music / iTunes",
+        "is_custom": bool(chosen and chosen["is_custom"]),
+        "has_ffmpeg": bool(ffmpeg_exe),
+        "candidates": [{"path": c["path"], "app_name": c["app_name"]} for c in candidates],
+    }
+
+
+def _collect_apple_export_audio_files(folder: str = "", paths: list | None = None) -> dict:
+    """Sammelt alle Audiodateien und klassifiziert sie strikt nach Apple-/iPhone-Abspielbarkeit."""
+    raw_files = []
+    seen = set()
+
+    def _add_file(fp: str):
+        if not fp or not os.path.isfile(fp):
+            return
+        norm = os.path.normcase(os.path.abspath(fp))
+        if norm in seen:
+            return
+        seen.add(norm)
+        raw_files.append(os.path.abspath(fp))
+
+    if paths:
+        for p in paths:
+            p = (p or "").strip()
+            if not p:
+                continue
+            if os.path.isfile(p):
+                _add_file(p)
+            elif os.path.isdir(p):
+                for r_dir, _dirs, files in os.walk(p):
+                    for fn in sorted(files, key=lambda x: x.lower()):
+                        _add_file(os.path.join(r_dir, fn))
+    elif folder and os.path.isdir(folder):
+        for r_dir, _dirs, files in os.walk(folder):
+            for fn in sorted(files, key=lambda x: x.lower()):
+                _add_file(os.path.join(r_dir, fn))
+
+    native_files = []
+    convert_files = []
+    unsupported_files = []
+    cloud_skipped = []
+    ignored_non_audio = 0
+    format_counts = {}
+    total_bytes = 0
+
+    for fp in raw_files:
+        ext = os.path.splitext(fp)[1].lower()
+        is_native = ext in _APPLE_NATIVE_AUDIO_EXTS
+        is_convert = ext in _APPLE_CONVERT_AUDIO_EXTS
+        is_unsup = ext in _APPLE_UNSUPPORTED_AUDIO_EXTS
+        if not (is_native or is_convert or is_unsup):
+            ignored_non_audio += 1
+            continue
+
+        if file_service.is_cloud_placeholder_or_stream(fp):
+            cloud_skipped.append(fp)
+            continue
+
+        try:
+            sz = int(os.path.getsize(fp))
+        except Exception:
+            sz = 0
+
+        ext_key = ext.lstrip(".").upper()
+        if is_native:
+            native_files.append(fp)
+            total_bytes += sz
+            format_counts[ext_key] = format_counts.get(ext_key, {"count": 0, "status": "native"})
+            format_counts[ext_key]["count"] += 1
+        elif is_convert:
+            convert_files.append(fp)
+            total_bytes += sz
+            format_counts[ext_key] = format_counts.get(ext_key, {"count": 0, "status": "convert"})
+            format_counts[ext_key]["count"] += 1
+        else:
+            unsupported_files.append(fp)
+            format_counts[ext_key] = format_counts.get(ext_key, {"count": 0, "status": "unsupported"})
+            format_counts[ext_key]["count"] += 1
+
+    return {
+        "native_files": native_files,
+        "convert_files": convert_files,
+        "unsupported_files": unsupported_files,
+        "cloud_skipped": cloud_skipped,
+        "ignored_non_audio": ignored_non_audio,
+        "format_counts": format_counts,
+        "total_bytes": total_bytes,
+    }
+
+
+def _convert_audio_for_apple_m4a(src_path: str, dst_m4a_path: str, ffmpeg_exe: str) -> tuple[bool, str]:
+    """Konvertiert FLAC (verlustfrei -> ALAC .m4a) oder OGG/OPUS/WMA (-> AAC 256k .m4a) inkl. Tags & Cover."""
+    import subprocess
+    ext = os.path.splitext(src_path)[1].lower()
+    is_lossless = ext == ".flac"
+    codec_attempts = (
+        [["-c:a", "alac"]]
+        if is_lossless
+        else [["-c:a", "aac_mf", "-b:a", "256k"], ["-c:a", "aac", "-b:a", "256k"]]
+    )
+    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    last_err = ""
+    for audio_args in codec_attempts:
+        for with_cover in (True, False):
+            cmd = [ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error", "-i", src_path, "-map", "0:a:0"]
+            if with_cover:
+                cmd += ["-map", "0:v?", "-c:v", "copy", "-disposition:v", "attached_pic"]
+            else:
+                cmd += ["-vn"]
+            cmd += audio_args + ["-map_metadata", "0", "-movflags", "+faststart", dst_m4a_path]
+            try:
+                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, creationflags=creationflags)
+                if proc.returncode == 0 and os.path.isfile(dst_m4a_path) and os.path.getsize(dst_m4a_path) > 1024:
+                    return True, ""
+                last_err = (proc.stderr or b"").decode("utf-8", errors="ignore").strip()[-220:]
+            except Exception as ex:
+                last_err = str(ex)
+    return False, last_err or "FFmpeg-Konvertierung fehlgeschlagen"
+
+
+def _launch_apple_music_or_itunes(prefer_app: str = "") -> tuple[bool, str]:
+    """Startet iTunes oder Apple Music für Windows."""
+    if os.name != "nt":
+        return False, "Nur unter Windows unterstützt"
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    winapps = os.path.join(local_app, "Microsoft", "WindowsApps") if local_app else ""
+    prefer_am = "apple music" in (prefer_app or "").lower()
+
+    am_candidates = [
+        os.path.join(winapps, "AppleMusic.exe") if winapps else "",
+    ]
+    it_candidates = [
+        os.path.join(winapps, "iTunes.exe") if winapps else "",
+        r"C:\Program Files\iTunes\iTunes.exe",
+        r"C:\Program Files (x86)\iTunes\iTunes.exe",
+    ]
+    order = (am_candidates + it_candidates) if prefer_am else (it_candidates + am_candidates)
+    for exe in order:
+        if exe and os.path.isfile(exe):
+            try:
+                os.startfile(exe)
+                return True, os.path.basename(exe)
+            except Exception:
+                pass
+    return False, "Apple Music / iTunes konnte nicht automatisch gestartet werden"
+
+
+@app.route("/api/apple-music/status", methods=["GET"])
+def api_apple_music_status():
+    if _is_remote_request():
+        return jsonify({"ok": False, "error": "Nur in der Desktop-Version verfügbar."}), 403
+    info = _detect_apple_music_auto_add()
+    return jsonify({"ok": True, **info})
+
+
+@app.route("/api/apple-music/set-folder", methods=["POST"])
+def api_apple_music_set_folder():
+    if _is_remote_request():
+        return jsonify({"ok": False, "error": "Nur in der Desktop-Version verfügbar."}), 403
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    if data.get("browse"):
+        cur = _detect_apple_music_auto_add().get("target_dir") or os.path.join(os.path.expanduser("~"), "Music")
+        init_dir = os.path.dirname(cur) if os.path.isdir(cur) else os.path.join(os.path.expanduser("~"), "Music")
+        path = file_service.browse_folder_dialog(init_dir) or ""
+        if not path:
+            return jsonify({"ok": False, "cancelled": True})
+    if not path or not os.path.isdir(path):
+        return jsonify({"ok": False, "error": "Ungültiger Ordnerpfad."}), 400
+    cfg = file_service.load_config() or {}
+    cfg["apple_music_auto_add_dir"] = os.path.abspath(path)
+    file_service.save_config(cfg)
+    info = _detect_apple_music_auto_add()
+    return jsonify({"ok": True, **info})
+
+
+@app.route("/api/apple-music/inspect", methods=["POST"])
+def api_apple_music_inspect():
+    if _is_remote_request():
+        return jsonify({"ok": False, "error": "Nur in der Desktop-Version verfügbar."}), 403
+    data = request.get_json(silent=True) or {}
+    folder = (data.get("folder") or "").strip()
+    paths = data.get("paths") or []
+    info = _detect_apple_music_auto_add()
+    scan = _collect_apple_export_audio_files(folder=folder, paths=paths if isinstance(paths, list) else [])
+    return jsonify({
+        "ok": True,
+        **info,
+        "native_count": len(scan["native_files"]),
+        "convert_count": len(scan["convert_files"]),
+        "unsupported_count": len(scan["unsupported_files"]),
+        "cloud_skipped_count": len(scan["cloud_skipped"]),
+        "ignored_non_audio": scan["ignored_non_audio"],
+        "total_bytes": scan["total_bytes"],
+        "format_counts": scan["format_counts"],
+        "unsupported_samples": [os.path.basename(p) for p in scan["unsupported_files"][:6]],
+        "convert_samples": [os.path.basename(p) for p in scan["convert_files"][:6]],
+    })
+
+
+@app.route("/api/apple-music/export", methods=["POST"])
+def api_apple_music_export():
+    if _is_remote_request():
+        return jsonify({"ok": False, "error": "Nur in der Desktop-Version verfügbar."}), 403
+    import shutil
+    import time as _t
+    data = request.get_json(silent=True) or {}
+    folder = (data.get("folder") or "").strip()
+    paths = data.get("paths") or []
+    convert_incompatible = bool(data.get("convert_incompatible", True))
+    open_app = bool(data.get("open_app", False))
+
+    info = _detect_apple_music_auto_add()
+    target_dir = (data.get("target_dir") or info.get("target_dir") or "").strip()
+    if not target_dir or not os.path.isdir(target_dir):
+        return jsonify({"ok": False, "error": "Kein gültiger „Automatisch zu iTunes / Apple Music hinzufügen“-Ordner gefunden."}), 400
+
+    scan = _collect_apple_export_audio_files(folder=folder, paths=paths if isinstance(paths, list) else [])
+    native_files = scan["native_files"]
+    convert_files = scan["convert_files"] if convert_incompatible else []
+    ffmpeg_exe = _find_ffmpeg_and_encoder()[0] if convert_files else ""
+
+    if convert_files and not ffmpeg_exe:
+        return jsonify({
+            "ok": False,
+            "error": "FFmpeg wurde nicht gefunden – nicht-kompatible Formate (FLAC/OGG/WMA) können nicht automatisch konvertiert werden.",
+        }), 400
+
+    if not native_files and not convert_files:
+        return jsonify({
+            "ok": False,
+            "error": "Keine kompatiblen lokalen Audiodateien zum Übertragen gefunden.",
+        }), 400
+
+    # Atomares Staging auf demselben Laufwerk, damit ein laufendes iTunes niemals halb kopierte Dateien liest!
+    stage_parent = os.path.dirname(os.path.abspath(target_dir)) or target_dir
+    stage_dir = os.path.join(stage_parent, f".dsm_apple_stage_{int(_t.time() * 1000)}")
+    os.makedirs(stage_dir, exist_ok=True)
+
+    staged_items = []
+    copied = 0
+    converted = 0
+    errors = []
+    used_names = set()
+
+    def _unique_name(fname: str) -> str:
+        base, ext = os.path.splitext(fname)
+        cand = fname
+        n = 2
+        while cand.lower() in used_names or os.path.exists(os.path.join(target_dir, cand)):
+            cand = f"{base} ({n}){ext}"
+            n += 1
+        used_names.add(cand.lower())
+        return cand
+
+    try:
+        for src in native_files:
+            try:
+                out_name = _unique_name(os.path.basename(src))
+                dst_stage = os.path.join(stage_dir, out_name)
+                shutil.copy2(src, dst_stage)
+                staged_items.append((dst_stage, os.path.join(target_dir, out_name)))
+                copied += 1
+            except Exception as ex:
+                errors.append(f"{os.path.basename(src)}: {ex}")
+
+        for src in convert_files:
+            try:
+                stem = os.path.splitext(os.path.basename(src))[0]
+                out_name = _unique_name(f"{stem}.m4a")
+                dst_stage = os.path.join(stage_dir, out_name)
+                ok_conv, err_msg = _convert_audio_for_apple_m4a(src, dst_stage, ffmpeg_exe)
+                if ok_conv:
+                    staged_items.append((dst_stage, os.path.join(target_dir, out_name)))
+                    converted += 1
+                else:
+                    errors.append(f"{os.path.basename(src)}: {err_msg}")
+            except Exception as ex:
+                errors.append(f"{os.path.basename(src)}: {ex}")
+
+        # Alle fertig geschriebenen Dateien atomar in „Automatisch zu iTunes hinzufügen“ verschieben
+        moved = 0
+        for src_st, dst_final in staged_items:
+            try:
+                shutil.move(src_st, dst_final)
+                moved += 1
+            except Exception as ex:
+                errors.append(f"{os.path.basename(dst_final)}: {ex}")
+    finally:
+        try:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+    launched_app = False
+    launched_name = ""
+    if open_app and (copied + converted) > 0:
+        launched_app, launched_name = _launch_apple_music_or_itunes(info.get("app_name") or "")
+
+    return jsonify({
+        "ok": (copied + converted) > 0,
+        "copied": copied,
+        "converted": converted,
+        "skipped_convert": 0 if convert_incompatible else len(scan["convert_files"]),
+        "skipped_unsupported": len(scan["unsupported_files"]),
+        "skipped_cloud": len(scan["cloud_skipped"]),
+        "errors": errors[:10],
+        "target_dir": target_dir,
+        "app_name": info.get("app_name") or "Apple Music / iTunes",
+        "launched_app": launched_app,
+        "launched_name": launched_name,
+    })
+
+
+@app.route("/api/apple-music/launch", methods=["POST"])
+def api_apple_music_launch():
+    if _is_remote_request():
+        return jsonify({"ok": False, "error": "Nur in der Desktop-Version verfügbar."}), 403
+    info = _detect_apple_music_auto_add()
+    ok, msg = _launch_apple_music_or_itunes(info.get("app_name") or "")
+    return jsonify({"ok": ok, "app": msg})
+
+
 @app.route("/api/folder-cover", methods=["GET"])
 def api_folder_cover():
+    import hashlib
+    import re
     from flask import Response
     folder = request.args.get("path") or ""
     if not folder or not os.path.isdir(folder):
         return ("", 204)
-    img_file = _find_folder_image_file(folder)
-    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
-        mt, _ = mimetypes.guess_type(img_file)
-        return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
-    # Fallback: eingebettetes Cover der ersten LOKAL vorhandenen MP3/FLAC-Datei direkt im Ordner (kein Cloud-Download!)
+
+    folder_name = os.path.basename(folder.rstrip("\\/"))
+    fn_norm = _norm_cover_key(folder_name)
+    audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+    audio_files = []
+    audio_track_norms = []
     try:
-        audio_files = sorted(
-            (e.path for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac", ".m4a"}),
-            key=lambda p: os.path.basename(p).lower()
-        )
-        for af in audio_files[:3]:
-            if file_service.is_cloud_placeholder_or_stream(af):
-                continue
-            img_data, mime = _extract_embedded_cover_bytes(af)
-            if img_data:
-                return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
+        for e in os.scandir(folder):
+            if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts:
+                audio_files.append(e.path)
+                st_norm = _norm_cover_key(os.path.splitext(e.name)[0])
+                if len(st_norm) >= 5:
+                    audio_track_norms.append(st_norm)
+        audio_files.sort(key=lambda p: os.path.basename(p).lower())
     except Exception:
         pass
+
+    # 1) Echte Album-/Ordner-Bilder bevorzugen — einzelne Track-JPGs (z. B. "01. Depeche Mode - Policy of Truth.jpg")
+    #    dürfen NICHT das Album-Cover des ganzen Ordners überschreiben!
+    all_imgs = _list_dir_cover_images(folder)
+    album_imgs = []
+    for img_p in all_imgs:
+        img_stem = os.path.splitext(os.path.basename(img_p))[0]
+        bn_norm = _norm_cover_key(img_stem)
+        is_exact_folder = bool(fn_norm and (bn_norm == fn_norm or bn_norm.startswith(fn_norm + " ") or (len(bn_norm) >= 6 and fn_norm.startswith(bn_norm))))
+        if is_exact_folder:
+            album_imgs.append(img_p)
+            continue
+        is_track_sidecar = any(
+            bn_norm == on or bn_norm.startswith(on + " ")
+            for on in audio_track_norms
+        )
+        has_track_num = bool(audio_files and _extract_leading_track_num(img_stem))
+        is_extra_track_cov = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower()))
+        if not is_track_sidecar and not has_track_num and not is_extra_track_cov:
+            album_imgs.append(img_p)
+
+    if album_imgs:
+        img_file = _sort_cover_images(album_imgs, folder_name=folder_name)[0]
+        if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
+            mt, _ = mimetypes.guess_type(img_file)
+            return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
+
+    # 2) Eingebettetes Mehrheits-Cover der LOKAL vorhandenen Audio-Dateien im Ordner (kein Cloud-Download!):
+    #    Wenn Lied 1 ein eigenes Single-Cover hat, aber Lieder 2-6 alle das echte Album-Cover tragen, gewinnt das Album-Cover!
+    try:
+        emb_counts = {}
+        emb_payloads = {}
+        checked = 0
+        for af in audio_files:
+            if checked >= 6:
+                break
+            if os.path.splitext(af)[1].lower() not in {".mp3", ".flac", ".m4a"}:
+                continue
+            if file_service.is_cloud_placeholder_or_stream(af):
+                continue
+            checked += 1
+            img_data, mime = _extract_embedded_cover_bytes(af)
+            if img_data:
+                h = hashlib.md5(img_data).hexdigest()
+                emb_counts[h] = emb_counts.get(h, 0) + 1
+                if h not in emb_payloads:
+                    emb_payloads[h] = (img_data, mime)
+        if emb_counts:
+            best_h = max(emb_counts.keys(), key=lambda k: emb_counts[k])
+            img_data, mime = emb_payloads[best_h]
+            return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
+    except Exception:
+        pass
+
+    # 3) Letzter Fallback: erstes lokales Bild im Ordner
+    for img_file in all_imgs:
+        if not file_service.is_cloud_placeholder_or_stream(img_file):
+            mt, _ = mimetypes.guess_type(img_file)
+            return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
     return ("", 204)
 
 

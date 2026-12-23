@@ -1319,7 +1319,10 @@ html.light .seven-parity-table tbody tr:hover {
 html.light .seven-parity-table tbody tr.row-dup-highlight {
   background-color: #fff7ed !important;
 }
-html.light .seven-parity-table tbody tr.selected,
+html.light .seven-parity-table tbody tr.selected:not(.active-preview-row),
+html.light .result-row.selected:not(.active-preview-row) {
+  background-color: transparent !important;
+}
 html.light .seven-parity-table tbody tr.active-preview-row {
   background-color: #dbeafe !important;
 }
@@ -1896,10 +1899,228 @@ html.light #toast-container > div[class*="border-red"] span {
 html.light #view-rename h2,
 html.light #view-rename h3,
 html.light #view-rename h4,
+html.light #view-duplicates h2,
+html.light #view-duplicates h3,
+html.light #view-duplicates h4,
 html.light [id^="modal-"] h2,
 html.light [id^="modal-"] h3,
 html.light [id^="modal-"] h4 {
   color: #0f172a !important;
+}
+
+/* Light-Fluent Design für Doppel-Eliminierung (#view-duplicates) */
+html.light #view-duplicates .dsm-dup-header,
+html.light #view-duplicates #dup-stats-bar,
+html.light #view-duplicates .dsm-dup-group-card {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+html.light #view-duplicates .dsm-dup-icon {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #2563eb !important;
+}
+html.light #view-duplicates p {
+  color: #475569 !important;
+}
+html.light #view-duplicates .dsm-dup-path-row {
+  border-color: #e2e8f0 !important;
+}
+html.light #view-duplicates .dsm-dup-path-input {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-path-input:focus {
+  border-color: #2563eb !important;
+}
+html.light #rename-active-dir-badge {
+  background: #f0f9ff !important;
+  border-color: #bae6fd !important;
+  color: #0369a1 !important;
+}
+html.light #view-duplicates .dsm-dup-btn-primary {
+  background: #2563eb !important;
+  border: 1px solid #1d4ed8 !important;
+  color: #ffffff !important;
+}
+html.light #view-duplicates .dsm-dup-btn-primary:hover {
+  background: #1d4ed8 !important;
+}
+html.light #view-duplicates .dsm-dup-btn-secondary {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-btn-secondary:hover {
+  background: #f8fafc !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light #view-duplicates .dsm-dup-btn-danger {
+  background: #dc2626 !important;
+  border: 1px solid #b91c1c !important;
+  color: #ffffff !important;
+}
+html.light #view-duplicates .dsm-dup-btn-danger:hover {
+  background: #b91c1c !important;
+}
+html.light #view-duplicates .dsm-dup-btn-danger i,
+html.light #view-duplicates .dsm-dup-btn-danger span,
+html.light #view-duplicates .dsm-dup-btn-primary i,
+html.light #view-duplicates .dsm-dup-btn-primary span {
+  color: #ffffff !important;
+}
+html.light #view-duplicates .dsm-dup-stat-groups {
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-stat-groups i {
+  color: #d97706 !important;
+}
+html.light #view-duplicates .dsm-dup-stat-files {
+  color: #334155 !important;
+}
+html.light #view-duplicates .dsm-dup-stat-wasted {
+  color: #059669 !important;
+}
+html.light #view-duplicates .dsm-dup-auto-row,
+html.light #view-duplicates .dsm-dup-group-hdr {
+  border-color: #e2e8f0 !important;
+}
+html.light #view-duplicates .dsm-dup-auto-lbl {
+  color: #334155 !important;
+}
+html.light #view-duplicates .dsm-dup-pill,
+html.light #results-media-banner .dsm-dup-pill {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #view-duplicates .dsm-dup-pill:hover,
+html.light #results-media-banner .dsm-dup-pill:hover {
+  background: #f8fafc !important;
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-pill-sky {
+  background: #f0f9ff !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+}
+html.light #view-duplicates .dsm-dup-pill-sky:hover {
+  background: #e0f2fe !important;
+  border-color: #0284c7 !important;
+}
+html.light #view-duplicates .dsm-dup-pill-ghost {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: #475569 !important;
+}
+html.light #view-duplicates .dsm-dup-pill-ghost:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-group-badge {
+  background: #eff6ff !important;
+  border: 1px solid #bfdbfe !important;
+  color: #1d4ed8 !important;
+}
+html.light #view-duplicates .dsm-dup-group-meta {
+  color: #475569 !important;
+}
+html.light #view-duplicates .dsm-dup-wasted {
+  color: #b45309 !important;
+}
+html.light #view-duplicates .dsm-dup-row-keep {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light #view-duplicates .dsm-dup-row-del {
+  background: #fff1f2 !important;
+  border-color: #fda4af !important;
+}
+html.light #view-duplicates .dsm-dup-fname {
+  color: #0f172a !important;
+}
+html.light #view-duplicates .dsm-dup-fpath,
+html.light #view-duplicates .dsm-dup-fdate {
+  color: #475569 !important;
+}
+html.light #view-duplicates .dsm-dup-badge-keep {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border: 1px solid #86efac !important;
+}
+html.light #view-duplicates .dsm-dup-badge-del {
+  background: #fee2e2 !important;
+  color: #b91c1c !important;
+  border: 1px solid #fca5a5 !important;
+}
+html.light #view-duplicates .dsm-dup-badge-od {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+  border: 1px solid #bae6fd !important;
+}
+html.light #view-duplicates .dsm-dup-badge-ext {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border: 1px solid #cbd5e1 !important;
+}
+html.light #dsm-vid-tv-btn {
+  background: #2563eb !important;
+  border: 1px solid #1d4ed8 !important;
+  color: #ffffff !important;
+}
+html.light #dsm-vid-tv-btn:hover {
+  background: #1d4ed8 !important;
+}
+html.light #dsm-vid-tv-btn i,
+html.light #dsm-vid-tv-btn span {
+  color: #ffffff !important;
+}
+html.light #dsm-video-play-overlay .text-slate-100 {
+  color: #0f172a !important;
+}
+html.light #dsm-video-play-overlay .text-slate-400 {
+  color: #475569 !important;
+}
+.dsm-dup-mode-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+.dsm-dup-mode-btn.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+html.light .dsm-dup-mode-btn {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-dup-mode-btn:hover {
+  background: #f8fafc !important;
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+}
+html.light .dsm-dup-mode-btn.is-active {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+html.light .dsm-dup-mode-btn.is-active i,
+html.light .dsm-dup-mode-btn.is-active span {
+  color: #ffffff !important;
+}
+html.light #view-duplicates .dsm-dup-act-btn:hover {
+  background: #e2e8f0 !important;
+}
+html.light #view-duplicates #dup-empty-state .bg-slate-800\/60 {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #64748b !important;
 }
 
 html.light #rule-form-container,
@@ -3290,13 +3511,136 @@ html.light .dsm-cover-tile.is-active .dsm-tile-title {
 .dsm-cover-tile.is-active .dsm-tile-title {
   color: #93c5fd;
 }
+.seven-parity-table tbody tr.selected:not(.active-preview-row),
+.result-row.selected:not(.active-preview-row) {
+  background-color: transparent !important;
+}
 .seven-parity-table tbody tr.active-preview-row {
-  background-color: rgba(37, 99, 235, 0.22) !important;
-  box-shadow: inset 3px 0 0 #3b82f6 !important;
+  background-color: rgba(37, 99, 235, 0.28) !important;
+  box-shadow: inset 4px 0 0 #3b82f6 !important;
 }
 html.light .seven-parity-table tbody tr.active-preview-row {
   background-color: #dbeafe !important;
-  box-shadow: inset 3px 0 0 #2563eb !important;
+  box-shadow: inset 4px 0 0 #2563eb !important;
+}
+
+/* Video-TV-Fernbedienung (#dsm-vid-tv-overlay) — maximaler Kontrast im Dark- UND Light-Mode */
+#dsm-vid-tv-overlay {
+  background: rgba(11, 18, 32, 0.96) !important;
+}
+#dsm-vid-tv-overlay #dsm-vid-tv-cur,
+#dsm-vid-tv-overlay #dsm-vid-tv-dur {
+  color: #cbd5e1 !important;
+}
+html.light #dsm-vid-tv-overlay {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+}
+html.light #dsm-vid-tv-overlay .text-white {
+  color: #0f172a !important;
+}
+html.light #dsm-vid-tv-overlay .text-blue-400 {
+  color: #2563eb !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-idx-lbl {
+  background: #dbeafe !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #93c5fd !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-cur,
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-dur {
+  color: #334155 !important;
+  font-weight: 600;
+}
+html.light #dsm-vid-tv-overlay .bg-blue-600\/20 {
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #2563eb !important;
+}
+html.light #dsm-vid-tv-overlay button.bg-slate-800 {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #dsm-vid-tv-overlay button.bg-slate-800:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light #dsm-vid-tv-overlay button.bg-blue-600,
+html.light #dsm-vid-tv-overlay button.bg-blue-600 i {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+#dsm-vid-tv-autonext,
+#dsm-vid-bar-autonext {
+  background: #1e293b !important;
+  border: 1px solid #475569 !important;
+  color: #f1f5f9 !important;
+}
+#dsm-vid-tv-autonext:hover,
+#dsm-vid-bar-autonext:hover {
+  background: #334155 !important;
+  border-color: #64748b !important;
+  color: #ffffff !important;
+}
+#dsm-vid-tv-autonext.is-auto-on,
+#dsm-vid-bar-autonext.is-auto-on {
+  background: #059669 !important;
+  border-color: #10b981 !important;
+  color: #ffffff !important;
+}
+#dsm-vid-tv-autonext.is-auto-on:hover,
+#dsm-vid-bar-autonext.is-auto-on:hover {
+  background: #047857 !important;
+  border-color: #34d399 !important;
+  color: #ffffff !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-autonext,
+html.light #dsm-vid-bar-autonext {
+  background: #f1f5f9 !important;
+  border: 1px solid #94a3b8 !important;
+  color: #0f172a !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-autonext:hover,
+html.light #dsm-vid-bar-autonext:hover {
+  background: #e2e8f0 !important;
+  border-color: #64748b !important;
+  color: #0f172a !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-autonext.is-auto-on,
+html.light #dsm-vid-bar-autonext.is-auto-on {
+  background: #059669 !important;
+  border-color: #047857 !important;
+  color: #ffffff !important;
+}
+html.light #dsm-vid-tv-overlay #dsm-vid-tv-autonext.is-auto-on:hover,
+html.light #dsm-vid-bar-autonext.is-auto-on:hover {
+  background: #047857 !important;
+  border-color: #065f46 !important;
+  color: #ffffff !important;
+}
+html.light #dsm-vid-tv-overlay button.bg-rose-600\/20 {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+}
+html.light #dsm-vid-tv-overlay button.bg-rose-600\/20:hover {
+  background: #fee2e2 !important;
+  border-color: #ef4444 !important;
+}
+html.light #dsm-live-seek-bar {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #dsm-live-seek-bar button:not(#dsm-vid-tv-btn):not(#dsm-vid-bar-autonext) {
+  background: #f1f5f9 !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #dsm-live-seek-bar span {
+  color: #334155 !important;
 }
 html.light .seven-parity-table tbody tr.active-preview-row td {
   color: #0f172a !important;
@@ -3309,13 +3653,16 @@ html.light .seven-parity-table tbody tr.active-preview-row td {
   overflow: hidden;
   background: #0f172a;
 }
+.dsm-cover-grid.dsm-poster-grid .dsm-tile-art {
+  aspect-ratio: 2 / 3;
+}
 html.light .dsm-tile-art {
   background: #f1f5f9;
 }
 .dsm-tile-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   transition: transform 0.22s ease;
 }
@@ -3794,10 +4141,16 @@ html.light .dsm-cov-pick.is-picked {
   background: #0f172a;
   overflow: hidden;
 }
+html.light .dsm-cov-pick-art {
+  background: #f1f5f9 !important;
+}
+#cover-search-results.is-video-posters .dsm-cov-pick-art {
+  aspect-ratio: 2 / 3;
+}
 .dsm-cov-pick-art img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 .dsm-cov-pick-num {
@@ -3860,7 +4213,7 @@ html.light .dsm-cov-pick-sub {
 .dsm-cur-cov-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 8px;
   display: block;
 }
@@ -3927,6 +4280,85 @@ html.light .dsm-cur-cov-del {
 }
 html.light .dsm-cur-cov-lbl {
   color: #475569 !important;
+}
+
+/* ============================================================================
+   V1.9.76: APPLE MUSIC / ITUNES AUTO-IMPORT MODAL (LIGHT FLUENT & DARK)
+   ============================================================================ */
+html.light .dsm-apple-modal {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-apple-modal-hdr,
+html.light .dsm-apple-modal-ftr {
+  border-color: #e2e8f0 !important;
+  background: #f8fafc !important;
+}
+html.light .dsm-apple-modal h3,
+html.light .dsm-apple-modal strong {
+  color: #0f172a !important;
+}
+html.light .dsm-apple-modal label,
+html.light .dsm-apple-modal #apple-export-inspect-box {
+  color: #334155 !important;
+}
+html.light .dsm-apple-card {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+html.light #apple-export-target-dir {
+  color: #0f172a !important;
+}
+html.light .dsm-apple-btn-sec {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-apple-btn-sec:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+.dsm-apple-fmt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.dsm-apple-fmt-chip.is-native {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}
+.dsm-apple-fmt-chip.is-convert {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+.dsm-apple-fmt-chip.is-unsupported {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #f87171;
+}
+html.light .dsm-apple-fmt-chip.is-native {
+  background: #ecfdf5 !important;
+  border-color: #10b981 !important;
+  color: #047857 !important;
+}
+html.light .dsm-apple-fmt-chip.is-convert {
+  background: #fffbeb !important;
+  border-color: #f59e0b !important;
+  color: #b45309 !important;
+}
+html.light .dsm-apple-fmt-chip.is-unsupported {
+  background: #fef2f2 !important;
+  border-color: #ef4444 !important;
+  color: #b91c1c !important;
 }
 
 /* Kompakte Vorschau-Höhe (nur benötigte Höhe bei Ordner/Text/Leer; volle Media-Höhe bei Audio/Foto/Video/PDF) */

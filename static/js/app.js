@@ -1390,10 +1390,40 @@ function switchTab(tabName) {
   document.getElementById('tab-duplicates').classList.toggle('active', tabName === 'duplicates');
   document.getElementById('tab-rename').classList.toggle('active', tabName === 'rename');
 
+  if (tabName === 'duplicates') {
+    const activeDir = dsmGetActiveDupDir();
+    dsmUpdateDupActiveDirBanner(activeDir);
+    // Pfad automatisch aus dem aktuell geöffneten Ordner übernehmen & direkt prüfen, falls Ordner neu ist
+    if (activeDir && state._lastDupScannedDir !== activeDir) {
+      startDuplicateScanFromCurrentPath();
+    }
+  }
+
   if (tabName === 'rename') {
-    const nextList = state.selectedFilePaths.size > 0
-      ? state.currentFiles.filter(f => state.selectedFilePaths.has(f.path))
-      : [...state.currentFiles];
+    const activeDir = dsmGetActiveDupDir(false);
+    let nextList = [];
+    if (state.selectedFilePaths.size > 0) {
+      nextList = state.currentFiles.filter(f => state.selectedFilePaths.has(f.path));
+    } else if (_dsmNav && _dsmNav.curDir && typeof _dsmGetFilesInScope === 'function') {
+      nextList = _dsmGetFilesInScope(_dsmNav.curDir, _dsmNav.allLevels);
+    }
+    if (!nextList.length) {
+      nextList = [...state.currentFiles];
+    }
+    const dirWrap = document.getElementById('rename-active-dir-badge');
+    const dirLbl = document.getElementById('rename-active-dir-label');
+    if (dirWrap && dirLbl) {
+      if (state.selectedFilePaths.size > 0) {
+        dirLbl.textContent = `${nextList.length} ausgewählte Dateien`;
+        dirWrap.classList.remove('hidden');
+      } else if (activeDir) {
+        dirLbl.textContent = toGermanDisplayPath(activeDir);
+        dirLbl.title = activeDir;
+        dirWrap.classList.remove('hidden');
+      } else {
+        dirWrap.classList.add('hidden');
+      }
+    }
     if (nextList.length > 0) {
       state.renameFiles = nextList;
       const cntEl = document.getElementById('rename-selected-count');
@@ -2988,7 +3018,9 @@ function renderResults() {
       }
 
       const isSelected = state.selectedFilePaths.has(file.path);
-      const isPreviewActive = state.activePreviewPath === file.path || Boolean(_dsmMusic && _dsmMusic.currentPath === file.path);
+      const isPreviewActive = state.activePreviewPath === file.path
+        || Boolean(_dsmMusic && _dsmMusic.currentPath === file.path)
+        || Boolean(_dsmVidTv && _dsmVidTv.device && _dsmVidTv.path === file.path);
       const isDup = file.dup_status === 'Duplikat';
       const row = document.createElement('tr');
       row.className = `result-row transition cursor-pointer select-none ${isSelected ? 'selected' : ''} ${isPreviewActive ? 'active-preview-row' : ''} ${isDup && !isSelected && !isPreviewActive ? 'row-dup-highlight' : ''}`;
@@ -3048,6 +3080,24 @@ function renderResults() {
     const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
     gridWrapper.innerHTML = '';
 
+    // Serien-/Film-/Video-Ordner automatisch im 2:3 Poster-Format darstellen (Musik bleibt 1:1 quadratisch)
+    const _scopeForPoster = (typeof _dsmGetFilesInScope === 'function' && _dsmNav && _dsmNav.curDir)
+      ? _dsmGetFilesInScope(_dsmNav.curDir, true)
+      : (state.currentFiles || []);
+    let _gridVidCnt = 0;
+    let _gridAudCnt = 0;
+    for (let _pi = 0; _pi < _scopeForPoster.length && _pi < 600; _pi++) {
+      const _sf = _scopeForPoster[_pi];
+      if (!_sf || _sf.is_dir || _sf._isVirtualFolder) continue;
+      const _sc = String(_sf.category || '').toLowerCase();
+      if (_sc === 'video' || /\.(mp4|m4v|mov|webm|mkv|avi|wmv|ts|m2ts)$/i.test(_sf.name || '')) _gridVidCnt++;
+      else if (_sc === 'audio' || /\.(mp3|m4a|flac|wav|ogg|aac|wma)$/i.test(_sf.name || '')) _gridAudCnt++;
+    }
+    const _curDirHint = String((_dsmNav && _dsmNav.curDir) || '');
+    const _isPosterGrid = (_gridVidCnt > 0 && _gridVidCnt >= _gridAudCnt) ||
+      (_gridAudCnt === 0 && /(?:^|[\\/])(serien|series|filme|movies|kino|tv[\s_-]?shows|videos?)(?:$|[\\/])/i.test(_curDirHint));
+    gridWrapper.classList.toggle('dsm-poster-grid', _isPosterGrid);
+
     displayList.forEach((file) => {
       const escP = escapeJs(file.path);
       const isVirt = Boolean(file._isVirtualFolder);
@@ -3061,7 +3111,7 @@ function renderResults() {
       card.className = `dsm-cover-tile ${isActive ? 'is-active' : ''}`;
       card.dataset.path = file.path;
       card.oncontextmenu = (ev) => {
-        if (isAudio || isFolder) {
+        if (isAudio || isVideo || isFolder) {
           ev.preventDefault();
           ev.stopPropagation();
           dsmShowTileContextMenu(ev, file, isFolder, isAudio);
@@ -3096,6 +3146,8 @@ function renderResults() {
         visualHtml = `<img class="dsm-tile-img" src="/api/preview?path=${encodeURIComponent(file.path)}" alt="" loading="lazy">`;
       } else if (isAudio) {
         visualHtml = `<img class="dsm-tile-img" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dsm-tile-icon-stage\\'><i class=\\'fa-solid fa-music text-blue-400 text-5xl\\'></i></div>'">`;
+      } else if (isVideo) {
+        visualHtml = `<img class="dsm-tile-img" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dsm-tile-icon-stage\\'><i class=\\'fa-solid fa-film text-rose-500 text-5xl\\'></i></div>'">`;
       }
 
       const rawTitle = file.name || '';
@@ -4056,22 +4108,89 @@ async function deleteSelectedFiles() {
 // ==========================================
 // DOPPEL-ELIMINIERUNG (DUPLIKATE FINDEN)
 // ==========================================
+function dsmGetActiveDupDir(preferInput = false) {
+  if (preferInput) {
+    const inpVal = (document.getElementById('dup-target-dir-input')?.value || '').trim();
+    if (inpVal && !_isScopePlaceholderPath(inpVal)) return inpVal;
+  }
+  const navDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir.trim() : '';
+  if (navDir && !_isScopePlaceholderPath(navDir)) return navDir;
+  const rawTarget = (document.getElementById('target-directory')?.value || '').trim();
+  if (rawTarget && !_isScopePlaceholderPath(rawTarget)) return rawTarget;
+  return '';
+}
+
+function dsmUpdateDupActiveDirBanner(dir) {
+  const inp = document.getElementById('dup-target-dir-input');
+  if (!inp) return;
+  if (dir) {
+    inp.value = dir;
+    inp.title = dir;
+  }
+}
+
+async function dsmBrowseDupDir() {
+  const curDir = dsmGetActiveDupDir(true);
+  try {
+    const res = await fetch('/api/browse-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial_dir: curDir })
+    });
+    const d = await res.json();
+    if (d && d.success && d.path) {
+      dsmUpdateDupActiveDirBanner(d.path);
+      state._lastDupScannedDir = d.path;
+      runDuplicateDetection(d.path);
+    }
+  } catch (_) {
+    showToast('Ordnerauswahl konnte nicht geöffnet werden.', 'error');
+  }
+}
+
 async function analyzeDuplicatesFromSearch() {
-  if (state.currentFiles.length === 0) {
+  const activeDir = dsmGetActiveDupDir(false);
+  dsmUpdateDupActiveDirBanner(activeDir);
+  let list = [];
+  if (_dsmNav && _dsmNav.curDir && typeof _dsmGetFilesInScope === 'function') {
+    list = _dsmGetFilesInScope(_dsmNav.curDir, _dsmNav.allLevels);
+  }
+  if (!list.length) list = state.currentFiles || [];
+  if (list.length === 0) {
+    if (activeDir) {
+      startDuplicateScanFromCurrentPath();
+      return;
+    }
     showToast('Führe zuerst eine Suche aus!', 'info');
     return;
   }
-  switchTab('duplicates');
-  runDuplicateDetection(state.currentFiles);
+  if (state.activeTab !== 'duplicates') switchTab('duplicates');
+  state._lastDupScannedDir = activeDir || '__search__';
+  runDuplicateDetection(list);
 }
 
 function startDuplicateScanFromCurrentPath() {
-  const dir = document.getElementById('target-directory').value.trim();
+  const dir = dsmGetActiveDupDir(true);
+  dsmUpdateDupActiveDirBanner(dir);
   if (!dir) {
-    showToast('Kein Verzeichnis angegeben', 'error');
+    showToast('Kein Ordner aktiv – bitte zuerst einen Ordner wählen.', 'info');
     return;
   }
+  state._lastDupScannedDir = dir;
   runDuplicateDetection(dir);
+}
+
+function dsmSetDupMode(mode) {
+  state.dupMode = (mode === 'same_name') ? 'same_name' : 'hash';
+  const bHash = document.getElementById('btn-dup-mode-hash');
+  const bName = document.getElementById('btn-dup-mode-name');
+  if (bHash) bHash.classList.toggle('is-active', state.dupMode === 'hash');
+  if (bName) bName.classList.toggle('is-active', state.dupMode === 'same_name');
+  const dir = dsmGetActiveDupDir(true);
+  if (dir) {
+    state._lastDupScannedDir = dir;
+    runDuplicateDetection(dir);
+  }
 }
 
 async function runDuplicateDetection(target) {
@@ -4079,6 +4198,7 @@ async function runDuplicateDetection(target) {
   const emptyState = document.getElementById('dup-empty-state');
   const statsBar = document.getElementById('dup-stats-bar');
   const groupsContainer = document.getElementById('dup-groups-container');
+  const mode = state.dupMode === 'same_name' ? 'same_name' : 'hash';
 
   spinner.classList.remove('hidden');
   emptyState.classList.add('hidden');
@@ -4088,7 +4208,7 @@ async function runDuplicateDetection(target) {
 
   try {
     const isList = Array.isArray(target);
-    const body = isList ? { files: target } : { directory: target };
+    const body = isList ? { files: target, mode } : { directory: target, mode };
 
     const res = await fetch('/api/find-duplicates', {
       method: 'POST',
@@ -4097,6 +4217,12 @@ async function runDuplicateDetection(target) {
     });
     const data = await res.json();
     state.duplicateData = data;
+
+    const btnM4a = document.getElementById('btn-dup-keep-m4a');
+    const btnMp3 = document.getElementById('btn-dup-keep-mp3');
+    const isSameName = mode === 'same_name';
+    if (btnM4a) btnM4a.classList.toggle('hidden', !isSameName);
+    if (btnMp3) btnMp3.classList.toggle('hidden', !isSameName);
 
     if (!data.sets || data.sets.length === 0) {
       emptyState.classList.remove('hidden');
@@ -4111,8 +4237,8 @@ async function runDuplicateDetection(target) {
       badge.textContent = data.total_groups;
       badge.classList.remove('hidden');
 
-      // Auto-Select: Markiere standardmäßig alle Duplikate außer dem ältesten
-      autoSelectDuplicates('keep_oldest');
+      // Auto-Select: im Format-Modus standardmäßig M4A/FLAC behalten (MP3 markieren), sonst älteste behalten
+      autoSelectDuplicates(isSameName ? 'keep_m4a' : 'keep_oldest');
     }
   } catch (err) {
     showToast(`Fehler bei Duplikat-Analyse: ${err.message}`, 'error');
@@ -4157,12 +4283,31 @@ function autoSelectDuplicates(mode) {
           state.duplicateSelectedPaths.add(files[i].path);
         }
       }
-    } else if (mode === 'select_copy_names') {
-      // Markiere Dateien mit '(1)', ' - Kopie', '_copy' etc.
+    } else if (mode === 'keep_m4a' || mode === 'keep_mp3') {
+      const wantExt = mode === 'keep_m4a' ? '.m4a' : '.mp3';
+      const preferred = files.find(f => (f.name || '').toLowerCase().endsWith(wantExt))
+        || (mode === 'keep_m4a' ? files.find(f => (f.name || '').toLowerCase().endsWith('.flac')) : null)
+        || files[0];
       files.forEach(f => {
-        const lower = f.name.toLowerCase();
-        if (lower.includes('(1)') || lower.includes('(2)') || lower.includes('kopie') || lower.includes('copy')) {
+        if (preferred && f.path !== preferred.path) {
           state.duplicateSelectedPaths.add(f.path);
+        }
+      });
+    } else if (mode === 'select_copy_names') {
+      // Markiere Dateien mit '(1)', '(2)', '-1', '_1', 'Kopie', 'copy' (nur wenn mindestens ein sauberes Original übrig bleibt)
+      const isCopyName = (nm) => {
+        const stem = nm.replace(/\.[^.]+$/, '').toLowerCase();
+        return /\(\d+\)\s*$/.test(stem)
+          || /[-_\s]\d{1,2}$/.test(stem)
+          || stem.includes('kopie')
+          || /\bcopy\b/.test(stem);
+      };
+      const cleanExists = files.some(f => !isCopyName(f.name || ''));
+      files.forEach(f => {
+        if (isCopyName(f.name || '')) {
+          if (cleanExists || files.indexOf(f) > 0) {
+            state.duplicateSelectedPaths.add(f.path);
+          }
         }
       });
     }
@@ -4177,29 +4322,31 @@ function renderDuplicateGroups() {
 
   state.duplicateData.sets.forEach(group => {
     const groupCard = document.createElement('div');
-    groupCard.className = 'glass-card rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5 space-y-3';
+    groupCard.className = 'glass-card dsm-dup-group-card rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 space-y-2.5';
 
     let filesHtml = '';
     group.files.forEach(file => {
       const isMarked = state.duplicateSelectedPaths.has(file.path);
       filesHtml += `
-        <div class="flex items-center justify-between p-2.5 rounded-xl ${isMarked ? 'bg-red-500/10 border border-red-500/30' : 'bg-slate-950/60 border border-slate-800'} transition">
+        <div class="dsm-dup-row ${isMarked ? 'dsm-dup-row-del bg-red-500/10 border border-red-500/30' : 'dsm-dup-row-keep bg-slate-950/60 border border-slate-800'} flex items-center justify-between p-2.5 rounded-xl transition">
           <div class="flex items-center gap-3 flex-1 min-w-0 pr-4">
-            <input type="checkbox" ${isMarked ? 'checked' : ''} onclick="handleDuplicateCheckboxClick(event, '${escapeJs(file.path)}', this)" class="rounded border-slate-700 text-red-600 focus:ring-red-500 cursor-pointer" title="Auswählen (Umschalt+Klick für Bereich)">
+            <input type="checkbox" ${isMarked ? 'checked' : ''} onclick="handleDuplicateCheckboxClick(event, '${escapeJs(file.path)}', this)" class="rounded border-slate-600 text-red-600 focus:ring-red-500 cursor-pointer shrink-0" title="Auswählen (Umschalt+Klick für Bereich)">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold text-slate-200 truncate" title="${file.name}">${file.name}</span>
-                ${isMarked ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-red-500/20 text-red-300 font-bold">Löschen</span>' : '<span class="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-bold">Behalten</span>'}
-                ${file.is_onedrive ? '<span class="text-[10px] text-sky-400 bg-sky-500/10 px-1 py-0.2 rounded"><i class="fa-solid fa-cloud"></i> OneDrive</span>' : ''}
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="dsm-dup-fname text-xs font-semibold text-slate-200 truncate" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
+                ${file.ext ? `<span class="dsm-dup-badge-ext text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold uppercase">${escapeHtml(file.ext)}</span>` : ''}
+                ${isMarked ? '<span class="dsm-dup-badge-del text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-bold">Löschen</span>' : '<span class="dsm-dup-badge-keep text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Behalten</span>'}
+                ${file.is_onedrive ? '<span class="dsm-dup-badge-od text-[10px] text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded font-medium"><i class="fa-solid fa-cloud mr-0.5"></i> OneDrive</span>' : ''}
               </div>
-              <p class="text-[11px] text-slate-400 font-mono truncate" title="${file.path}">${toGermanDisplayPath(file.folder)}</p>
+              <p class="dsm-dup-fpath text-[11px] text-slate-400 font-mono truncate mt-0.5" title="${escapeHtml(file.path)}">${escapeHtml(toGermanDisplayPath(file.folder))}</p>
             </div>
           </div>
-          <div class="flex items-center gap-4 text-xs">
-            <span class="text-slate-400 font-mono text-[11px]">${file.modified_formatted}</span>
+          <div class="flex items-center gap-3 text-xs shrink-0">
+            <span class="dsm-dup-fdate text-slate-400 font-mono text-[11px]">${escapeHtml(file.size_formatted || '')}</span>
+            <span class="dsm-dup-fdate text-slate-400 font-mono text-[11px]">${escapeHtml(file.modified_formatted)}</span>
             <div class="flex items-center gap-1">
-              <button onclick="openFile('${escapeJs(file.path)}')" class="p-1 rounded text-blue-400 hover:text-blue-300" title="In ${getAppLabelForExt(file.ext)} öffnen"><i class="fa-solid fa-play"></i></button>
-              <button onclick="openFolder('${escapeJs(file.path)}')" class="p-1 rounded text-yellow-400 hover:text-yellow-300" title="Im Windows Explorer anzeigen"><i class="fa-solid fa-folder-open"></i></button>
+              <button type="button" onclick="openFile('${escapeJs(file.path)}')" class="dsm-dup-act-btn p-1.5 rounded-lg text-blue-400 hover:text-blue-300" title="In ${escapeHtml(getAppLabelForExt(file.ext))} öffnen"><i class="fa-solid fa-play"></i></button>
+              <button type="button" onclick="openFolder('${escapeJs(file.path)}')" class="dsm-dup-act-btn p-1.5 rounded-lg text-amber-400 hover:text-amber-300" title="Im Windows Explorer anzeigen"><i class="fa-solid fa-folder-open"></i></button>
             </div>
           </div>
         </div>
@@ -4207,14 +4354,14 @@ function renderDuplicateGroups() {
     });
 
     groupCard.innerHTML = `
-      <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+      <div class="dsm-dup-group-hdr flex items-center justify-between pb-2 border-b border-slate-800">
         <div class="flex items-center gap-2 text-xs">
-          <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Gruppe #${group.group_id}</span>
-          <span class="text-slate-400 font-mono">${group.file_size_formatted}</span>
-          <span class="text-slate-500">&bull;</span>
-          <span class="text-slate-400">${group.duplicate_count} identische Kopien</span>
+          <span class="dsm-dup-group-badge px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold">Gruppe #${group.group_id}</span>
+          <span class="dsm-dup-group-meta text-slate-400 font-mono">${escapeHtml(group.file_size_formatted)}</span>
+          <span class="text-slate-400">&bull;</span>
+          <span class="dsm-dup-group-meta text-slate-400">${group.duplicate_count} identische Kopien</span>
         </div>
-        <span class="text-xs text-amber-400 font-mono font-medium">Verschwendet: ${group.wasted_formatted}</span>
+        <span class="dsm-dup-wasted text-xs text-amber-400 font-mono font-semibold">Verschwendet: ${escapeHtml(group.wasted_formatted)}</span>
       </div>
       <div class="space-y-2">
         ${filesHtml}
@@ -4233,9 +4380,9 @@ function renderDuplicateGroups() {
 
 function handleDuplicateCheckboxClick(event, path, checkbox) {
   const shouldSelect = !!checkbox.checked;
-  if (event && event.shiftKey && state.lastDuplicateSelectedPath && state.duplicateData && Array.isArray(state.duplicateData.groups)) {
+  if (event && event.shiftKey && state.lastDuplicateSelectedPath && state.duplicateData && Array.isArray(state.duplicateData.sets)) {
     const flatPaths = [];
-    state.duplicateData.groups.forEach(g => (g.files || []).forEach(f => flatPaths.push(f.path)));
+    state.duplicateData.sets.forEach(g => (g.files || []).forEach(f => flatPaths.push(f.path)));
     const anchorIdx = flatPaths.indexOf(state.lastDuplicateSelectedPath);
     const currIdx = flatPaths.indexOf(path);
     if (anchorIdx >= 0 && currIdx >= 0) {
@@ -7848,6 +7995,18 @@ function dsmRenderMediaBanner(displayList) {
       }
     }
 
+    const albumCoverBtnHtml = (!isParentMusicDir && bannerDir)
+      ? `<button type="button" onclick="dsmOpenCoverSearchModal('${escapeJs(bannerDir)}', true, '${escapeJs(curName)}')" class="dsm-dup-pill px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="Album-Cover für diesen Ordner suchen oder zuweisen">
+          <i class="fa-regular fa-image text-blue-500"></i><span>Album-Cover</span>
+        </button>`
+      : '';
+
+    const appleExportBtnHtml = (!isRemoteClient() && targetTracks.length > 0)
+      ? `<button type="button" onclick="dsmOpenAppleMusicExportFromBanner()" class="dsm-dup-pill px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="${useSel ? `Ausgewählte ${targetTracks.length} Titel` : 'Ganzes Album / Ordner'} mit Formatprüfung an iTunes / Apple Music senden">
+          <i class="fa-brands fa-apple text-blue-500 text-sm"></i><span>An iTunes${useSel ? ` (${targetTracks.length})` : ''}</span>
+        </button>`
+      : '';
+
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
@@ -7856,6 +8015,8 @@ function dsmRenderMediaBanner(displayList) {
         <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0 flex-wrap">
+        ${appleExportBtnHtml}
+        ${albumCoverBtnHtml}
         ${secondaryBtnHtml}
         <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
           <i class="fa-solid fa-play"></i><span>${escapeHtml(primaryBtnLabel)}</span>
@@ -7913,13 +8074,29 @@ function dsmRenderMediaBanner(displayList) {
   // 3) Allgemeines Übersichts-Banner mit passendem Dateityp-Schnellfilter-Logo & genauer Aufschlüsselung!
   const totalBytes = allScopeFiles.reduce((s, f) => s + Number(f.size || 0), 0);
   const breakdown = _dsmFormatSelectedCounts(catCounts, scopeFoldersCount > 0 && (selCats.has('folder') || allScopeFiles.length === 0) ? scopeFoldersCount : 0, selCats);
+  const scopeVideos = allScopeFiles.filter(f => (f.category || '').toLowerCase() === 'video' && !f.is_cloud_placeholder);
+  let videoPlayBtnHtml = '';
+  if (scopeVideos.length > 0 && (primaryFilterCat === 'video' || scopeVideos.length === allScopeFiles.length)) {
+    const selVids = scopeVideos.filter(f => state.selectedFilePaths.has(f.path));
+    const useSelV = selVids.length > 0 && selVids.length < scopeVideos.length;
+    const vidLbl = useSelV
+      ? `Auswahl abspielen (${selVids.length})`
+      : (scopeVideos.length > 1 ? `Alle abspielen (${scopeVideos.length})` : 'Abspielen');
+    videoPlayBtnHtml = `
+      <div class="flex items-center gap-2 shrink-0 flex-wrap">
+        <button type="button" onclick="dsmStartVideoPlaylistPlayback()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0" title="Videos nacheinander abspielen (PC oder verbundenen TV)">
+          <i class="fa-solid fa-play"></i><span>${escapeHtml(vidLbl)}</span>
+        </button>
+      </div>`;
+  }
   banner.classList.remove('hidden');
   banner.innerHTML = `
     ${_dsmBuildFilterEmblemHtml(primaryFilterCat)}
     <div class="flex-1 min-w-0">
       <div class="dsm-banner-title">${escapeHtml(curName)}</div>
       <div class="dsm-banner-sub">${escapeHtml(breakdown || `${rows.length} Einträge`)}${totalBytes > 0 ? ` · ${formatBytes(totalBytes)}` : ''}</div>
-    </div>`;
+    </div>
+    ${videoPlayBtnHtml}`;
 }
 
 function dsmStartAlbumPlayback(mode = 'auto') {
@@ -8846,12 +9023,14 @@ function _dsmSyncAirplayUi() {
 function _dsmAirplayTvUrl(path, allowCloud = false) {
   const baseName = (path || '').split('\\').pop() || 'track';
   const stem = baseName.replace(/\.[^.]+$/, '') || 'track';
-  return '/api/airplay-tv/' + encodeURIComponent(stem + '.mp4') + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+  const rot = _dsmMusic.coverAutoRotate ? '1' : '0';
+  return '/api/airplay-tv/' + encodeURIComponent(stem + '.mp4') + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot;
 }
 
 function _dsmPrewarmAirplayTv(path, allowCloud = false) {
   if (!path) return;
-  fetch('/api/airplay-tv-prepare?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '')).catch(() => {});
+  const rot = _dsmMusic.coverAutoRotate ? '1' : '0';
+  fetch('/api/airplay-tv-prepare?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot).catch(() => {});
 }
 
 function _dsmPrewarmNextAirplayTv() {
@@ -9019,6 +9198,10 @@ function dsmMusicToggleCoverRotate() {
     b.textContent = `🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}`;
   }
   _dsmSyncCoverTimer();
+  // Falls gerade auf dem TV (DLNA) abgespielt wird -> TV-Stream an aktueller Position mit neuem Cover-Wechsel aktualisieren
+  if (_dsmIsDlnaActive() && _dsmMusic.dlnaDevice && _dsmMusic.dlnaDevice.protocol !== 'cast' && _dsmMusic.currentPath && _dsmMusic.covers.length > 1) {
+    _dsmDlnaPlayPath(_dsmMusic.currentPath, !!_dsmMusic.currentAllowCloud, _dsmMusic.dlnaPos || 0);
+  }
 }
 
 async function _dsmSyncWakeLock() {
@@ -9112,6 +9295,7 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
         path,
         allow_cloud: !!allowCloud,
         seek_sec: seekSec || 0,
+        rotate_covers: Boolean(_dsmMusic.coverAutoRotate),
       }),
     });
     const d = await r.json().catch(() => ({}));
@@ -9754,6 +9938,7 @@ function dsmMusicSetVol(val) {
 const _dsmCoverSearch = {
   targetPath: '',
   isDir: false,
+  isVideo: false,
   targetName: '',
   folderArtist: '',
   artistOnly: '',
@@ -9761,6 +9946,15 @@ const _dsmCoverSearch = {
   selectedUrls: [],
   results: [],
 };
+
+function _dsmLooksLikeVideoMedia(rawName, fullPath = '') {
+  const n = String(rawName || '');
+  const p = String(fullPath || '');
+  if (/\.(?:mkv|mp4|m4v|mov|avi|wmv|webm|ts|m2ts|flv|mpg|mpeg)$/i.test(n)) return true;
+  if (/(?:^|[._\s\-])(?:s\d{1,2}e\d{1,2}|s\d{1,2}(?=$|[._\s\-])|staffel\s*\d+|720p|1080p|2160p|bluray|bdrip|webrip|german\.dl|dubbed|x264|h264|x265|hevc)/i.test(n)) return true;
+  if (/\\(?:serien|series|filme|movies|video|videos|plex)\\/i.test(p)) return true;
+  return false;
+}
 
 function _dsmExtractFolderArtist(fullPath, isDir = false) {
   const norm = String(fullPath || '').replace(/\//g, '\\').replace(/\\+$/, '');
@@ -9788,6 +9982,13 @@ function _dsmExtractFolderArtist(fullPath, isDir = false) {
 function _dsmBuildSmartCoverQuery(rawName, isDir = false, fullPath = '') {
   let s = String(rawName || '');
   if (!isDir) s = s.replace(/\.[^.]+$/, '');
+  if (_dsmLooksLikeVideoMedia(rawName, fullPath)) {
+    // Serien-/Film-Release-Tags abschneiden: "Hijack.S02E01.GERMAN.DL.1080P.WEB.H264-WAYNE" -> "Hijack"
+    s = s.replace(/[._\s\-]+(?:s\d{1,2}e\d{1,2}|s\d{1,2}\b|staffel\s*\d+|season\s*\d+|german|dl\b|dubbed|720p|1080p|2160p|4k|uhd|bluray|bdrip|webrip|web[\-.]?dl|web\b|hdtv|x264|h264|x265|hevc).*$/i, '');
+    s = s.replace(/\[[^\]]*\]/g, ' ').replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ');
+    s = s.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s || String(rawName || '').replace(/\.[^.]+$/, '');
+  }
   s = s.replace(/^\d{1,3}(?:\.\s*|\s+[-–]\s+|\s*[-–_]\s*(?=[A-Za-z0-9ÄÖÜäöüß]))/, '');
   if (!isDir) s = s.replace(/[-–_]\d{1,2}$/, '');
   s = s.replace(/[_]+/g, ' ');
@@ -9834,6 +10035,10 @@ function dsmShowTileContextMenu(ev, file, isFolder, isAudio) {
   const expHtml = !isRemoteClient()
     ? `<button type="button" class="dsm-ctx-item" onclick="dsmCloseTileContextMenu(); openFolder('${escP}')"><i class="fa-regular fa-folder-open text-amber-500"></i><span>Im Explorer anzeigen</span></button>`
     : '';
+  const isVideoTile = !isFolder && !isAudio && _dsmLooksLikeVideoMedia(file.name || '', file.path || '');
+  const appleCtxHtml = (!isRemoteClient() && (isAudio || (isFolder && !_dsmLooksLikeVideoMedia(file.name || '', file.path || ''))))
+    ? `<button type="button" class="dsm-ctx-item" onclick="dsmCloseTileContextMenu(); dsmOpenAppleMusicExportModal({ ${isFolder ? `folder: '${escP}'` : `paths: ['${escP}']`}, label: '${escName}' })"><i class="fa-brands fa-apple text-blue-500"></i><span>An iTunes / Apple Music senden…</span></button>`
+    : '';
 
   menu.innerHTML = `
     <button type="button" class="dsm-ctx-item is-primary" onclick="dsmCloseTileContextMenu(); dsmOpenCoverSearchModal('${escP}', ${isFolder ? 'true' : 'false'}, '${escName}')">
@@ -9844,6 +10049,7 @@ function dsmShowTileContextMenu(ev, file, isFolder, isAudio) {
       <i class="fa-solid fa-file-image text-emerald-500"></i>
       <span>Lokales Bild zuweisen…</span>
     </button>
+    ${appleCtxHtml}
     ${playHtml}
     ${expHtml}
   `;
@@ -9881,7 +10087,8 @@ function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
   _dsmCoverSearch.targetPath = path;
   _dsmCoverSearch.isDir = Boolean(isDir);
   _dsmCoverSearch.targetName = rawName || path.split('\\').pop() || path;
-  _dsmCoverSearch.folderArtist = _dsmExtractFolderArtist(path, _dsmCoverSearch.isDir);
+  _dsmCoverSearch.isVideo = _dsmLooksLikeVideoMedia(_dsmCoverSearch.targetName, path);
+  _dsmCoverSearch.folderArtist = _dsmCoverSearch.isVideo ? '' : _dsmExtractFolderArtist(path, _dsmCoverSearch.isDir);
   _dsmCoverSearch.artistOnly = '';
   _dsmCoverSearch.dirtyRemoved = false;
   _dsmCoverSearch.selectedUrls = [];
@@ -9897,7 +10104,7 @@ function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
   const smartQ = _dsmBuildSmartCoverQuery(_dsmCoverSearch.targetName, _dsmCoverSearch.isDir, path);
   if (lbl) lbl.textContent = _dsmCoverSearch.targetName;
   if (inp) inp.value = smartQ;
-  if (embWrap) embWrap.classList.toggle('hidden', _dsmCoverSearch.isDir);
+  if (embWrap) embWrap.classList.toggle('hidden', _dsmCoverSearch.isDir || _dsmCoverSearch.isVideo);
   if (chipsBar) {
     const artist = _dsmCoverSearch.folderArtist;
     if (artist) {
@@ -9905,8 +10112,8 @@ function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
       const escQ = escapeJs(smartQ);
       chipsBar.innerHTML = `
         <span class="text-slate-400 mr-1">Schnellsuche:</span>
-        <button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escA}', '${escA}')"><i class="fa-solid fa-user text-blue-500 text-[10px]"></i><span>Nur ${escapeHtml(artist)}</span></button>
-        ${smartQ.toLowerCase() !== artist.toLowerCase() ? `<button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escQ}', '${escA}')"><i class="fa-solid fa-music text-blue-500 text-[10px]"></i><span>${escapeHtml(smartQ)}</span></button>` : ''}
+        <button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escA}', '${escA}')"><i class="fa-solid fa-user text-blue-500 text-[10px]"></i><span class="truncate">Nur ${escapeHtml(artist)}</span></button>
+        ${smartQ.toLowerCase() !== artist.toLowerCase() ? `<button type="button" class="dsm-subchip max-w-[340px]" onclick="dsmQuickCoverQuery('${escQ}', '${escA}')"><i class="fa-solid fa-music text-blue-500 text-[10px]"></i><span class="truncate">${escapeHtml(smartQ)}</span></button>` : ''}
       `;
       chipsBar.classList.remove('hidden');
     } else {
@@ -10009,6 +10216,286 @@ function dsmCloseCoverSearchModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+// ============================================================================
+// V1.9.76: ALBUM / TITEL AN ITUNES / APPLE MUSIC SENDEN (NUR DESKTOP)
+// ============================================================================
+const _dsmAppleExport = {
+  folder: '',
+  paths: [],
+  label: '',
+  inspectData: null,
+  busy: false,
+};
+
+function dsmOpenAppleMusicExportFromBanner() {
+  if (isRemoteClient()) return;
+  const curDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir : '';
+  const allScope = curDir ? _dsmGetFilesInScope(curDir, true) : (state.currentFiles || []);
+  const scopeAudio = allScope.filter(f => f && !f.is_dir && !f._isVirtualFolder && _dsmIsAudioFile(f));
+  const selAudio = scopeAudio.filter(f => state.selectedFilePaths && state.selectedFilePaths.has(f.path));
+  const useSel = selAudio.length > 0 && selAudio.length < scopeAudio.length;
+  const dirLabel = curDir ? (curDir.split('\\').pop() || curDir) : 'Aktuelle Audio-Auswahl';
+  if (useSel) {
+    dsmOpenAppleMusicExportModal({
+      paths: selAudio.map(f => f.path),
+      label: `${dirLabel} (${selAudio.length} ausgewählte Titel)`,
+    });
+  } else if (curDir) {
+    dsmOpenAppleMusicExportModal({
+      folder: curDir,
+      label: dirLabel,
+    });
+  } else {
+    dsmOpenAppleMusicExportModal({
+      paths: scopeAudio.map(f => f.path),
+      label: `${scopeAudio.length} Audio-Titel`,
+    });
+  }
+}
+
+function dsmOpenAppleMusicExportModal(opts = {}) {
+  if (isRemoteClient()) {
+    showToast('Apple Music / iTunes Import ist nur in der Desktop-App verfügbar.', 'info');
+    return;
+  }
+  _dsmAppleExport.folder = opts.folder || '';
+  _dsmAppleExport.paths = Array.isArray(opts.paths) ? opts.paths : [];
+  _dsmAppleExport.label = opts.label || (_dsmAppleExport.folder ? _dsmAppleExport.folder.split('\\').pop() : 'Auswahl');
+  _dsmAppleExport.inspectData = null;
+  _dsmAppleExport.busy = false;
+
+  const modal = document.getElementById('modal-apple-music-export');
+  const srcLbl = document.getElementById('apple-export-source-label');
+  const resBox = document.getElementById('apple-export-result-box');
+  if (!modal) return;
+  if (srcLbl) srcLbl.textContent = _dsmAppleExport.folder || _dsmAppleExport.label || '—';
+  if (resBox) {
+    resBox.classList.add('hidden');
+    resBox.innerHTML = '';
+  }
+  modal.classList.remove('hidden');
+  dsmRefreshAppleMusicInspect();
+}
+
+function dsmCloseAppleMusicExportModal() {
+  if (_dsmAppleExport.busy) return;
+  const modal = document.getElementById('modal-apple-music-export');
+  if (modal) modal.classList.add('hidden');
+}
+
+function dsmUpdateAppleExportButtonState() {
+  const btn = document.getElementById('btn-apple-export-run');
+  const convChk = document.getElementById('apple-export-convert-chk');
+  const d = _dsmAppleExport.inspectData;
+  if (!btn) return;
+  if (!d || !d.found || _dsmAppleExport.busy) {
+    btn.disabled = true;
+    return;
+  }
+  const willConvert = Boolean(convChk && convChk.checked && d.has_ffmpeg);
+  const count = (d.native_count || 0) + (willConvert ? (d.convert_count || 0) : 0);
+  btn.disabled = count <= 0;
+  btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i><span>${count > 0 ? `${count} Titel kopieren` : 'Keine kompatiblen Titel'}</span>`;
+}
+
+async function dsmRefreshAppleMusicInspect() {
+  const dirEl = document.getElementById('apple-export-target-dir');
+  const box = document.getElementById('apple-export-inspect-box');
+  const convWrap = document.getElementById('apple-export-convert-wrap');
+  const convChk = document.getElementById('apple-export-convert-chk');
+  const titleEl = document.getElementById('apple-export-modal-title');
+  const openLbl = document.getElementById('apple-export-open-app-lbl');
+  const launchBtn = document.getElementById('btn-apple-launch-only');
+  const runBtn = document.getElementById('btn-apple-export-run');
+
+  if (runBtn) runBtn.disabled = true;
+  if (box) box.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5 text-blue-500"></i>Prüfe Audiodateien &amp; Apple-Kompatibilität…';
+
+  try {
+    const r = await fetch('/api/apple-music/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: _dsmAppleExport.folder,
+        paths: _dsmAppleExport.paths,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      if (box) box.innerHTML = `<span class="text-rose-500 font-semibold">${escapeHtml((d && d.error) || 'Prüfung fehlgeschlagen.')}</span>`;
+      return;
+    }
+    _dsmAppleExport.inspectData = d;
+    const appName = d.app_name || 'iTunes / Apple Music';
+    if (titleEl) titleEl.textContent = `An ${appName} senden`;
+    if (openLbl) openLbl.textContent = `${appName} nach dem Kopieren direkt öffnen (startet automatischen Import)`;
+    if (launchBtn) launchBtn.innerHTML = `<i class="fa-brands fa-apple"></i><span>${escapeHtml(appName)} öffnen</span>`;
+
+    if (dirEl) {
+      if (d.found && d.target_dir) {
+        dirEl.textContent = d.target_dir;
+        dirEl.classList.remove('text-rose-400');
+      } else {
+        dirEl.innerHTML = '<span class="text-rose-500 font-semibold">Kein „Automatisch zu iTunes / Apple Music hinzufügen“-Ordner gefunden – bitte oben über „Ordner ändern…“ auswählen.</span>';
+      }
+    }
+
+    const fmts = d.format_counts || {};
+    const chipsHtml = Object.keys(fmts).sort().map(ext => {
+      const entry = fmts[ext];
+      if (entry.status === 'native') {
+        return `<span class="dsm-apple-fmt-chip is-native"><i class="fa-solid fa-check"></i>${entry.count}× ${escapeHtml(ext)} (direkt abspielbar)</span>`;
+      }
+      if (entry.status === 'convert') {
+        const dstTag = ext === 'FLAC' ? 'M4A / ALAC' : 'M4A / AAC';
+        return `<span class="dsm-apple-fmt-chip is-convert"><i class="fa-solid fa-arrows-rotate"></i>${entry.count}× ${escapeHtml(ext)} → ${dstTag}</span>`;
+      }
+      return `<span class="dsm-apple-fmt-chip is-unsupported"><i class="fa-solid fa-xmark"></i>${entry.count}× ${escapeHtml(ext)} (nicht abspielbar)</span>`;
+    }).join('');
+
+    const notes = [];
+    if ((d.native_count || 0) > 0 && (d.convert_count || 0) === 0 && (d.unsupported_count || 0) === 0) {
+      notes.push(`<div class="text-emerald-600 dark:text-emerald-400 font-semibold mt-2"><i class="fa-solid fa-circle-check mr-1"></i>Alle ${d.native_count} Titel (${formatBytes(d.total_bytes || 0)}) sind direkt iPhone- &amp; ${escapeHtml(appName)}-kompatibel!</div>`);
+    } else {
+      if ((d.native_count || 0) > 0) {
+        notes.push(`<div class="mt-2"><i class="fa-solid fa-check text-emerald-500 mr-1"></i><strong>${d.native_count} Titel</strong> sind direkt abspielbar (1:1 Kopie).</div>`);
+      }
+      if ((d.convert_count || 0) > 0) {
+        notes.push(`<div class="mt-1"><i class="fa-solid fa-triangle-exclamation text-amber-500 mr-1"></i><strong>${d.convert_count} Titel</strong> sind in ${escapeHtml(appName)} nicht direkt abspielbar${d.has_ffmpeg ? ' und können automatisch nach M4A konvertiert werden.' : ' (FFmpeg nicht gefunden – werden übersprungen).'}</div>`);
+      }
+      if ((d.unsupported_count || 0) > 0) {
+        notes.push(`<div class="mt-1 text-rose-500"><i class="fa-solid fa-circle-xmark mr-1"></i><strong>${d.unsupported_count} Titel</strong> haben ein nicht unterstütztes Format und werden übersprungen.</div>`);
+      }
+    }
+    if ((d.cloud_skipped_count || 0) > 0) {
+      notes.push(`<div class="mt-1 text-sky-500"><i class="fa-solid fa-cloud mr-1"></i>${d.cloud_skipped_count} Titel sind nur in der Cloud (werden nicht automatisch geladen).</div>`);
+    }
+    if ((d.ignored_non_audio || 0) > 0) {
+      notes.push(`<div class="mt-1 text-[11px] text-slate-400">${d.ignored_non_audio} Nicht-Audiodateien (Cover-JPGs, Texte usw.) werden automatisch ignoriert.</div>`);
+    }
+    if (!chipsHtml) {
+      notes.push('<div class="text-rose-500 font-semibold">Keine lokalen Audiodateien in diesem Ordner gefunden.</div>');
+    }
+
+    if (box) {
+      box.innerHTML = `<div class="flex flex-wrap gap-1.5">${chipsHtml}</div>${notes.join('')}`;
+    }
+    if (convWrap) {
+      const showConv = (d.convert_count || 0) > 0;
+      convWrap.classList.toggle('hidden', !showConv);
+      if (convChk) {
+        convChk.disabled = !d.has_ffmpeg;
+        convChk.checked = Boolean(d.has_ffmpeg && showConv);
+      }
+    }
+    dsmUpdateAppleExportButtonState();
+  } catch (e) {
+    if (box) box.innerHTML = `<span class="text-rose-500">Fehler bei der Formatprüfung: ${escapeHtml(e.message || e)}</span>`;
+  }
+}
+
+async function dsmPickAppleMusicTargetFolder() {
+  try {
+    const r = await fetch('/api/apple-music/set-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ browse: true }),
+    });
+    const d = await r.json();
+    if (d && d.cancelled) return;
+    if (!r.ok || !d.ok) {
+      showToast((d && d.error) || 'Ordner konnte nicht gesetzt werden.', 'error');
+      return;
+    }
+    showToast('Import-Ordner gespeichert.', 'success');
+    dsmRefreshAppleMusicInspect();
+  } catch (e) {
+    showToast('Ordnerauswahl fehlgeschlagen: ' + (e.message || e), 'error');
+  }
+}
+
+async function dsmRunAppleMusicExport() {
+  if (_dsmAppleExport.busy) return;
+  const d0 = _dsmAppleExport.inspectData;
+  if (!d0 || !d0.found) return;
+  const convChk = document.getElementById('apple-export-convert-chk');
+  const openChk = document.getElementById('apple-export-open-app-chk');
+  const btn = document.getElementById('btn-apple-export-run');
+  const resBox = document.getElementById('apple-export-result-box');
+
+  _dsmAppleExport.busy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Kopiere &amp; prüfe…</span>';
+  }
+  if (resBox) {
+    resBox.classList.remove('hidden');
+    resBox.className = 'rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-300 p-3 text-xs';
+    resBox.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Dateien werden sicher kopiert (bei FLAC/OGG inkl. M4A-Konvertierung)…';
+  }
+
+  try {
+    const r = await fetch('/api/apple-music/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: _dsmAppleExport.folder,
+        paths: _dsmAppleExport.paths,
+        target_dir: d0.target_dir,
+        convert_incompatible: Boolean(convChk && convChk.checked),
+        open_app: Boolean(openChk && openChk.checked),
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      const msg = (d && d.error) || 'Übertragung fehlgeschlagen.';
+      if (resBox) {
+        resBox.className = 'rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 p-3 text-xs';
+        resBox.innerHTML = `<i class="fa-solid fa-circle-xmark mr-1.5"></i>${escapeHtml(msg)}`;
+      }
+      showToast(msg, 'error');
+      return;
+    }
+    const parts = [];
+    if (d.copied > 0) parts.push(`${d.copied} direkt kopiert`);
+    if (d.converted > 0) parts.push(`${d.converted} nach M4A konvertiert`);
+    if (d.skipped_unsupported > 0) parts.push(`${d.skipped_unsupported} nicht abspielbar übersprungen`);
+    if (d.skipped_cloud > 0) parts.push(`${d.skipped_cloud} Cloud-Dateien übersprungen`);
+    const appNote = d.launched_app
+      ? `${d.app_name || 'iTunes'} wurde gestartet – der Import läuft automatisch.`
+      : `Öffne jetzt ${d.app_name || 'iTunes'}, damit die Titel automatisch importiert und fürs iPhone bereitgestellt werden.`;
+
+    if (resBox) {
+      resBox.className = 'rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 p-3 text-xs space-y-1';
+      resBox.innerHTML = `
+        <div class="font-bold"><i class="fa-solid fa-circle-check mr-1.5"></i>Erfolgreich übertragen: ${escapeHtml(parts.join(' · '))}</div>
+        <div>${escapeHtml(appNote)}</div>
+      `;
+    }
+    showToast(`✓ ${parts.join(' · ')} → ${d.app_name || 'iTunes'}`, 'success');
+  } catch (e) {
+    if (resBox) {
+      resBox.className = 'rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 p-3 text-xs';
+      resBox.innerHTML = `<i class="fa-solid fa-circle-xmark mr-1.5"></i>Fehler: ${escapeHtml(e.message || e)}`;
+    }
+  } finally {
+    _dsmAppleExport.busy = false;
+    dsmUpdateAppleExportButtonState();
+  }
+}
+
+async function dsmLaunchAppleMusicApp() {
+  try {
+    const r = await fetch('/api/apple-music/launch', { method: 'POST' });
+    const d = await r.json();
+    if (r.ok && d.ok) {
+      showToast(`${d.app || 'iTunes'} wird gestartet…`, 'success');
+    } else {
+      showToast((d && d.app) || 'Konnte iTunes / Apple Music nicht starten.', 'info');
+    }
+  } catch (_) {}
+}
+
 function _dsmSyncCoverSearchSelectionUi() {
   const n = _dsmCoverSearch.selectedUrls.length;
   const cnt = document.getElementById('cover-selected-counter');
@@ -10057,6 +10544,7 @@ async function dsmRunCoverSearch(artistFilter = '') {
   const inp = document.getElementById('cover-search-input');
   const box = document.getElementById('cover-search-results');
   if (!inp || !box) return;
+  box.classList.toggle('is-video-posters', Boolean(_dsmCoverSearch.isVideo));
   const q = inp.value.trim();
   if (!q) {
     box.innerHTML = '<div class="text-center text-xs text-slate-400 py-10">Bitte Interpret oder Titel eingeben.</div>';
@@ -10070,6 +10558,7 @@ async function dsmRunCoverSearch(artistFilter = '') {
     const r = await fetch(
       '/api/cover-search?q=' + encodeURIComponent(q)
       + (_dsmCoverSearch.isDir ? '&is_dir=1' : '')
+      + (_dsmCoverSearch.isVideo ? '&media=video' : '')
       + (effArtist ? '&artist=' + encodeURIComponent(effArtist) : '')
     );
     const d = await r.json();
@@ -10147,6 +10636,13 @@ function _dsmRefreshCoverAfterAssign(path, isDir, d, audioState, silentToast = f
   document.querySelectorAll('img.dsm-track-thumb').forEach(img => {
     if ((img.src || '').includes(encodeURIComponent(path))) img.src = freshUrl;
   });
+  if (isDir) {
+    const bannerImg = document.getElementById('dsm-album-banner-img');
+    if (bannerImg) {
+      bannerImg.classList.remove('is-gif');
+      bannerImg.src = freshUrl;
+    }
+  }
   if (state.previewVisible && state.activePreviewPath === path) {
     if (audioState && audioState.wasPlayingSame) _dsmMusic.autoPlayPending = true;
     _dsmMusic.currentPath = '';
@@ -10391,6 +10887,7 @@ function dsmStopImageSlideshow() {
   const pane = document.getElementById('preview-pane');
   if (pane) pane.classList.remove('dsm-slideshow-active', 'dsm-ss-hud-hidden');
   _dsmRefreshOverlayIcons();
+  _dsmVidTvSyncUi();
 }
 
 function dsmToggleImageSlideshow() {
@@ -10723,6 +11220,336 @@ function dsmStopVideoPreview() {
 }
 
 let _dsmLiveVideoState = { path: '', allowCloud: false, duration: 0, startOffset: 0 };
+const _dsmVidTv = {
+  device: null,
+  path: '',
+  state: 'STOPPED',
+  sawPlaying: false,
+  autoNext: true,
+  autoPlayLocal: false,
+  pos: 0,
+  dur: 0,
+  vol: 25,
+  pollTimer: null,
+};
+
+function _dsmGetActiveVideoPlaylist(currentPath = '') {
+  const rows = (typeof dsmGetDisplayRows === 'function' ? dsmGetDisplayRows() : (state.currentFiles || []))
+    .filter(f => f && !f.is_dir && !f._isVirtualFolder && (f.category || '').toLowerCase() === 'video' && !f.is_cloud_placeholder);
+  if (!rows.length) return [];
+  const ticked = rows.filter(f => state.selectedFilePaths && state.selectedFilePaths.has(f.path));
+  if (ticked.length > 0 && (!currentPath || ticked.some(f => f.path === currentPath))) {
+    return ticked;
+  }
+  return rows;
+}
+
+function dsmStartVideoPlaylistPlayback() {
+  const list = _dsmGetActiveVideoPlaylist('');
+  if (!list.length) {
+    showToast('Keine lokal abspielbaren Videos in diesem Ordner gefunden.', 'info');
+    return;
+  }
+  const first = list[0];
+  _dsmVidTv.autoNext = true;
+  if (_dsmVidTv.device) {
+    // TV ist bereits verbunden -> direkt nächste Playlist-Folge auf TV starten!
+    if (!state.previewVisible) togglePreviewPane(true, true);
+    selectPreviewRow(first);
+    setTimeout(() => {
+      if (_dsmVidTv.device) dsmStartVideoOnTv(_dsmVidTv.device.id, _dsmVidTv.device.name, first.path);
+    }, 250);
+  } else {
+    _dsmVidTv.autoPlayLocal = true;
+    if (!state.previewVisible) togglePreviewPane(true, true);
+    selectPreviewRow(first);
+  }
+}
+
+function dsmToggleVideoAutoNext() {
+  _dsmVidTv.autoNext = !_dsmVidTv.autoNext;
+  _dsmVidTvSyncUi();
+}
+
+function dsmVidStep(delta, onTv = false) {
+  const curPath = (onTv ? _dsmVidTv.path : '') || _dsmLiveVideoState.path || state.activePreviewPath || '';
+  const list = _dsmGetActiveVideoPlaylist(curPath);
+  if (!list.length) return false;
+  const idx = list.findIndex(f => f.path === curPath);
+  const nextIdx = (idx >= 0 ? idx : 0) + delta;
+  if (nextIdx < 0 || nextIdx >= list.length) {
+    if (onTv && delta > 0) {
+      showToast('✅ Alle Videos im Ordner wurden auf dem TV abgespielt!', 'success');
+      _dsmVidTvStopPoll();
+      _dsmVidTv.state = 'STOPPED';
+      _dsmVidTvSyncUi();
+    }
+    return false;
+  }
+  const nextFile = list[nextIdx];
+  if (onTv && _dsmVidTv.device) {
+    const devId = _dsmVidTv.device.id;
+    const devName = _dsmVidTv.device.name;
+    _dsmVidTv.path = nextFile.path;
+    selectPreviewRow(nextFile);
+    dsmStartVideoOnTv(devId, devName, nextFile.path);
+  } else {
+    _dsmVidTv.autoPlayLocal = true;
+    selectPreviewRow(nextFile);
+  }
+  return true;
+}
+
+function _dsmVidTvStopPoll() {
+  if (_dsmVidTv.pollTimer) {
+    clearInterval(_dsmVidTv.pollTimer);
+    _dsmVidTv.pollTimer = null;
+  }
+}
+
+function _dsmVidTvSyncUi() {
+  const activeHere = Boolean(_dsmVidTv.device && _dsmVidTv.path && _dsmVidTv.path === _dsmLiveVideoState.path);
+  const btn = document.getElementById('dsm-vid-tv-btn');
+  const overlay = document.getElementById('dsm-vid-tv-overlay');
+  const playOverlay = document.getElementById('dsm-video-play-overlay');
+  const list = _dsmGetActiveVideoPlaylist(_dsmLiveVideoState.path);
+  const curIdx = list.findIndex(f => f.path === _dsmLiveVideoState.path);
+
+  const barAutoBtn = document.getElementById('dsm-vid-bar-autonext');
+  if (barAutoBtn) {
+    barAutoBtn.classList.toggle('is-auto-on', Boolean(_dsmVidTv.autoNext));
+    barAutoBtn.textContent = `⏭ Auto: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}`;
+  }
+  const tvAutoBtn = document.getElementById('dsm-vid-tv-autonext');
+  if (tvAutoBtn) {
+    tvAutoBtn.classList.toggle('is-auto-on', Boolean(_dsmVidTv.autoNext));
+    tvAutoBtn.textContent = `⏭ Auto-Weiter: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}`;
+  }
+
+  if (btn) {
+    btn.classList.toggle('is-connected', activeHere);
+    btn.innerHTML = activeHere
+      ? `<i class="fa-solid fa-tv"></i><span class="truncate max-w-[120px]">${escapeHtml(_dsmVidTv.device.name)}</span>`
+      : `<i class="fa-solid fa-tv"></i><span>TV</span>`;
+  }
+  if (overlay) {
+    overlay.classList.toggle('hidden', !activeHere);
+    if (activeHere) {
+      if (playOverlay) playOverlay.classList.add('hidden');
+      const devLbl = document.getElementById('dsm-vid-tv-dev-name');
+      const idxLbl = document.getElementById('dsm-vid-tv-idx-lbl');
+      const playIco = document.getElementById('dsm-vid-tv-play-icon');
+      const tCur = document.getElementById('dsm-vid-tv-cur');
+      const tDur = document.getElementById('dsm-vid-tv-dur');
+      const rng = document.getElementById('dsm-vid-tv-seek');
+      if (devLbl) devLbl.textContent = _dsmVidTv.device.name;
+      if (idxLbl) {
+        idxLbl.textContent = (list.length > 1 && curIdx >= 0) ? `Folge ${curIdx + 1} / ${list.length}` : '';
+        idxLbl.classList.toggle('hidden', !(list.length > 1 && curIdx >= 0));
+      }
+      const isPaused = _dsmVidTv.state === 'PAUSED_PLAYBACK' || _dsmVidTv.state === 'STOPPED';
+      if (playIco) playIco.className = isPaused ? 'fa-solid fa-play pl-0.5' : 'fa-solid fa-pause';
+      const dur = _dsmVidTv.dur || _dsmLiveVideoState.duration || 0;
+      if (tCur) tCur.textContent = _dsmFmtSec(_dsmVidTv.pos);
+      if (tDur) tDur.textContent = dur > 0 ? _dsmFmtSec(dur) : '--:--';
+      if (rng && dur > 0 && document.activeElement !== rng) {
+        rng.max = Math.floor(dur);
+        rng.value = Math.min(Math.floor(dur), Math.floor(_dsmVidTv.pos));
+      }
+    }
+  }
+}
+
+function _dsmVidTvStartPoll() {
+  _dsmVidTvStopPoll();
+  if (!_dsmVidTv.device) return;
+  _dsmVidTv.pollTimer = setInterval(async () => {
+    if (!_dsmVidTv.device) { _dsmVidTvStopPoll(); return; }
+    try {
+      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(_dsmVidTv.device.id));
+      const d = await r.json();
+      if (!d || !d.ok) return;
+      const st = d.state || 'PLAYING';
+      _dsmVidTv.state = st;
+      if (st === 'PLAYING') _dsmVidTv.sawPlaying = true;
+      if (Number.isFinite(d.position)) _dsmVidTv.pos = d.position;
+      if (Number.isFinite(d.duration) && d.duration > 0) _dsmVidTv.dur = d.duration;
+      _dsmVidTvSyncUi();
+
+      // Folge auf TV beendet -> automatisch nächste Folge im Ordner (oder Auswahl) starten!
+      const nearEnd = (_dsmVidTv.dur > 10 && _dsmVidTv.pos >= _dsmVidTv.dur - 5);
+      if (st === 'STOPPED' && (_dsmVidTv.sawPlaying || nearEnd)) {
+        _dsmVidTv.sawPlaying = false;
+        if (_dsmVidTv.autoNext) {
+          dsmVidStep(1, true);
+        }
+      }
+    } catch (_) {}
+  }, 1500);
+}
+
+async function dsmToggleVideoTvMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const existing = document.getElementById('dsm-vid-tv-menu');
+  if (existing) { existing.remove(); return; }
+
+  const btn = document.getElementById('dsm-vid-tv-btn');
+  if (!btn) return;
+  const menu = document.createElement('div');
+  menu.id = 'dsm-vid-tv-menu';
+  menu.className = 'dsm-dlna-popover';
+  menu.onclick = (e) => e.stopPropagation();
+  menu.innerHTML = `<div class="dsm-dlna-hdr"><span>📺 Video auf TV abspielen</span><button type="button" onclick="dsmRefreshVideoTvList(true)" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div>
+    <div id="dsm-vid-tv-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div></div>`;
+  document.body.appendChild(menu);
+
+  const rect = btn.getBoundingClientRect();
+  const popW = 280;
+  menu.style.position = 'fixed';
+  menu.style.zIndex = '9990';
+  menu.style.width = popW + 'px';
+  menu.style.left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.right - popW)) + 'px';
+  if (rect.top > 220) {
+    menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
+  } else {
+    menu.style.top = (rect.bottom + 8) + 'px';
+  }
+
+  const closeMenu = () => {
+    const m = document.getElementById('dsm-vid-tv-menu');
+    if (m) m.remove();
+    document.removeEventListener('click', closeMenu);
+  };
+  setTimeout(() => document.addEventListener('click', closeMenu), 20);
+
+  await dsmRefreshVideoTvList(false);
+}
+
+async function dsmRefreshVideoTvList(force = true) {
+  const listEl = document.getElementById('dsm-vid-tv-list');
+  if (listEl && force) {
+    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div>';
+  }
+  let tvs = [];
+  try {
+    let r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
+    let d = await r.json();
+    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    if (!tvs.length && !force) {
+      r = await fetch('/api/dlna/devices?refresh=1');
+      d = await r.json();
+      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    }
+  } catch (_) {
+    tvs = [];
+  }
+  if (!listEl) return;
+  let html = '';
+  if (!tvs.length) {
+    html = '<div class="dsm-dlna-empty">Kein DLNA-TV gefunden.<br>TV eingeschaltet &amp; im selben WLAN?</div>';
+  } else {
+    html = tvs.map(dev => {
+      const isCur = _dsmVidTv.device && _dsmVidTv.device.id === dev.id && _dsmVidTv.path === _dsmLiveVideoState.path;
+      return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartVideoOnTv('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')">
+        <i class="fa-solid fa-tv"></i>
+        <div class="dsm-dlna-item-txt">
+          <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
+          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · DLNA</div>
+        </div>
+        ${isCur ? '<i class="fa-solid fa-check text-blue-500"></i>' : ''}
+      </button>`;
+    }).join('');
+  }
+  if (_dsmVidTv.device) {
+    html += `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopVideoOnTv()"><i class="fa-solid fa-plug-circle-xmark"></i><span>TV-Wiedergabe beenden (zurück auf PC)</span></button>`;
+  }
+  listEl.innerHTML = html;
+}
+
+async function dsmStartVideoOnTv(deviceId, deviceName, overridePath = '') {
+  const m = document.getElementById('dsm-vid-tv-menu');
+  if (m) m.remove();
+  const path = overridePath || _dsmLiveVideoState.path;
+  if (!path) return;
+  const vid = document.getElementById('dsm-preview-video');
+  const curPos = overridePath ? 0 : ((_dsmLiveVideoState.startOffset || 0) + (vid && Number.isFinite(vid.currentTime) ? vid.currentTime : 0));
+  if (vid) { try { vid.pause(); } catch (_) {} }
+
+  _dsmVidTv.sawPlaying = false;
+  showToast(`📺 Starte Video auf ${deviceName}…`, 'info');
+  try {
+    const r = await fetch('/api/dlna/play', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_id: deviceId,
+        path,
+        allow_cloud: !!_dsmLiveVideoState.allowCloud,
+        seek_sec: curPos > 2 ? curPos : 0,
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      showToast('📺 Video-Wiedergabe auf TV fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
+      return;
+    }
+    _dsmVidTv.device = { id: deviceId, name: deviceName };
+    _dsmVidTv.path = path;
+    _dsmVidTv.state = 'PLAYING';
+    _dsmVidTv.sawPlaying = false;
+    _dsmVidTv.pos = curPos > 2 ? curPos : 0;
+    _dsmVidTv.dur = overridePath ? 0 : (_dsmLiveVideoState.duration || 0);
+    _dsmVidTvSyncUi();
+    _dsmVidTvStartPoll();
+    showToast(`📺 Video läuft auf ${deviceName}!`, 'success');
+  } catch (_) {
+    showToast('📺 TV-Verbindungsfehler', 'error');
+  }
+}
+
+async function dsmVidTvControl(action, value = null) {
+  if (!_dsmVidTv.device) return;
+  let act = action;
+  if (act === 'toggle') {
+    act = (_dsmVidTv.state === 'PAUSED_PLAYBACK' || _dsmVidTv.state === 'STOPPED') ? 'play' : 'pause';
+  }
+  let val = value;
+  if (act === 'delta') {
+    act = 'seek';
+    val = Math.max(0, (_dsmVidTv.pos || 0) + Number(value || 0));
+  }
+  try {
+    await fetch('/api/dlna/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: act, value: val }),
+    });
+    if (act === 'pause') _dsmVidTv.state = 'PAUSED_PLAYBACK';
+    else if (act === 'play') _dsmVidTv.state = 'PLAYING';
+    else if (act === 'seek' && Number.isFinite(Number(val))) _dsmVidTv.pos = Number(val);
+    _dsmVidTvSyncUi();
+  } catch (_) {}
+}
+
+async function dsmStopVideoOnTv() {
+  const m = document.getElementById('dsm-vid-tv-menu');
+  if (m) m.remove();
+  if (_dsmVidTv.device) {
+    try {
+      await fetch('/api/dlna/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: 'stop' }),
+      });
+    } catch (_) {}
+  }
+  _dsmVidTvStopPoll();
+  _dsmVidTv.device = null;
+  _dsmVidTv.path = '';
+  _dsmVidTv.state = 'STOPPED';
+  _dsmVidTvSyncUi();
+  showToast('TV-Wiedergabe beendet', 'info');
+}
 
 function _dsmFmtSec(s) {
   const sec = Math.max(0, Math.floor(Number(s) || 0));
@@ -10804,6 +11631,15 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
     ? `Klicke auf Play (${extLow.toUpperCase()} · Ton ${probe.acodec.toUpperCase()} → AAC)`
     : `Klicke auf Play, um das ${extLow.toUpperCase()}-Video abzuspielen`;
 
+  const vidPlaylist = _dsmGetActiveVideoPlaylist(path);
+  const autoBarBtnHtml = vidPlaylist.length > 1
+    ? `<button id="dsm-vid-bar-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2 py-0.5 rounded-lg font-semibold text-[11px] shrink-0 transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}" title="Nächstes Video im Ordner automatisch abspielen">⏭ Auto: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}</button>`
+    : '';
+
+  const tvBtnHtml = !isRemoteClient()
+    ? `<button id="dsm-vid-tv-btn" type="button" onclick="dsmToggleVideoTvMenu(event)" class="dsm-vid-tv-btn px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] flex items-center gap-1.5 shrink-0 shadow-sm transition" title="Video direkt auf Samsung Neo QLED / DLNA-TV abspielen"><i class="fa-solid fa-tv"></i><span>TV</span></button>`
+    : '';
+
   const seekBarHtml = (needsTranscode && totalDur > 5) ? `
       <div id="dsm-live-seek-bar" class="w-full flex items-center gap-2 px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shrink-0">
         <button type="button" onclick="dsmJumpLiveVideoDelta(-30)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition" title="30 Sekunden zurück">−30s</button>
@@ -10811,7 +11647,14 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
         <span id="dsm-live-time-cur" class="font-mono text-[10px] text-slate-400 shrink-0">0:00</span>
         <input id="dsm-live-seek-range" type="range" min="0" max="${Math.floor(totalDur)}" value="0" onchange="dsmSeekLiveVideo(this.value)" class="flex-1 accent-blue-500 cursor-pointer" title="Zu beliebiger Stelle im Video springen">
         <span class="font-mono text-[10px] text-slate-400 shrink-0">${_dsmFmtSec(totalDur)}</span>
-      </div>` : '';
+        ${autoBarBtnHtml}
+        ${tvBtnHtml}
+      </div>` : ((tvBtnHtml || autoBarBtnHtml) ? `
+      <div id="dsm-live-seek-bar" class="w-full flex items-center justify-end gap-2 px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shrink-0">
+        <span class="text-[11px] text-slate-400 mr-auto truncate">${escapeHtml(displayName)}</span>
+        ${autoBarBtnHtml}
+        ${tvBtnHtml}
+      </div>` : '');
 
   // Videos NIEMALS automatisch beim Klick auf den Dateinamen starten — Abspielen erfolgt erst per Play in der Vorschau!
   stage.innerHTML = `
@@ -10835,6 +11678,40 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
             <div class="text-[11px] text-slate-400">${escapeHtml(modeHint)}</div>
           </div>
         </div>` : ''}
+        <div id="dsm-vid-tv-overlay" class="hidden absolute inset-0 rounded-lg bg-slate-950/92 backdrop-blur-sm z-20 flex flex-col items-center justify-center p-5 text-center gap-3.5">
+          <div class="w-14 h-14 rounded-2xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center text-2xl">
+            <i class="fa-solid fa-tv"></i>
+          </div>
+          <div class="space-y-0.5 max-w-sm">
+            <div class="text-xs font-semibold text-blue-400 uppercase tracking-wide flex items-center justify-center gap-2">
+              <span>Läuft auf <span id="dsm-vid-tv-dev-name">TV</span></span>
+              <span id="dsm-vid-tv-idx-lbl" class="hidden px-2 py-0.5 rounded-full bg-blue-500/25 text-blue-200 text-[10px] normal-case"></span>
+            </div>
+            <div class="text-sm font-bold text-white truncate">${escapeHtml(displayName)}</div>
+          </div>
+          <div class="w-full max-w-md flex items-center gap-2 text-[11px] text-slate-300">
+            <span id="dsm-vid-tv-cur" class="font-mono text-slate-400 w-12 text-right">0:00</span>
+            <input id="dsm-vid-tv-seek" type="range" min="0" max="${Math.max(1, Math.floor(totalDur))}" value="0" onchange="dsmVidTvControl('seek', this.value)" class="flex-1 accent-blue-500 cursor-pointer">
+            <span id="dsm-vid-tv-dur" class="font-mono text-slate-400 w-12 text-left">${totalDur > 0 ? _dsmFmtSec(totalDur) : '--:--'}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="dsmVidStep(-1, true)" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs flex items-center justify-center" title="Vorheriges Video"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" onclick="dsmVidTvControl('delta', -30)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold">−30s</button>
+            <button type="button" onclick="dsmVidTvControl('toggle')" class="w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-lg shadow-lg flex items-center justify-center"><i id="dsm-vid-tv-play-icon" class="fa-solid fa-pause"></i></button>
+            <button type="button" onclick="dsmVidTvControl('delta', 30)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold">+30s</button>
+            <button type="button" onclick="dsmVidStep(1, true)" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs flex items-center justify-center" title="Nächstes Video"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+            <div class="flex items-center gap-1.5 text-slate-300 text-xs">
+              <i class="fa-solid fa-volume-high text-slate-400"></i>
+              <input type="range" min="0" max="100" value="${_dsmVidTv.vol}" onchange="dsmVidTvControl('volume', this.value); _dsmVidTv.vol=Number(this.value)" class="w-20 accent-blue-500 cursor-pointer" title="TV-Lautstärke">
+            </div>
+            <button id="dsm-vid-tv-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}">⏭ Auto-Weiter: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}</button>
+            <button type="button" onclick="dsmStopVideoOnTv()" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5">
+              <i class="fa-solid fa-stop"></i><span>Auf TV stoppen</span>
+            </button>
+          </div>
+        </div>
       </div>
       ${seekBarHtml}
       <div id="dsm-video-fallback" class="hidden absolute inset-0 bg-slate-950/90 rounded-xl flex flex-col items-center justify-center p-4 text-center space-y-2.5 z-20">
@@ -10857,6 +11734,20 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
       if (allowCloud && fileObj) fileObj.is_cloud_placeholder = false;
     });
     vid.addEventListener('playing', hideStatus);
+    vid.addEventListener('ended', () => {
+      if (_dsmVidTv.autoNext && !(_dsmVidTv.device && _dsmVidTv.path === path)) {
+        dsmVidStep(1, false);
+      }
+    });
+    if (_dsmVidTv.autoPlayLocal) {
+      _dsmVidTv.autoPlayLocal = false;
+      if (needsTranscode) {
+        setTimeout(() => dsmStartTranscodedVideoStream(), 60);
+      } else {
+        vid.autoplay = true;
+        vid.play().catch(() => {});
+      }
+    }
     if (needsTranscode && totalDur > 5) {
       vid.addEventListener('timeupdate', () => {
         const curAbs = (_dsmLiveVideoState.startOffset || 0) + (Number(vid.currentTime) || 0);
@@ -10890,6 +11781,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
     });
   }
   _dsmRefreshOverlayIcons();
+  _dsmVidTvSyncUi();
 }
 
 // ============================================================================

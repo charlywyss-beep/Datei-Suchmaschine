@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.63"
+APP_VERSION = "v1.9.76"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -1251,19 +1251,87 @@ def compute_file_hash(filepath, block_size=65536, partial=False):
     except (PermissionError, OSError):
         return None
 
-def find_duplicates(file_list_or_path, progress_callback=None):
+def _duplicate_media_family(ext_low: str) -> str:
+    if ext_low in {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}:
+        return "audio"
+    if ext_low in {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}:
+        return "video"
+    if ext_low in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic", ".tif", ".tiff"}:
+        return "image"
+    if ext_low in {".doc", ".docx", ".pdf", ".odt", ".rtf"}:
+        return "document"
+    if ext_low in {".xls", ".xlsx", ".ods", ".csv"}:
+        return "spreadsheet"
+    return ext_low or "other"
+
+
+def find_duplicates(file_list_or_path, progress_callback=None, mode="hash"):
     """
     Findet Duplikate entweder aus einer Liste von Dateien oder durch Durchsuchen eines Pfads.
-    Verwendet 2-stufigen Hash:
-    1. Gruppierung nach Dateigröße
-    2. Gruppierung nach erstem 64KB Hash
-    3. Vollständiger SHA-256 Hash für exakte Treffer
+    - mode='hash': 2-stufiger SHA-256 Hash für 100% byte-identische Kopien.
+    - mode='same_name': Gleicher Dateiname (ohne Endung) im selben Ordner & derselben Medienfamilie
+      (z. B. Song.m4a + Song.mp3 — Cover-JPGs werden dabei NIEMALS mit Audio vermischt!).
     """
     if isinstance(file_list_or_path, str):
         # Scan dir
         files = fast_search(file_list_or_path, max_results=10000)
     else:
         files = file_list_or_path
+
+    if mode == "same_name":
+        ext_prio = {".flac": 0, ".m4a": 1, ".wav": 2, ".mp3": 3, ".aac": 4, ".ogg": 5, ".opus": 6, ".wma": 7}
+        name_groups = {}
+        for f in files:
+            p = f.get("path") or ""
+            if not p or f.get("is_dir"):
+                continue
+            bn = os.path.basename(p)
+            stem, ext = os.path.splitext(bn)
+            ext_low = ext.lower()
+            fam = _duplicate_media_family(ext_low)
+            folder_key = os.path.normcase(os.path.dirname(p))
+            stem_key = stem.strip().lower()
+            if not stem_key:
+                continue
+            name_groups.setdefault((folder_key, fam, stem_key), []).append(f)
+
+        duplicate_sets = []
+        group_id = 1
+        total_wasted_bytes = 0
+        for (folder_key, fam, stem_key), members in sorted(name_groups.items(), key=lambda kv: (kv[0][0], kv[0][2])):
+            if len(members) < 2:
+                continue
+            # Bevorzugte Reihenfolge: z. B. FLAC > M4A > WAV > MP3, dann größere Datei zuerst
+            members.sort(key=lambda x: (
+                ext_prio.get(os.path.splitext(x.get("path") or "")[1].lower(), 50),
+                -(x.get("size") or 0),
+                (x.get("name") or "").lower(),
+            ))
+            sizes = [int(m.get("size") or 0) for m in members]
+            wasted = sum(sizes[1:])
+            total_wasted_bytes += wasted
+            exts_label = " / ".join(sorted({(os.path.splitext(m.get("path") or "")[1].lstrip(".").upper() or "?") for m in members}))
+            duplicate_sets.append({
+                "group_id": group_id,
+                "hash": f"name:{fam}:{stem_key}",
+                "mode": "same_name",
+                "file_size": sizes[0],
+                "file_size_formatted": exts_label,
+                "duplicate_count": len(members),
+                "wasted_bytes": wasted,
+                "wasted_formatted": format_size(wasted),
+                "files": members,
+            })
+            group_id += 1
+
+        return {
+            "mode": "same_name",
+            "sets": duplicate_sets,
+            "total_duplicate_files": sum(s["duplicate_count"] for s in duplicate_sets),
+            "total_groups": len(duplicate_sets),
+            "total_wasted_bytes": total_wasted_bytes,
+            "total_wasted_formatted": format_size(total_wasted_bytes),
+        }
 
     # Phase 1: Gruppierung nach Dateigröße (nur Dateien > 0 Bytes)
     size_groups = {}

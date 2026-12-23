@@ -786,28 +786,62 @@
     <!-- ========================================== -->
     <section id="view-duplicates" class="hidden space-y-6">
       <!-- Info Header -->
-      <div class="glass-card rounded-2xl p-6 border border-slate-800/80 bg-slate-900/60 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2">
-            <div class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
-              <i class="fa-solid fa-clone"></i>
+      <div class="glass-card dsm-dup-header rounded-2xl p-5 border border-slate-800/80 bg-slate-900/60 shadow-xl flex flex-col gap-3.5">
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2.5">
+              <div class="dsm-dup-icon w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30 shrink-0">
+                <i class="fa-solid fa-clone"></i>
+              </div>
+              <h2 class="text-lg font-bold text-white">Doppel-Eliminierung &amp; Speicherbereinigung</h2>
             </div>
-            <h2 class="text-lg font-bold text-white">Doppel-Eliminierung &amp; Speicherbereinigung</h2>
+            <p class="text-xs text-slate-400">
+              Erkennt exakte Datei-Kopien anhand des SHA-256 Hashinhalts (100% sicher). Duplikate werden in den Windows-Papierkorb verschoben.
+            </p>
           </div>
-          <p class="text-xs text-slate-400">
-            Erkennt exakte Datei-Kopien anhand des SHA-256 Hashinhalts (100% sicher). Duplikate werden in den Windows-Papierkorb verschoben.
-          </p>
+
+          <!-- Action / Analyse Buttons -->
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" onclick="analyzeDuplicatesFromSearch()" class="dsm-dup-btn-secondary h-9 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-2 shadow-sm transition">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <span>Aktuelle Treffer prüfen</span>
+            </button>
+            <button type="button" onclick="startDuplicateScanFromCurrentPath()" class="dsm-dup-btn-primary h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-sm transition">
+              <i class="fa-solid fa-arrows-rotate"></i>
+              <span>Ordner scannen</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Action / Analyse Buttons -->
-        <div class="flex flex-wrap items-center gap-2">
-          <button onclick="analyzeDuplicatesFromSearch()" class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-violet-600/25 transition">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <span>Aktuelle Treffer prüfen</span>
+        <!-- Aktiver Ordnerpfad (automatisch übernommen, direkt änderbar oder per Ordner-Dialog wählbar) -->
+        <div class="dsm-dup-path-row pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+          <label for="dup-target-dir-input" class="dsm-dup-auto-lbl text-xs font-semibold text-slate-300 flex items-center gap-1.5 shrink-0">
+            <i class="fa-regular fa-folder-open text-blue-500"></i>
+            <span>Prüf-Ordner:</span>
+          </label>
+          <input
+            id="dup-target-dir-input"
+            type="text"
+            class="dsm-dup-path-input flex-1 min-w-[220px] h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 focus:outline-none focus:border-blue-500"
+            placeholder="Ordnerpfad für Duplikat-Prüfung (z. B. C:\Users\01\OneDrive\01_Music)…"
+            onkeydown="if (event.key === 'Enter') startDuplicateScanFromCurrentPath()"
+          >
+          <button type="button" onclick="dsmBrowseDupDir()" class="dsm-dup-pill h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition" title="Anderen Ordner über Windows-Auswahldialog wählen">
+            <i class="fa-solid fa-folder-tree text-amber-500"></i>
+            <span>Ordner ändern…</span>
           </button>
-          <button onclick="startDuplicateScanFromCurrentPath()" class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-amber-600/25 transition">
-            <i class="fa-solid fa-arrows-rotate"></i>
-            <span>Pfad nach Duplikaten scannen</span>
+        </div>
+
+        <!-- Vergleichsmodus: Exakte Kopien (SHA-256) vs. Gleicher Name / anderes Format (z. B. MP3 + M4A) -->
+        <div class="dsm-dup-mode-row flex flex-wrap items-center gap-2 text-xs">
+          <span class="dsm-dup-auto-lbl text-slate-400 font-semibold">Vergleich:</span>
+          <button type="button" id="btn-dup-mode-hash" onclick="dsmSetDupMode('hash')" class="dsm-dup-mode-btn is-active h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-fingerprint"></i>
+            <span>Exakte Kopien (SHA-256)</span>
+          </button>
+          <button type="button" id="btn-dup-mode-name" onclick="dsmSetDupMode('same_name')" class="dsm-dup-mode-btn h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-music"></i>
+            <span>Gleicher Name / anderes Format (z. B. MP3 + M4A)</span>
           </button>
         </div>
       </div>
@@ -815,40 +849,46 @@
       <!-- Duplikat-Statistik-Leiste & Auswahl-Helfer -->
       <div id="dup-stats-bar" class="hidden glass-card rounded-2xl p-4 border border-amber-500/20 bg-amber-950/10 shadow-lg space-y-3">
         <div class="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div class="flex items-center gap-3">
-            <span class="text-amber-300 font-semibold text-sm">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="dsm-dup-stat-groups text-amber-300 font-semibold text-sm">
               <i class="fa-solid fa-triangle-exclamation mr-1"></i>
               <span id="dup-stat-groups">0</span> Duplikat-Gruppen gefunden
             </span>
             <span class="text-slate-500">&bull;</span>
-            <span class="text-slate-300"><span id="dup-stat-total-files">0</span> Dateien betroffen</span>
+            <span class="dsm-dup-stat-files text-slate-300"><span id="dup-stat-total-files">0</span> Dateien betroffen</span>
             <span class="text-slate-500">&bull;</span>
-            <span class="text-emerald-400 font-bold"><span id="dup-stat-wasted">0 MB</span> Speicher freigebbar</span>
+            <span class="dsm-dup-stat-wasted text-emerald-400 font-bold"><span id="dup-stat-wasted">0 MB</span> Speicher freigebbar</span>
           </div>
 
           <!-- Sicheres Löschen Button -->
-          <button id="btn-delete-duplicates" onclick="deleteSelectedDuplicates()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs transition flex items-center gap-2 shadow-md shadow-red-600/30 disabled:opacity-50">
+          <button id="btn-delete-duplicates" onclick="deleteSelectedDuplicates()" class="dsm-dup-btn-danger px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold text-xs transition flex items-center gap-2 shadow-sm disabled:opacity-50">
             <i class="fa-solid fa-trash-can"></i>
             <span>Ausgewählte Duplikate in Papierkorb werfen</span>
           </button>
         </div>
 
         <!-- Schnell-Auswahlhilfen -->
-        <div class="pt-2 border-t border-amber-500/20 flex flex-wrap items-center gap-2 text-xs">
-          <span class="text-slate-400 font-medium">Auto-Auswahl:</span>
-          <button onclick="autoSelectDuplicates('keep_oldest')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+        <div class="dsm-dup-auto-row pt-2.5 border-t border-amber-500/20 flex flex-wrap items-center gap-2 text-xs">
+          <span class="dsm-dup-auto-lbl text-slate-400 font-semibold">Auto-Auswahl:</span>
+          <button onclick="autoSelectDuplicates('keep_oldest')" class="dsm-dup-pill px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
             Älteste behalten (Neuere löschen)
           </button>
-          <button onclick="autoSelectDuplicates('keep_newest')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <button onclick="autoSelectDuplicates('keep_newest')" class="dsm-dup-pill px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
             Neueste behalten (Ältere löschen)
           </button>
-          <button onclick="autoSelectDuplicates('keep_onedrive')" class="px-2.5 py-1 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800 transition">
+          <button onclick="autoSelectDuplicates('keep_onedrive')" class="dsm-dup-pill dsm-dup-pill-sky px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800 font-medium transition">
             <i class="fa-solid fa-cloud text-sky-400 mr-1"></i> OneDrive-Kopien bevorzugen
           </button>
-          <button onclick="autoSelectDuplicates('select_copy_names')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
-            Namen mit "(1)" / "Kopie" markieren
+          <button onclick="autoSelectDuplicates('select_copy_names')" class="dsm-dup-pill px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
+            Namen mit „(1)“ / „-1“ / „Kopie“ markieren
           </button>
-          <button onclick="autoSelectDuplicates('none')" class="px-2 py-1 rounded-lg text-slate-400 hover:text-white transition">
+          <button id="btn-dup-keep-m4a" onclick="autoSelectDuplicates('keep_m4a')" class="hidden dsm-dup-pill dsm-dup-pill-sky px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800 font-semibold transition">
+            <i class="fa-solid fa-check mr-1"></i> M4A behalten (MP3 löschen)
+          </button>
+          <button id="btn-dup-keep-mp3" onclick="autoSelectDuplicates('keep_mp3')" class="hidden dsm-dup-pill px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
+            MP3 behalten (M4A löschen)
+          </button>
+          <button onclick="autoSelectDuplicates('none')" class="dsm-dup-pill-ghost px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white font-medium transition">
             Alle abwählen
           </button>
         </div>
@@ -893,8 +933,12 @@
               <p id="rename-studio-subtitle" class="text-xs text-slate-400">Dateinamen nach flexiblen Regeln strukturiert anpassen mit Live-Vorschau vor dem Speichern.</p>
             </div>
           </div>
-          <div class="text-xs text-slate-400">
-            <span id="rename-selected-count" class="font-bold text-indigo-400">0</span> <span id="rename-selected-noun">Dateien</span> im Studio geladen
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            <span id="rename-active-dir-badge" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] font-mono text-slate-300 max-w-[420px]">
+              <i class="fa-regular fa-folder-open text-blue-500 shrink-0"></i>
+              <span id="rename-active-dir-label" class="truncate">—</span>
+            </span>
+            <span><span id="rename-selected-count" class="font-bold text-indigo-400">0</span> <span id="rename-selected-noun">Dateien</span> im Studio geladen</span>
           </div>
         </div>
 
@@ -2179,6 +2223,73 @@
           <button type="button" onclick="dsmCloseCoverSearchModal()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Abbrechen</button>
           <button type="button" id="btn-apply-covers" onclick="dsmApplySelectedCovers()" disabled class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
             <i class="fa-solid fa-check"></i><span>Übernehmen</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Album / Titel an Apple Music / iTunes senden (nur Desktop — mit automatischer Formatprüfung) -->
+  <div id="modal-apple-music-export" class="hidden fixed inset-0 z-[9996] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="if (event.target === this) dsmCloseAppleMusicExportModal()">
+    <div class="dsm-apple-modal w-full max-w-xl max-h-[90dvh] rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+      <div class="dsm-apple-modal-hdr flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-brands fa-apple text-blue-500 text-base"></i>
+            <span id="apple-export-modal-title">An iTunes / Apple Music senden</span>
+          </h3>
+          <p id="apple-export-source-label" class="text-[11px] text-slate-400 truncate mt-0.5">—</p>
+        </div>
+        <button type="button" onclick="dsmCloseAppleMusicExportModal()" class="w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0" title="Schließen">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
+        <!-- Zielordner -->
+        <div class="dsm-apple-card rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Automatischer Import-Ordner</span>
+            <button type="button" onclick="dsmPickAppleMusicTargetFolder()" class="dsm-apple-btn-sec h-7 px-2.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5">
+              <i class="fa-regular fa-folder-open text-amber-500"></i><span>Ordner ändern…</span>
+            </button>
+          </div>
+          <div id="apple-export-target-dir" class="text-xs font-mono text-slate-200 break-all">Suche Import-Ordner…</div>
+          <p class="text-[11px] text-slate-400 mt-1.5">Originale bleiben unverändert im Quellordner – es werden nur kompatible Kopien in den automatischen Import-Ordner gelegt.</p>
+        </div>
+
+        <!-- Automatische Formatprüfung -->
+        <div class="dsm-apple-card rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <div class="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">Automatische Format- &amp; Kompatibilitätsprüfung</div>
+          <div id="apple-export-inspect-box" class="text-xs text-slate-300">
+            <i class="fa-solid fa-spinner fa-spin mr-1.5 text-blue-500"></i>Prüfe Audiodateien &amp; Formate…
+          </div>
+        </div>
+
+        <!-- Optionen -->
+        <div id="apple-export-options" class="space-y-2">
+          <label id="apple-export-convert-wrap" class="hidden flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
+            <input id="apple-export-convert-chk" type="checkbox" checked onchange="dsmUpdateAppleExportButtonState()" class="mt-0.5 rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+            <span><strong>Nicht direkt abspielbare Formate (FLAC / OGG / WMA) automatisch konvertieren</strong><br><span class="text-[11px] text-slate-400">FLAC → Apple Lossless (.m4a, verlustfrei), OGG/WMA → AAC (.m4a) inkl. Tags &amp; Cover</span></span>
+          </label>
+          <label class="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
+            <input id="apple-export-open-app-chk" type="checkbox" checked class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+            <span id="apple-export-open-app-lbl">iTunes / Apple Music nach dem Kopieren direkt öffnen (startet Import)</span>
+          </label>
+        </div>
+
+        <!-- Ergebnis-Banner -->
+        <div id="apple-export-result-box" class="hidden rounded-xl border p-3 text-xs"></div>
+      </div>
+
+      <div class="dsm-apple-modal-ftr px-4 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" id="btn-apple-launch-only" onclick="dsmLaunchAppleMusicApp()" class="dsm-apple-btn-sec h-8 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5">
+          <i class="fa-brands fa-apple"></i><span>iTunes öffnen</span>
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="dsmCloseAppleMusicExportModal()" class="dsm-apple-btn-sec h-8 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Schließen</button>
+          <button type="button" id="btn-apple-export-run" onclick="dsmRunAppleMusicExport()" disabled class="h-8 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition inline-flex items-center gap-1.5">
+            <i class="fa-solid fa-paper-plane"></i><span>In Mediathek kopieren</span>
           </button>
         </div>
       </div>
