@@ -1000,14 +1000,13 @@ html.light #btn-delete-selected i {
   --sticky-table-top: 126px;
 }
 
-#results-toolbar {
-  position: -webkit-sticky !important;
-  position: sticky !important;
-  top: 68px;
-  z-index: 30 !important;
-  background-color: #0f172a !important;
-  border-color: #334155 !important;
-  box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.45) !important;
+#results-toolbar {
+  position: relative !important;
+  top: auto !important;
+  z-index: 15 !important;
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.35) !important;
 }
 
 #view-table-wrapper {
@@ -2135,6 +2134,43 @@ html.light .dsm-explorer-bar {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
 }
 
+/* Desktop: Ordner-Navigationsleiste + Unterordner-Chips + Vorschau/Ansicht-Switch beim Scrollen immer oben sichtbar */
+@media (min-width: 1024px) and (pointer: fine) {
+  #dsm-results-sticky-nav {
+    position: -webkit-sticky;
+    position: sticky;
+    top: var(--sticky-table-top, 122px);
+    z-index: 25;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    margin-top: -6px;
+    background: rgba(15, 23, 42, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  html.light #dsm-results-sticky-nav {
+    background: rgba(248, 250, 252, 0.96);
+  }
+  #dsm-results-sticky-nav #explorer-subfolders-row {
+    max-height: 168px;
+    overflow-y: auto;
+  }
+}
+.dsm-subchip-more {
+  border-style: dashed !important;
+  font-weight: 600;
+  color: #93c5fd !important;
+}
+html.light .dsm-subchip-more {
+  background: #f8fafc !important;
+  border-color: #94a3b8 !important;
+  color: #2563eb !important;
+}
+html.light .dsm-subchip-more:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+
 .dsm-nav-arrow {
   width: 32px;
   height: 32px;
@@ -2489,6 +2525,19 @@ html.light #preview-pane.dsm-fullscreen.dsm-img-fs {
   gap: 8px;
   transition: opacity 0.25s ease;
 }
+html:has(#preview-pane.dsm-fullscreen),
+body:has(#preview-pane.dsm-fullscreen) {
+  overflow: hidden !important;
+}
+@media (min-width: 900px) and (min-height: 561px) {
+  #preview-pane.dsm-fullscreen .dsm-float-btns {
+    top: 24px;
+    right: 32px;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-card {
+    overflow: hidden;
+  }
+}
 #preview-pane.dsm-ss-hud-hidden .dsm-float-btns,
 #preview-pane.dsm-ss-hud-hidden .dsm-side-arrow,
 #preview-pane.dsm-ss-hud-hidden .dsm-ss-bar {
@@ -2759,10 +2808,35 @@ html.light .dsm-mp-btn.on {
   width: 100%;
   max-width: 440px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
+}
+.dsm-mp-extras-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dsm-mp-extras-toggles {
+  width: 100%;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+html.light .dsm-mp-extras-toggles {
+  border-top-color: #e2e8f0;
+}
+#preview-pane.dsm-fullscreen .dsm-mp-extras-toggles {
+  margin-top: 22px;
+  padding-top: 16px;
 }
 .dsm-mp-mini {
   height: 29px;
@@ -2840,7 +2914,7 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
 #preview-pane.dsm-fullscreen .dsm-mp-extras { grid-column: 2; grid-row: 5; max-width: none; }
 
 /* Musik-Player Vollbild im Hochformat (iPhone/Smartphone): großes Cover oben, Bedienung sauber darunter! */
-@media (max-width: 768px) {
+@media (max-width: 540px) {
   #preview-pane.dsm-fullscreen .dsm-mp-card {
     display: flex !important;
     flex-direction: column !important;
@@ -2851,10 +2925,10 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     overflow-y: auto !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
-    width: min(76vw, 310px) !important;
-    height: min(76vw, 310px) !important;
-    max-width: 310px !important;
-    max-height: 310px !important;
+    width: min(78vw, 320px) !important;
+    height: min(78vw, 320px) !important;
+    max-width: 320px !important;
+    max-height: 320px !important;
     aspect-ratio: 1 / 1 !important;
     flex: 0 0 auto !important;
   }
@@ -2870,16 +2944,92 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
   }
 }
 
-/* Musik-Player Vollbild im Querformat (iPhone/iPad Landscape): maximales Cover über volle Bildschirmhöhe! */
+/* Musik-Player Vollbild im Hochformat auf iPad / Tablet (744px–1024px Portrait): Bildschirm voll ausnutzen! */
+@media (min-width: 541px) and (max-width: 1100px) and (orientation: portrait) {
+  #preview-pane.dsm-fullscreen .dsm-mp-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 22px !important;
+    padding: max(68px, calc(env(safe-area-inset-top) + 54px)) 32px max(34px, calc(env(safe-area-inset-bottom) + 24px)) 32px !important;
+    overflow-y: auto !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
+    width: min(82vw, 56dvh, 660px) !important;
+    height: min(82vw, 56dvh, 660px) !important;
+    max-width: 660px !important;
+    max-height: 56dvh !important;
+    aspect-ratio: 1 / 1 !important;
+    flex: 0 0 auto !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-img,
+  #preview-pane.dsm-fullscreen .dsm-mp-cover-gif {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    border-radius: 18px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-meta,
+  #preview-pane.dsm-fullscreen .dsm-mp-progress,
+  #preview-pane.dsm-fullscreen .dsm-mp-controls,
+  #preview-pane.dsm-fullscreen .dsm-mp-extras {
+    width: 100% !important;
+    max-width: min(84vw, 620px) !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-title {
+    font-size: 28px !important;
+    line-height: 1.22 !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-sub {
+    font-size: 16px !important;
+    gap: 10px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-track-badge {
+    font-size: 13.5px !important;
+    padding: 3px 12px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-times {
+    font-size: 14px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-controls {
+    gap: 20px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-btn {
+    width: 54px !important;
+    height: 54px !important;
+    font-size: 17px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-play {
+    width: 76px !important;
+    height: 76px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-mini {
+    height: 38px !important;
+    padding: 0 15px !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+    gap: 6px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-circle-btn {
+    width: 46px !important;
+    height: 46px !important;
+  }
+}
+
+/* Musik-Player Vollbild im Querformat (iPhone Landscape): maximales Cover über volle Bildschirmhöhe + kompakte rechte Spalte! */
 @media (max-height: 560px) and (orientation: landscape) {
   #preview-pane.dsm-fullscreen #preview-pane-stage {
     padding: 0 !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-card {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 44%) !important;
-    column-gap: 18px !important;
-    row-gap: 8px !important;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 46%) !important;
+    column-gap: 16px !important;
+    row-gap: 6px !important;
     padding: 6px max(12px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)) !important;
+    overflow: hidden !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
     height: calc(100dvh - 12px) !important;
@@ -2896,13 +3046,32 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     border-radius: 10px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-title {
-    font-size: 18px !important;
-    padding-right: 44px;
-    padding-left: 44px;
+    font-size: 16.5px !important;
+    line-height: 1.2 !important;
+    padding-right: 42px;
+    padding-left: 42px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-btn {
+    width: 38px !important;
+    height: 38px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-play {
-    width: 52px !important;
-    height: 52px !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-mini {
+    height: 27px !important;
+    padding: 0 7px !important;
+    font-size: 11px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-extras-toggles {
+    margin-top: 8px !important;
+    padding-top: 7px !important;
+    gap: 5px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-float-btns {
     top: 8px !important;
@@ -3055,6 +3224,709 @@ html.light #view-grid-wrapper .glass-card.ring-2 {
   background: #ffffff;
   object-fit: contain;
   padding: 2px;
+}
+
+/* ============================================================================
+   V1.9.44: COVER-WALL KACHELANSICHT (PLAYER-MODUS FÜR IPAD, IPHONE & DESKTOP)
+   ============================================================================ */
+.dsm-cover-grid:not(.hidden) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .dsm-cover-grid:not(.hidden) {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+}
+@media (max-width: 540px) {
+  .dsm-cover-grid:not(.hidden) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+.dsm-cover-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #1e293b;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.24);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.dsm-cover-tile:hover {
+  transform: translateY(-2px);
+  border-color: #3b82f6;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.22);
+}
+.dsm-cover-tile.is-active {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px #2563eb, 0 8px 20px rgba(37, 99, 235, 0.28) !important;
+}
+html.light .dsm-cover-tile {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+html.light .dsm-cover-tile:hover {
+  border-color: #2563eb !important;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.14) !important;
+}
+html.light .dsm-cover-tile.is-active {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px #2563eb, 0 8px 22px rgba(37, 99, 235, 0.24) !important;
+}
+html.light .dsm-cover-tile.is-active .dsm-tile-title {
+  color: #1d4ed8 !important;
+}
+.dsm-cover-tile.is-active .dsm-tile-title {
+  color: #93c5fd;
+}
+.seven-parity-table tbody tr.active-preview-row {
+  background-color: rgba(37, 99, 235, 0.22) !important;
+  box-shadow: inset 3px 0 0 #3b82f6 !important;
+}
+html.light .seven-parity-table tbody tr.active-preview-row {
+  background-color: #dbeafe !important;
+  box-shadow: inset 3px 0 0 #2563eb !important;
+}
+html.light .seven-parity-table tbody tr.active-preview-row td {
+  color: #0f172a !important;
+  font-weight: 600;
+}
+.dsm-tile-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: #0f172a;
+}
+html.light .dsm-tile-art {
+  background: #f1f5f9;
+}
+.dsm-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.22s ease;
+}
+.dsm-tile-img.is-gif {
+  object-fit: cover;
+}
+.dsm-cover-tile:hover .dsm-tile-img {
+  transform: scale(1.035);
+}
+.dsm-tile-icon-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dsm-tile-cloud-dot {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #7dd3fc;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+}
+.dsm-tile-count {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+.dsm-tile-play-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.9) !important;
+  background: #2563eb !important;
+  color: #ffffff !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+  z-index: 3;
+}
+.dsm-tile-play-btn .fa-play {
+  margin-left: 2px;
+}
+.dsm-tile-play-btn:hover {
+  background: #1d4ed8 !important;
+  transform: scale(1.08);
+}
+.dsm-tile-play-btn:active {
+  transform: scale(0.94);
+}
+@media (max-width: 540px) {
+  .dsm-tile-play-btn {
+    width: 38px;
+    height: 38px;
+    right: 8px;
+    bottom: 8px;
+    font-size: 14px;
+  }
+}
+.dsm-tile-caption {
+  padding: 8px 10px 9px;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+}
+.dsm-tile-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.28;
+  color: #f8fafc;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  width: 100%;
+}
+html.light .dsm-tile-title {
+  color: #0f172a !important;
+}
+
+/* ============================================================================
+   V1.9.45: PERSISTENTER MINI-PLAYER (MUSIK LÄUFT BEIM STÖBERN WEITER)
+   ============================================================================ */
+body.has-mini-player {
+  padding-bottom: 78px;
+}
+.dsm-mini-player {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(calc(100vw - 20px), 620px);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px 9px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(71, 85, 105, 0.85);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.48);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+html.light .dsm-mini-player {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
+}
+.dsm-mini-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.dsm-mini-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.3);
+}
+.dsm-mini-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dsm-mini-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsm-mini-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.light .dsm-mini-title {
+  color: #0f172a !important;
+}
+html.light .dsm-mini-sub {
+  color: #64748b !important;
+}
+.dsm-mini-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.dsm-mini-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.1s ease;
+}
+.dsm-mini-btn:active { transform: scale(0.92); }
+.dsm-mini-btn.is-play {
+  width: 38px;
+  height: 38px;
+  border: none !important;
+  background: #2563eb !important;
+  color: #ffffff !important;
+  font-size: 13px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+}
+.dsm-mini-btn.is-play:hover { background: #1d4ed8 !important; }
+.dsm-mini-btn.is-stop {
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+}
+html.light .dsm-mini-btn:not(.is-play) {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-mini-btn.is-stop {
+  color: #e11d48 !important;
+  border-color: #fecdd3 !important;
+}
+.dsm-mini-prog-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(148, 163, 184, 0.22);
+}
+.dsm-mini-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: #2563eb;
+  transition: width 0.25s linear;
+}
+
+/* ============================================================================
+   V1.9.54: DLNA TV-CAST POPOVER (DESKTOP -> SAMSUNG QLED)
+   ============================================================================ */
+.dsm-dlna-popover {
+  position: fixed;
+  z-index: 9998;
+  border-radius: 12px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.5);
+  overflow: hidden;
+  color: #f8fafc;
+}
+html.light .dsm-dlna-popover {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16) !important;
+  color: #0f172a !important;
+}
+.dsm-dlna-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+html.light .dsm-dlna-hdr {
+  border-bottom-color: #e2e8f0;
+  color: #0f172a;
+}
+.dsm-dlna-hdr button {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+}
+.dsm-dlna-hdr button:hover {
+  border-color: #2563eb;
+  color: #2563eb;
+}
+.dsm-dlna-list {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dsm-dlna-empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+.dsm-dlna-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.dsm-dlna-item:hover {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(59, 130, 246, 0.4);
+}
+.dsm-dlna-item.is-active {
+  background: rgba(37, 99, 235, 0.18);
+  border-color: #3b82f6;
+}
+html.light .dsm-dlna-item.is-active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.dsm-dlna-item.is-stop {
+  margin-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 0 0 8px 8px;
+  color: #f43f5e;
+  font-weight: 600;
+}
+.dsm-dlna-item-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dsm-dlna-item-name {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsm-dlna-item-sub {
+  font-size: 10.5px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============================================================================
+   V1.9.56: KACHEL-KONTEXTMENÜ & COVER-SUCHE-MODAL (LIGHT-FLUENT & DARK)
+   ============================================================================ */
+.dsm-tile-ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  border-radius: 11px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.52);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+html.light .dsm-tile-ctx-menu {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16) !important;
+}
+.dsm-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.dsm-ctx-item:hover {
+  background: rgba(37, 99, 235, 0.18);
+}
+html.light .dsm-ctx-item {
+  color: #0f172a !important;
+}
+html.light .dsm-ctx-item:hover {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+}
+html.light #btn-preview-cover-search {
+  background-color: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html.light #btn-preview-cover-search:hover {
+  background-color: #dbeafe !important;
+  border-color: #2563eb !important;
+}
+html.light .dsm-cover-modal {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-cover-modal-hdr,
+html.light .dsm-cover-modal-ftr,
+html.light .dsm-cover-modal .border-slate-800,
+html.light .dsm-cover-modal .border-slate-800\/80 {
+  border-color: #e2e8f0 !important;
+}
+html.light .dsm-cover-modal h3 {
+  color: #0f172a !important;
+}
+html.light .dsm-cover-modal #cover-search-input {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-cover-modal #cover-search-input:focus {
+  border-color: #2563eb !important;
+}
+html.light .dsm-cover-modal .dsm-btn-local-cover {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-cover-modal .dsm-btn-local-cover:hover {
+  background: #f8fafc !important;
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+}
+html.light .dsm-cover-modal label {
+  color: #334155 !important;
+}
+.dsm-cov-pick {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(51, 65, 85, 0.75);
+  background: #1e293b;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+.dsm-cov-pick:hover {
+  border-color: #3b82f6;
+  transform: translateY(-2px);
+}
+.dsm-cov-pick.is-picked {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+html.light .dsm-cov-pick {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .dsm-cov-pick.is-picked {
+  background: #eff6ff !important;
+}
+.dsm-cov-pick-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #0f172a;
+  overflow: hidden;
+}
+.dsm-cov-pick-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.dsm-cov-pick-num {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.45);
+}
+.dsm-cov-pick-meta {
+  padding: 6px 8px 7px;
+}
+.dsm-cov-pick-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsm-cov-pick-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.light .dsm-cov-pick-title {
+  color: #0f172a !important;
+}
+html.light .dsm-cov-pick-sub {
+  color: #64748b !important;
+}
+.dsm-cur-cov-card {
+  width: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.dsm-cur-cov-thumb {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 10px;
+  overflow: visible;
+  border: 1.5px solid #334155;
+  background: #0f172a;
+}
+.dsm-cur-cov-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+.dsm-cur-cov-idx {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dsm-cur-cov-del {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  border: 2px solid #0f172a;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+.dsm-cur-cov-del:hover {
+  background: #dc2626;
+  transform: scale(1.1);
+}
+.dsm-cur-cov-lbl {
+  width: 100%;
+  font-size: 10px;
+  color: #94a3b8;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.light #cover-current-strip {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+html.light .dsm-cur-cov-hdr {
+  color: #0f172a !important;
+}
+html.light .dsm-cur-cov-thumb {
+  border-color: #cbd5e1 !important;
+  background: #ffffff !important;
+}
+html.light .dsm-cur-cov-del {
+  border-color: #ffffff !important;
+}
+html.light .dsm-cur-cov-lbl {
+  color: #475569 !important;
 }
 
 /* Kompakte Vorschau-Höhe (nur benötigte Höhe bei Ordner/Text/Leer; volle Media-Höhe bei Audio/Foto/Video/PDF) */
@@ -3947,18 +4819,67 @@ html.light #btn-remote-hard-reload i {
     background-color: #f1f5f9 !important;
   }
   #preview-pane:not(.hidden) #preview-pane-meta {
-    width: 260px !important;
-    max-width: 36vw !important;
+    width: 215px !important;
+    max-width: 28vw !important;
     flex-shrink: 0 !important;
     border-top: none !important;
     border-left: 1px solid rgba(51, 65, 85, 0.7) !important;
     background-color: #1e293b !important;
     overflow-y: auto !important;
-    padding: 10px !important;
+    padding: 8px 10px !important;
     display: flex !important;
     flex-direction: column !important;
     justify-content: space-between !important;
   }
+  /* Audioplayer im Querformat (nicht Vollbild): 2 Spalten (links großes Cover, rechts alle Buttons komplett sichtbar!) */
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-card {
+    display: grid !important;
+    grid-template-columns: minmax(140px, 37%) minmax(0, 1fr) !important;
+    grid-template-rows: 1fr auto auto auto auto 1fr !important;
+    column-gap: 14px !important;
+    row-gap: 5px !important;
+    padding: 4px 8px !important;
+    align-items: center !important;
+    overflow: hidden !important;
+  }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-card > .dsm-mp-cover-wrap,
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-card > .dsm-mp-extras {
+    margin: 0 !important;
+  }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-cover-wrap {
+    grid-column: 1 !important;
+    grid-row: 1 / 7 !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-cover-img,
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-cover-gif {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+  }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-meta { grid-column: 2; grid-row: 2; gap: 2px; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-title {
+    font-size: 14.5px !important;
+    line-height: 1.18 !important;
+    padding: 0 36px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-sub { font-size: 11px !important; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-progress { grid-column: 2; grid-row: 3; max-width: none; gap: 2px; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-controls { grid-column: 2; grid-row: 4; gap: 8px; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-btn { width: 34px !important; height: 34px !important; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-play { width: 44px !important; height: 44px !important; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-extras { grid-column: 2; grid-row: 5; max-width: none; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-mini { height: 25px !important; padding: 0 7px !important; font-size: 10.5px !important; }
+  #preview-pane:not(.dsm-fullscreen):not(.hidden) .dsm-mp-extras-toggles { margin-top: 6px !important; padding-top: 6px !important; gap: 5px !important; }
   html.light #preview-pane:not(.hidden) #preview-pane-meta {
     background-color: #ffffff !important;
     border-left-color: #cbd5e1 !important;

@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v1.9.42"
+APP_VERSION = "v1.9.63"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -3664,6 +3664,53 @@ def browse_folder_dialog(initial_dir: str = "") -> str:
     except Exception as exc:
         logger.warning("Ordnerauswahl fehlgeschlagen: %s", exc)
     return ""
+
+
+def browse_image_files_dialog(initial_dir: str = "", max_files: int = 3) -> list:
+    """Öffnet den nativen Windows-Dateiauswahl-Dialog direkt im Titel-Ordner (bis 3 Bilddateien)."""
+    if os.name != "nt":
+        return []
+    init_dir = resolve_german_alias_path(initial_dir or "")
+    if not init_dir or not os.path.isdir(init_dir):
+        init_dir = os.path.expanduser("~")
+    init_escaped = init_dir.replace("'", "''")
+    ps_script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
+        "$f = New-Object System.Windows.Forms.OpenFileDialog; "
+        "$f.Title = 'Cover-Bilddatei(en) wählen (bis zu 3 Stk.)'; "
+        "$f.Filter = 'Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp)|*.jpg;*.jpeg;*.png;*.webp;*.bmp|Alle Dateien (*.*)|*.*'; "
+        "$f.Multiselect = $true; "
+        f"if (Test-Path -LiteralPath '{init_escaped}') {{ $f.InitialDirectory = '{init_escaped}' }}; "
+        "$owner = New-Object System.Windows.Forms.Form; "
+        "$owner.TopMost = $true; $owner.StartPosition = 'Manual'; $owner.Location = New-Object System.Drawing.Point(-32000,-32000); "
+        "if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { "
+        "  foreach ($p in $f.FileNames) { [Console]::Out.WriteLine($p) } "
+        "}; "
+        "$owner.Dispose()"
+    )
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=flags,
+            timeout=180,
+        )
+        picked = []
+        for line in (res.stdout or "").splitlines():
+            p = line.strip()
+            if p and os.path.isfile(p):
+                picked.append(os.path.normpath(p))
+            if len(picked) >= max_files:
+                break
+        return picked
+    except Exception as exc:
+        logger.warning("Bilddatei-Auswahl fehlgeschlagen: %s", exc)
+    return []
 
 
 def copy_or_move_files(

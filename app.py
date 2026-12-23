@@ -1968,6 +1968,7 @@ def _norm_cover_key(s: str) -> str:
 
 def _sort_cover_images(imgs: list, folder_name: str = "", track_stem: str = "") -> list:
     """Sortiert Cover-Bilder intelligent: exakter/präfix Trackname, Ordnername, Front/Cover zuerst, Back/Inlay/Disc danach."""
+    import re
     fn_low = (folder_name or "").strip().lower()
     fn_norm = _norm_cover_key(folder_name)
     ts_low = (track_stem or "").strip().lower()
@@ -1978,23 +1979,111 @@ def _sort_cover_images(imgs: list, folder_name: str = "", track_stem: str = "") 
     def _score(p: str):
         bn = os.path.splitext(os.path.basename(p))[0].strip().lower()
         bn_norm = _norm_cover_key(bn)
+        is_sidecar_extra = bool(re.search(r"\s*-\s*cover\s+\d+$", bn))
         if ts_low and (bn == ts_low or (ts_norm and bn_norm == ts_norm)):
             rank = 0
         elif ts_norm and len(ts_norm) >= 6 and (bn_norm.startswith(ts_norm) or ts_norm.startswith(bn_norm)):
             rank = 1
         elif fn_low and (bn == fn_low or (fn_norm and bn_norm == fn_norm)):
             rank = 2
-        elif any(k in bn for k in front_keys) and not any(k in bn for k in back_keys):
+        elif not is_sidecar_extra and any(k in bn for k in front_keys) and not any(k in bn for k in back_keys):
             rank = 3
         elif fn_norm and (fn_norm in bn_norm or bn_norm in fn_norm) and not any(k in bn for k in back_keys):
             rank = 4
-        elif not any(k in bn for k in back_keys):
+        elif not is_sidecar_extra and not any(k in bn for k in back_keys):
             rank = 5
         else:
             rank = 6
         return (rank, bn)
 
     return sorted(imgs, key=_score)
+
+
+def _extract_leading_track_num(stem: str) -> str:
+    import re
+    m = re.match(r"^\s*(\d{1,3})(?=\s*[-–_.\s])", stem or "")
+    return m.group(1).lstrip("0") or "0" if m else ""
+
+
+def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: str) -> list:
+    """Filtert in Sampler-/Hits-Ordnern fremde Song-/Künstler-JPGs heraus, behält aber Track-eigene & Album-Cover."""
+    import re
+    if not imgs:
+        return []
+    track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
+    stem = os.path.splitext(os.path.basename(track_path))[0]
+    ts_norm = _norm_cover_key(stem)
+    fn_norm = _norm_cover_key(track_dir_name)
+    cur_tnum = _extract_leading_track_num(stem)
+
+    audio_exts = {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+    other_track_norms = []
+    other_artists = set()
+    cur_artist = _norm_cover_key(stem.split(" - ", 1)[0]) if " - " in stem else ""
+    try:
+        cur_abs = os.path.normcase(os.path.abspath(track_path))
+        for entry in os.scandir(track_dir):
+            if not entry.is_file():
+                continue
+            if os.path.splitext(entry.name)[1].lower() not in audio_exts:
+                continue
+            if os.path.normcase(os.path.abspath(entry.path)) == cur_abs:
+                continue
+            ostem = os.path.splitext(entry.name)[0]
+            on = _norm_cover_key(ostem)
+            if len(on) >= 5:
+                other_track_norms.append(on)
+            if " - " in ostem:
+                oa = _norm_cover_key(ostem.split(" - ", 1)[0])
+                if len(oa) >= 4 and oa != cur_artist:
+                    other_artists.add(oa)
+    except Exception:
+        pass
+
+    filtered = []
+    for img_p in _sort_cover_images(imgs, folder_name=track_dir_name, track_stem=stem):
+        img_stem = os.path.splitext(os.path.basename(img_p))[0]
+        bn_norm = _norm_cover_key(img_stem)
+        img_artist = _norm_cover_key(img_stem.split(" - ", 1)[0]) if " - " in img_stem else ""
+        img_tnum = _extract_leading_track_num(img_stem)
+
+        # 1) Exaktes oder Sidecar-Cover genau DIESES Tracks -> immer behalten!
+        is_this_track = bool(
+            ts_norm and len(ts_norm) >= 5 and (
+                bn_norm == ts_norm
+                or bn_norm.startswith(ts_norm + " ")
+                or (len(bn_norm) >= 6 and ts_norm.startswith(bn_norm))
+            )
+        )
+        if is_this_track:
+            filtered.append(img_p)
+            continue
+
+        # 2) Gehört das Bild eindeutig zu einem ANDEREN Track im selben Ordner? -> strikt ausschließen!
+        belongs_to_other_track = any(
+            bn_norm == on
+            or bn_norm.startswith(on + " ")
+            or (len(bn_norm) >= 8 and on.startswith(bn_norm))
+            for on in other_track_norms
+        )
+        # Zusätzlicher Schutz: fremde Track-Nummer (z. B. 107-leony... bei 212-lizot...) oder fremdes "... - Cover 2/3"
+        is_other_sidecar = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower())) and (not fn_norm or not bn_norm.startswith(fn_norm))
+        is_other_track_num = bool(img_tnum and cur_tnum and img_tnum != cur_tnum)
+        if belongs_to_other_track or is_other_sidecar or is_other_track_num:
+            continue
+
+        # 3) Ordner-/Album-Cover behalten
+        is_exact_folder_art = bool(fn_norm and (bn_norm == fn_norm or bn_norm.startswith(fn_norm + " ") or fn_norm.startswith(bn_norm) and len(bn_norm) >= 6))
+        if is_exact_folder_art:
+            filtered.append(img_p)
+            continue
+
+        # 4) Fremden Künstler ausschließen
+        if img_artist and img_artist in other_artists and img_artist != cur_artist:
+            continue
+
+        filtered.append(img_p)
+    return filtered
 
 
 def _list_dir_cover_images(folder_path: str) -> list:
@@ -2013,12 +2102,15 @@ def _list_dir_cover_images(folder_path: str) -> list:
     return _sort_cover_images(imgs, folder_name=os.path.basename(folder_path.rstrip("\\/")))
 
 
-def _find_folder_image_file(folder_path: str, track_stem: str = ""):
-    """Findet das beste Cover-Bild (Trackname, Ordnername, Front/Cover/Folder oder erstes Bild) im Ordner."""
+def _find_folder_image_file(folder_path: str, track_stem: str = "", track_path: str = ""):
+    """Findet das beste Cover-Bild (Trackname, Ordnername, Front/Cover/Folder oder erstes Album-Bild) im Ordner."""
     imgs = _list_dir_cover_images(folder_path)
     if not imgs:
         return None
-    ordered = _sort_cover_images(imgs, folder_name=os.path.basename(folder_path.rstrip("\\/")), track_stem=track_stem)
+    if track_path:
+        ordered = _filter_dir_cover_images_for_track(imgs, folder_path, track_path)
+    else:
+        ordered = _sort_cover_images(imgs, folder_name=os.path.basename(folder_path.rstrip("\\/")), track_stem=track_stem)
     return ordered[0] if ordered else None
 
 
@@ -2043,7 +2135,7 @@ def api_audio_cover():
         return ("", 204)
     stem = os.path.splitext(os.path.basename(path))[0]
     track_dir = os.path.dirname(path)
-    img_file = _find_folder_image_file(track_dir, track_stem=stem)
+    img_file = _find_folder_image_file(track_dir, track_stem=stem, track_path=path)
     if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
         img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
     if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
@@ -2059,7 +2151,7 @@ def api_audio_covers():
     import urllib.parse
 
     path = (request.args.get("path") or "").strip()
-    if not path or not os.path.isfile(path):
+    if not path or not os.path.exists(path):
         return jsonify({"covers": []})
 
     covers = []
@@ -2099,9 +2191,16 @@ def api_audio_covers():
         covers.append({
             "url": "/api/preview?path=" + urllib.parse.quote(fp),
             "label": label,
+            "file_path": fp,
+            "is_embedded": False,
         })
 
-    # 1) Eingebettetes Cover aus MP3/FLAC (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
+    if os.path.isdir(path):
+        for img_p in _list_dir_cover_images(path):
+            _add_file_cover(img_p)
+        return jsonify({"covers": covers})
+
+    # 1) Eingebettetes Cover aus MP3/FLAC/M4A (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
     if not file_service.is_cloud_placeholder_or_stream(path):
         try:
             emb_data, _ = _extract_embedded_cover_bytes(path)
@@ -2109,61 +2208,18 @@ def api_audio_covers():
                 seen_hashes.add(_hash_bytes(emb_data))
                 covers.append({
                     "url": "/api/audio-cover?path=" + urllib.parse.quote(path) + "&embedded=1",
-                    "label": "Album-Cover",
+                    "label": "Eingebettet in Datei",
+                    "file_path": "",
+                    "is_embedded": True,
                 })
         except Exception:
             pass
 
     track_dir = os.path.dirname(path)
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
-    stem = os.path.splitext(os.path.basename(path))[0]
-    ts_norm = _norm_cover_key(stem)
-    fn_norm = _norm_cover_key(track_dir_name)
 
-    # Andere Audio-Dateinamen & Künstler-Präfixe im selben Ordner sammeln, damit in Sampler-/Hits-Ordnern
-    # keine fremden Song-JPGs (z. B. anderes Lied oder anderer Interpret) in den Cover-Wechsel gemischt werden!
-    audio_exts = {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}
-    other_track_norms = []
-    other_artists = set()
-    cur_artist = _norm_cover_key(stem.split(" - ", 1)[0]) if " - " in stem else ""
-    try:
-        cur_abs = os.path.normcase(os.path.abspath(path))
-        for entry in os.scandir(track_dir):
-            if not entry.is_file():
-                continue
-            if os.path.splitext(entry.name)[1].lower() not in audio_exts:
-                continue
-            if os.path.normcase(os.path.abspath(entry.path)) == cur_abs:
-                continue
-            ostem = os.path.splitext(entry.name)[0]
-            on = _norm_cover_key(ostem)
-            if len(on) >= 6:
-                other_track_norms.append(on)
-            if " - " in ostem:
-                oa = _norm_cover_key(ostem.split(" - ", 1)[0])
-                if len(oa) >= 4 and oa != cur_artist:
-                    other_artists.add(oa)
-    except Exception:
-        pass
-
-    # 2) Bilder direkt im Ordner des Titels (fremde Song-/Künstler-Cover ausfiltern!)
-    for img_p in _sort_cover_images(_list_dir_cover_images(track_dir), folder_name=track_dir_name, track_stem=stem):
-        img_stem = os.path.splitext(os.path.basename(img_p))[0]
-        bn_norm = _norm_cover_key(img_stem)
-        img_artist = _norm_cover_key(img_stem.split(" - ", 1)[0]) if " - " in img_stem else ""
-        is_this_track = bool(
-            (ts_norm and len(ts_norm) >= 6 and (bn_norm == ts_norm or bn_norm.startswith(ts_norm) or ts_norm.startswith(bn_norm)))
-            or (cur_artist and img_artist and img_artist == cur_artist)
-        )
-        is_exact_folder_art = bool(fn_norm and bn_norm == fn_norm)
-        if not is_this_track and not is_exact_folder_art:
-            belongs_to_other_track = any(
-                bn_norm == on or bn_norm.startswith(on) or (len(bn_norm) >= 8 and on.startswith(bn_norm))
-                for on in other_track_norms
-            )
-            belongs_to_other_artist = bool(img_artist and img_artist in other_artists)
-            if belongs_to_other_track or belongs_to_other_artist:
-                continue
+    # 2) Bilder direkt im Ordner des Titels (fremde Song-/Künstler-Cover strikt ausfiltern!)
+    for img_p in _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, path):
         _add_file_cover(img_p)
 
     # 3) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): auch Bilder des Eltern-Albumordners!
@@ -2200,6 +2256,13 @@ def _clean_tv_album_title(name: str) -> str:
     return s
 
 
+def _clean_tv_track_title(name: str) -> str:
+    import re
+    base = os.path.splitext(os.path.basename(name or ""))[0].strip()
+    stripped = re.sub(r"^\d{1,3}(?:\.\s*|\s+[-–]\s+|\s*[-–_]\s*(?=[A-Za-z0-9ÄÖÜäöüß]))", "", base).strip()
+    return stripped or base
+
+
 def _load_tv_cover_pil_image(audio_path: str):
     """Lädt das primäre Cover (eingebettet oder Ordner-Bild) als PIL-Image + Cache-Signatur."""
     from io import BytesIO
@@ -2219,7 +2282,7 @@ def _load_tv_cover_pil_image(audio_path: str):
     # 2) Ordner-Cover (auch Elternordner bei CD1/Disc1)
     stem = os.path.splitext(os.path.basename(audio_path))[0]
     track_dir = os.path.dirname(audio_path)
-    img_file = _find_folder_image_file(track_dir, track_stem=stem)
+    img_file = _find_folder_image_file(track_dir, track_stem=stem, track_path=audio_path)
     if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
         img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
     if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
@@ -2333,7 +2396,7 @@ def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
     font_title = _load_font([r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\arialbd.ttf"], 66)
     font_album = _load_font([r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\arial.ttf"], 40)
 
-    raw_title = os.path.splitext(os.path.basename(audio_path))[0]
+    raw_title = _clean_tv_track_title(audio_path)
     raw_album = os.path.basename(os.path.dirname(audio_path).rstrip("\\/"))
     album_text = _clean_tv_album_title(raw_album)
 
@@ -2410,7 +2473,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False):
 
     cover_img, cover_sig = _load_tv_cover_pil_image(audio_path)
     st = os.stat(audio_path)
-    key_raw = f"v3|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|{cover_sig}"
+    key_raw = f"v4|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|{cover_sig}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
 
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
@@ -2539,6 +2602,1436 @@ def api_airplay_tv_prepare():
         daemon=True,
     ).start()
     return jsonify({"ok": True})
+
+
+# ============================================================================
+# DLNA / UPnP TV-CAST (PC -> Samsung Neo QLED & DLNA MediaRenderer im LAN)
+# ============================================================================
+_DLNA_CACHE = {"ts": 0.0, "devices": {}}
+_DLNA_LOCK = threading.Lock()
+
+
+def _dlna_hms_to_sec(hms: str) -> int:
+    try:
+        parts = (hms or "").strip().split(":")
+        if len(parts) == 3:
+            return int(float(parts[0])) * 3600 + int(float(parts[1])) * 60 + int(float(parts[2]))
+    except Exception:
+        pass
+    return 0
+
+
+def _dlna_sec_to_hms(sec: float) -> str:
+    s = max(0, int(sec or 0))
+    h = s // 3600
+    m = (s % 3600) // 60
+    r = s % 60
+    return f"{h:02d}:{m:02d}:{r:02d}"
+
+
+def _dlna_discover_devices(force_refresh: bool = False):
+    """Findet DLNA/UPnP MediaRenderer (z. B. Samsung QLED) über SSDP auf der LAN-Schnittstelle."""
+    import hashlib
+    import re
+    import socket
+    import time
+    import urllib.parse
+    import urllib.request
+    import xml.etree.ElementTree as ET
+
+    now = time.time()
+    with _DLNA_LOCK:
+        if not force_refresh and _DLNA_CACHE["devices"] and (now - _DLNA_CACHE["ts"]) < 25.0:
+            return list(_DLNA_CACHE["devices"].values())
+
+    local_ip = file_service.get_local_ip() if hasattr(file_service, "get_local_ip") else ""
+    if not local_ip:
+        try:
+            s0 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s0.connect(("8.8.8.8", 80))
+            local_ip = s0.getsockname()[0]
+            s0.close()
+        except Exception:
+            local_ip = ""
+
+    locs = {}
+    for st in ("urn:schemas-upnp-org:device:MediaRenderer:1", "urn:schemas-upnp-org:service:AVTransport:1"):
+        msg = (
+            "M-SEARCH * HTTP/1.1\r\n"
+            "HOST: 239.255.255.250:1900\r\n"
+            'MAN: "ssdp:discover"\r\n'
+            "MX: 2\r\n"
+            f"ST: {st}\r\n"
+            "\r\n"
+        ).encode("utf-8")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock.settimeout(1.8)
+        try:
+            if local_ip and local_ip != "127.0.0.1":
+                sock.bind((local_ip, 0))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local_ip))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            sock.sendto(msg, ("239.255.255.250", 1900))
+            while True:
+                data, addr = sock.recvfrom(65535)
+                txt = data.decode("utf-8", "replace")
+                m = re.search(r"(?i)^LOCATION:\s*(\S+)", txt, re.M)
+                if m:
+                    locs.setdefault(m.group(1).strip(), addr[0])
+        except socket.timeout:
+            pass
+        except Exception:
+            pass
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    devices = {}
+    ns = {"u": "urn:schemas-upnp-org:device-1-0"}
+    for loc, ip in sorted(locs.items()):
+        try:
+            req = urllib.request.Request(loc, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+            xml_raw = urllib.request.urlopen(req, timeout=2.5).read()
+            root = ET.fromstring(xml_raw)
+            parsed = urllib.parse.urlparse(loc)
+            base_url = f"{parsed.scheme}://{parsed.netloc}"
+            av_ctrl = ""
+            av_type = ""
+            rc_ctrl = ""
+            rc_type = ""
+            for sv in root.findall(".//u:service", namespaces=ns):
+                st_val = (sv.findtext("u:serviceType", default="", namespaces=ns) or "").strip()
+                cu_val = (sv.findtext("u:controlURL", default="", namespaces=ns) or "").strip()
+                if not cu_val:
+                    continue
+                full_cu = urllib.parse.urljoin(base_url + "/", cu_val)
+                if "AVTransport" in st_val and not av_ctrl:
+                    av_ctrl = full_cu
+                    av_type = st_val
+                elif "RenderingControl" in st_val and not rc_ctrl:
+                    rc_ctrl = full_cu
+                    rc_type = st_val
+            if not av_ctrl:
+                continue
+            name = (root.findtext(".//u:friendlyName", default="", namespaces=ns) or ip).strip()
+            model = (root.findtext(".//u:modelName", default="", namespaces=ns) or "").strip()
+            mfr = (root.findtext(".//u:manufacturer", default="", namespaces=ns) or "").strip()
+            dev_id = hashlib.md5(loc.encode("utf-8")).hexdigest()[:10]
+            devices[dev_id] = {
+                "id": dev_id,
+                "name": name,
+                "model": model,
+                "manufacturer": mfr,
+                "ip": ip,
+                "location": loc,
+                "av_control": av_ctrl,
+                "av_type": av_type,
+                "rc_control": rc_ctrl,
+                "rc_type": rc_type,
+            }
+        except Exception:
+            continue
+
+    with _DLNA_LOCK:
+        _DLNA_CACHE["ts"] = time.time()
+        _DLNA_CACHE["devices"] = devices
+        return list(devices.values())
+
+
+# ============================================================================
+# GOOGLE CAST V2 (PC -> Samsung Q-Series Soundbar / Chromecast Audio im LAN)
+# ============================================================================
+_CAST_CACHE = {"ts": 0.0, "devices": {}}
+_CAST_SESSIONS = {}
+_CAST_LOCK = threading.Lock()
+
+
+def _cast_encode_varint(val: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = val & 0x7F
+        val >>= 7
+        if val:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def _cast_encode_msg(source_id: str, dest_id: str, namespace: str, payload_obj: dict) -> bytes:
+    import json
+    import struct
+
+    def _sfield(fno: int, txt: str) -> bytes:
+        raw = txt.encode("utf-8")
+        return _cast_encode_varint((fno << 3) | 2) + _cast_encode_varint(len(raw)) + raw
+
+    def _ifield(fno: int, val: int) -> bytes:
+        return _cast_encode_varint((fno << 3) | 0) + _cast_encode_varint(val)
+
+    payload_str = json.dumps(payload_obj, separators=(",", ":"))
+    msg = (
+        _ifield(1, 0)
+        + _sfield(2, source_id)
+        + _sfield(3, dest_id)
+        + _sfield(4, namespace)
+        + _ifield(5, 0)
+        + _sfield(6, payload_str)
+    )
+    return struct.pack(">I", len(msg)) + msg
+
+
+def _cast_decode_msg(buf: bytes) -> dict:
+    pos = 0
+    n = len(buf)
+    res = {}
+    while pos < n:
+        tag = 0
+        shift = 0
+        while pos < n:
+            b = buf[pos]
+            pos += 1
+            tag |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                break
+            shift += 7
+        fno = tag >> 3
+        wire = tag & 7
+        if wire == 0:
+            val = 0
+            shift = 0
+            while pos < n:
+                b = buf[pos]
+                pos += 1
+                val |= (b & 0x7F) << shift
+                if not (b & 0x80):
+                    break
+                shift += 7
+            res[fno] = val
+        elif wire == 2:
+            ln = 0
+            shift = 0
+            while pos < n:
+                b = buf[pos]
+                pos += 1
+                ln |= (b & 0x7F) << shift
+                if not (b & 0x80):
+                    break
+                shift += 7
+            res[fno] = buf[pos:pos + ln]
+            pos += ln
+        else:
+            break
+    return {
+        "source_id": res.get(2, b"").decode("utf-8", "replace") if isinstance(res.get(2), bytes) else "",
+        "dest_id": res.get(3, b"").decode("utf-8", "replace") if isinstance(res.get(3), bytes) else "",
+        "namespace": res.get(4, b"").decode("utf-8", "replace") if isinstance(res.get(4), bytes) else "",
+        "payload": res.get(6, b"").decode("utf-8", "replace") if isinstance(res.get(6), bytes) else "",
+    }
+
+
+def _cast_discover_devices(force_refresh: bool = False):
+    """Findet Google Cast / Chromecast-Geräte (z. B. Samsung Q-Series Soundbar) per mDNS (_googlecast._tcp.local)."""
+    import hashlib
+    import socket
+    import struct
+    import time
+
+    now = time.time()
+    with _CAST_LOCK:
+        if not force_refresh and _CAST_CACHE["devices"] and (now - _CAST_CACHE["ts"]) < 25.0:
+            return list(_CAST_CACHE["devices"].values())
+
+    local_ip = file_service.get_local_ip() if hasattr(file_service, "get_local_ip") else ""
+
+    def _read_dns_name(pkt: bytes, off: int):
+        labels = []
+        jumped = False
+        orig_next = off
+        seen_offs = set()
+        while off < len(pkt):
+            if off in seen_offs:
+                break
+            seen_offs.add(off)
+            ln = pkt[off]
+            if ln == 0:
+                off += 1
+                if not jumped:
+                    orig_next = off
+                break
+            if (ln & 0xC0) == 0xC0:
+                if off + 1 >= len(pkt):
+                    break
+                ptr = ((ln & 0x3F) << 8) | pkt[off + 1]
+                if not jumped:
+                    orig_next = off + 2
+                jumped = True
+                off = ptr
+            else:
+                off += 1
+                labels.append(pkt[off:off + ln].decode("utf-8", "replace"))
+                off += ln
+        return ".".join(labels), orig_next
+
+    qname = b"".join(bytes([len(p)]) + p.encode("utf-8") for p in "_googlecast._tcp.local".split(".")) + b"\x00"
+    query = struct.pack(">HHHHHH", 0, 0, 1, 0, 0, 0) + qname + struct.pack(">HH", 12, 1)
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.settimeout(1.8)
+    found_by_ip = {}
+    try:
+        if local_ip and local_ip != "127.0.0.1":
+            sock.bind((local_ip, 0))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local_ip))
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        sock.sendto(query, ("224.0.0.251", 5353))
+        t_end = time.time() + 1.8
+        while time.time() < t_end:
+            try:
+                pkt, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                break
+            if len(pkt) < 12:
+                continue
+            qdcount, ancount, nscount, arcount = struct.unpack(">HHHH", pkt[4:12])
+            off = 12
+            for _ in range(qdcount):
+                _, off = _read_dns_name(pkt, off)
+                off += 4
+            txt_map = {}
+            srv_port = 8009
+            is_gcast = False
+            ip_val = addr[0]
+            for _ in range(ancount + nscount + arcount):
+                if off >= len(pkt):
+                    break
+                rname, off = _read_dns_name(pkt, off)
+                if off + 10 > len(pkt):
+                    break
+                rtype, _rclass, _ttl, rdlen = struct.unpack(">HHIH", pkt[off:off + 10])
+                off += 10
+                rdata = pkt[off:off + rdlen]
+                off += rdlen
+                if "_googlecast._tcp" in rname.lower():
+                    is_gcast = True
+                if rtype == 16 and rdlen > 0:  # TXT
+                    p = 0
+                    while p < len(rdata):
+                        tlen = rdata[p]
+                        p += 1
+                        entry = rdata[p:p + tlen].decode("utf-8", "replace")
+                        p += tlen
+                        if "=" in entry:
+                            k, v = entry.split("=", 1)
+                            txt_map[k] = v
+                elif rtype == 33 and rdlen >= 6:  # SRV
+                    _prio, _wt, port = struct.unpack(">HHH", rdata[:6])
+                    if port:
+                        srv_port = port
+                elif rtype == 1 and rdlen == 4:  # A
+                    ip_val = socket.inet_ntoa(rdata)
+            if is_gcast and (txt_map.get("fn") or txt_map.get("md")):
+                rec = found_by_ip.setdefault(ip_val, {"ip": ip_val, "port": srv_port, "txt": {}})
+                rec["port"] = srv_port or rec["port"]
+                rec["txt"].update(txt_map)
+    except Exception:
+        pass
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+    devices = {}
+    for ip_val, rec in sorted(found_by_ip.items()):
+        txt = rec["txt"]
+        port = rec["port"] or 8009
+        name = (txt.get("fn") or txt.get("md") or ip_val).strip()
+        model = (txt.get("md") or "").strip()
+        ca = int(txt.get("ca") or 0) if str(txt.get("ca") or "").isdigit() else 0
+        is_speaker = (ca & 1) == 0 or ("soundbar" in name.lower())
+        dev_id = "cast_" + hashlib.md5(f"{ip_val}:{port}".encode("utf-8")).hexdigest()[:10]
+        devices[dev_id] = {
+            "id": dev_id,
+            "protocol": "cast",
+            "kind": "speaker" if is_speaker else "tv",
+            "name": name,
+            "model": model,
+            "ip": ip_val,
+            "port": port,
+            "has_volume": True,
+        }
+
+    with _CAST_LOCK:
+        _CAST_CACHE["ts"] = time.time()
+        _CAST_CACHE["devices"] = devices
+        return list(devices.values())
+
+
+class _CastSession:
+    """Persistente CastV2 TLS-Sitzung (inkl. Heartbeat-PONG) für direkte Soundbar-/Chromecast-Wiedergabe."""
+
+    def __init__(self, ip: str, port: int = 8009):
+        self.ip = ip
+        self.port = port
+        self.sock = None
+        self.lock = threading.Lock()
+        self.req_id = 1
+        self.running = False
+        self.transport_id = ""
+        self.session_id = ""
+        self.media_session_id = None
+        self.player_state = "IDLE"
+        self.idle_reason = ""
+        self.current_time = 0.0
+        self.duration = 0.0
+        self.volume = None
+        self.last_status_ts = 0.0
+        self.connected_transports = set()
+        self._event = threading.Event()
+
+    def ensure_connected(self):
+        with self.lock:
+            if self.sock and self.running:
+                return True
+        self.close()
+        import socket
+        import ssl
+
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        raw = socket.create_connection((self.ip, self.port), timeout=4.0)
+        sock = ctx.wrap_socket(raw)
+        sock.settimeout(12.0)
+        with self.lock:
+            self.sock = sock
+            self.running = True
+            self.connected_transports = set()
+        self._send("receiver-0", "urn:x-cast:com.google.cast.tp.connection", {"type": "CONNECT"})
+        threading.Thread(target=self._reader_loop, daemon=True).start()
+        self._send("receiver-0", "urn:x-cast:com.google.cast.receiver", {"type": "GET_STATUS", "requestId": self._next_req()})
+        return True
+
+    def _next_req(self) -> int:
+        with self.lock:
+            self.req_id += 1
+            return self.req_id
+
+    def _send(self, dest_id: str, namespace: str, payload: dict):
+        raw = _cast_encode_msg("sender-0", dest_id, namespace, payload)
+        with self.lock:
+            if not self.sock:
+                raise RuntimeError("Cast socket not connected")
+            self.sock.sendall(raw)
+
+    def _recv_exact(self, sock, n: int) -> bytes:
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                raise EOFError("Cast socket closed")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _reader_loop(self):
+        import json
+        import socket
+        import struct
+        import time
+
+        while True:
+            with self.lock:
+                sock = self.sock
+                active = self.running
+            if not active or not sock:
+                break
+            try:
+                hdr = self._recv_exact(sock, 4)
+                ln = struct.unpack(">I", hdr)[0]
+                if ln <= 0 or ln > 2 * 1024 * 1024:
+                    break
+                body = self._recv_exact(sock, ln)
+                msg = _cast_decode_msg(body)
+                ns = msg.get("namespace") or ""
+                if ns == "urn:x-cast:com.google.cast.tp.heartbeat":
+                    try:
+                        p = json.loads(msg.get("payload") or "{}")
+                        if p.get("type") == "PING":
+                            self._send("receiver-0", ns, {"type": "PONG"})
+                    except Exception:
+                        pass
+                elif ns == "urn:x-cast:com.google.cast.receiver":
+                    try:
+                        p = json.loads(msg.get("payload") or "{}")
+                        if p.get("type") == "RECEIVER_STATUS":
+                            st = p.get("status") or {}
+                            vol = st.get("volume") or {}
+                            if isinstance(vol.get("level"), (int, float)):
+                                self.volume = max(0, min(100, int(round(vol["level"] * 100))))
+                            apps = st.get("applications") or []
+                            found_app = None
+                            for a in apps:
+                                if a.get("appId") == "CC1AD845":
+                                    found_app = a
+                                    break
+                            if found_app:
+                                self.transport_id = found_app.get("transportId") or ""
+                                self.session_id = found_app.get("sessionId") or ""
+                            else:
+                                self.transport_id = ""
+                                self.session_id = ""
+                                self.media_session_id = None
+                            self._event.set()
+                    except Exception:
+                        pass
+                elif ns == "urn:x-cast:com.google.cast.media":
+                    try:
+                        p = json.loads(msg.get("payload") or "{}")
+                        if p.get("type") == "MEDIA_STATUS":
+                            statuses = p.get("status") or []
+                            if statuses:
+                                ms = statuses[0]
+                                self.media_session_id = ms.get("mediaSessionId", self.media_session_id)
+                                self.player_state = ms.get("playerState") or self.player_state
+                                self.idle_reason = ms.get("idleReason") or ""
+                                if isinstance(ms.get("currentTime"), (int, float)):
+                                    self.current_time = float(ms["currentTime"])
+                                    self.last_status_ts = time.time()
+                                media = ms.get("media") or {}
+                                if isinstance(media.get("duration"), (int, float)) and media["duration"] > 0:
+                                    self.duration = float(media["duration"])
+                            self._event.set()
+                    except Exception:
+                        pass
+            except socket.timeout:
+                try:
+                    self._send("receiver-0", "urn:x-cast:com.google.cast.tp.heartbeat", {"type": "PING"})
+                except Exception:
+                    break
+            except Exception:
+                break
+        self.close()
+
+    def _ensure_media_app(self) -> str:
+        import time
+
+        self.ensure_connected()
+        if not self.transport_id:
+            self._event.clear()
+            self._send("receiver-0", "urn:x-cast:com.google.cast.receiver", {"type": "GET_STATUS", "requestId": self._next_req()})
+            self._event.wait(1.0)
+        if not self.transport_id:
+            self._event.clear()
+            self._send("receiver-0", "urn:x-cast:com.google.cast.receiver", {"type": "LAUNCH", "appId": "CC1AD845", "requestId": self._next_req()})
+            deadline = time.time() + 7.0
+            while not self.transport_id and time.time() < deadline:
+                self._event.clear()
+                self._event.wait(0.5)
+        if not self.transport_id:
+            raise RuntimeError("Default Media Receiver konnte auf der Soundbar nicht gestartet werden")
+        if self.transport_id not in self.connected_transports:
+            self._send(self.transport_id, "urn:x-cast:com.google.cast.tp.connection", {"type": "CONNECT"})
+            self.connected_transports.add(self.transport_id)
+        return self.transport_id
+
+    def load_audio(self, stream_url: str, mime: str, title: str, album: str, cover_url: str = "", seek_sec: float = 0.0):
+        import time
+
+        tid = self._ensure_media_app()
+        meta = {"metadataType": 3, "title": title, "albumName": album}
+        if cover_url:
+            meta["images"] = [{"url": cover_url}]
+        self.player_state = "BUFFERING"
+        self.idle_reason = ""
+        self.current_time = float(seek_sec or 0.0)
+        self.duration = 0.0
+        self.last_status_ts = time.time()
+        self._event.clear()
+        self._send(tid, "urn:x-cast:com.google.cast.media", {
+            "type": "LOAD",
+            "requestId": self._next_req(),
+            "autoplay": True,
+            "currentTime": float(seek_sec or 0.0),
+            "media": {
+                "contentId": stream_url,
+                "streamType": "BUFFERED",
+                "contentType": mime or "audio/mpeg",
+                "metadata": meta,
+            },
+        })
+        self._event.wait(2.5)
+
+    def control(self, action: str, seconds: float = 0.0, volume: int = 0):
+        self.ensure_connected()
+        if action == "volume":
+            lvl = max(0.0, min(1.0, float(volume) / 100.0))
+            self._send("receiver-0", "urn:x-cast:com.google.cast.receiver", {
+                "type": "SET_VOLUME",
+                "volume": {"level": lvl},
+                "requestId": self._next_req(),
+            })
+            self.volume = int(round(lvl * 100))
+            return True
+        if action == "stop":
+            if self.session_id:
+                try:
+                    self._send("receiver-0", "urn:x-cast:com.google.cast.receiver", {
+                        "type": "STOP",
+                        "sessionId": self.session_id,
+                        "requestId": self._next_req(),
+                    })
+                except Exception:
+                    pass
+            self.player_state = "IDLE"
+            self.transport_id = ""
+            self.session_id = ""
+            self.media_session_id = None
+            return True
+        if not self.transport_id or self.media_session_id is None:
+            return False
+        if action == "pause":
+            self._send(self.transport_id, "urn:x-cast:com.google.cast.media", {
+                "type": "PAUSE",
+                "mediaSessionId": self.media_session_id,
+                "requestId": self._next_req(),
+            })
+            self.player_state = "PAUSED"
+            return True
+        if action == "play":
+            self._send(self.transport_id, "urn:x-cast:com.google.cast.media", {
+                "type": "PLAY",
+                "mediaSessionId": self.media_session_id,
+                "requestId": self._next_req(),
+            })
+            self.player_state = "PLAYING"
+            return True
+        if action == "seek":
+            self._send(self.transport_id, "urn:x-cast:com.google.cast.media", {
+                "type": "SEEK",
+                "mediaSessionId": self.media_session_id,
+                "currentTime": max(0.0, float(seconds or 0.0)),
+                "requestId": self._next_req(),
+            })
+            self.current_time = max(0.0, float(seconds or 0.0))
+            return True
+        return False
+
+    def get_status(self) -> dict:
+        import time
+
+        self.ensure_connected()
+        if self.transport_id:
+            try:
+                self._send(self.transport_id, "urn:x-cast:com.google.cast.media", {
+                    "type": "GET_STATUS",
+                    "requestId": self._next_req(),
+                })
+            except Exception:
+                pass
+        pos = self.current_time
+        if self.player_state == "PLAYING" and self.last_status_ts > 0:
+            pos = self.current_time + max(0.0, time.time() - self.last_status_ts)
+            if self.duration > 0:
+                pos = min(pos, self.duration)
+        # Einheitliche Zustandsnamen wie DLNA
+        if self.player_state == "PLAYING":
+            st = "PLAYING"
+        elif self.player_state == "PAUSED":
+            st = "PAUSED_PLAYBACK"
+        elif self.player_state == "BUFFERING":
+            st = "TRANSITIONING"
+        else:
+            st = "STOPPED"
+        return {
+            "ok": True,
+            "state": st,
+            "position": int(round(pos)),
+            "duration": int(round(self.duration)),
+            "volume": self.volume,
+            "idle_reason": self.idle_reason,
+        }
+
+    def close(self):
+        with self.lock:
+            self.running = False
+            sock = self.sock
+            self.sock = None
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def _cast_get_session(dev: dict) -> _CastSession:
+    dev_id = dev["id"]
+    with _CAST_LOCK:
+        sess = _CAST_SESSIONS.get(dev_id)
+        if sess is None:
+            sess = _CastSession(dev["ip"], dev.get("port") or 8009)
+            _CAST_SESSIONS[dev_id] = sess
+        return sess
+
+
+def _dlna_get_device(dev_id: str):
+    if (dev_id or "").startswith("cast_"):
+        with _CAST_LOCK:
+            dev = _CAST_CACHE["devices"].get(dev_id)
+        if dev:
+            return dev
+        for d in _cast_discover_devices(force_refresh=True):
+            if d["id"] == dev_id:
+                return d
+        return None
+    with _DLNA_LOCK:
+        dev = _DLNA_CACHE["devices"].get(dev_id)
+    if dev:
+        return dev
+    for d in _dlna_discover_devices(force_refresh=True):
+        if d["id"] == dev_id:
+            return d
+    return None
+
+
+def _dlna_soap_call(control_url: str, service_type: str, action: str, inner_xml: str, timeout: float = 4.0):
+    import urllib.request
+    import xml.etree.ElementTree as ET
+
+    envelope = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+        "<s:Body>"
+        f'<u:{action} xmlns:u="{service_type}">{inner_xml}</u:{action}>'
+        "</s:Body>"
+        "</s:Envelope>"
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        control_url,
+        data=envelope,
+        method="POST",
+        headers={
+            "Content-Type": 'text/xml; charset="utf-8"',
+            "SOAPACTION": f'"{service_type}#{action}"',
+            "Connection": "close",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+        try:
+            return True, ET.fromstring(raw)
+        except Exception:
+            return True, raw.decode("utf-8", "replace")
+    except Exception as e:
+        return False, str(e)
+
+
+@app.route("/api/dlna/devices", methods=["GET"])
+def api_dlna_devices():
+    refresh = request.args.get("refresh") in ("1", "true", "yes")
+    dlna_devs = _dlna_discover_devices(force_refresh=refresh)
+    cast_devs = _cast_discover_devices(force_refresh=refresh)
+    out = []
+    for d in dlna_devs:
+        out.append({
+            "id": d["id"],
+            "name": d["name"],
+            "model": d["model"],
+            "ip": d["ip"],
+            "kind": "tv",
+            "protocol": "dlna",
+            "has_volume": bool(d.get("rc_control")),
+        })
+    for d in cast_devs:
+        out.append({
+            "id": d["id"],
+            "name": d["name"],
+            "model": d["model"],
+            "ip": d["ip"],
+            "kind": d.get("kind") or "speaker",
+            "protocol": "cast",
+            "has_volume": True,
+        })
+    return jsonify({"ok": True, "devices": out})
+
+
+@app.route("/api/dlna/play", methods=["POST"])
+def api_dlna_play():
+    import time
+    import urllib.parse
+    from xml.sax.saxutils import escape as xml_escape
+
+    data = request.get_json(silent=True) or {}
+    dev_id = (data.get("device_id") or "").strip()
+    path = (data.get("path") or "").strip()
+    allow_cloud = bool(data.get("allow_cloud"))
+    seek_sec = float(data.get("seek_sec") or 0)
+
+    dev = _dlna_get_device(dev_id)
+    if not dev:
+        return jsonify({"ok": False, "error": "Gerät nicht gefunden (eingeschaltet & im selben WLAN?)"}), 404
+    if not path or not os.path.isfile(path):
+        return jsonify({"ok": False, "error": "Datei nicht gefunden"}), 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+
+    local_ip = file_service.get_local_ip() if hasattr(file_service, "get_local_ip") else "127.0.0.1"
+    clean_title = _clean_tv_track_title(path)
+    q_path = urllib.parse.quote(path)
+    cloud_q = "&allow_cloud=1" if allow_cloud else ""
+
+    # Google Cast (z. B. Samsung Q-Series Soundbar): Original-Audio direkt ohne Transcoding!
+    if dev.get("protocol") == "cast":
+        ext = os.path.splitext(path)[1].lower()
+        audio_mimes = {
+            ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
+            ".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg",
+            ".opus": "audio/opus",
+        }
+        mime = audio_mimes.get(ext, "audio/mpeg")
+        raw_fn = urllib.parse.quote(os.path.basename(path))
+        stream_url = f"http://{local_ip}:5005/api/media/{raw_fn}?path={q_path}{cloud_q}"
+        cover_url = f"http://{local_ip}:5005/api/audio-cover?path={q_path}"
+        album_name = _clean_tv_album_title(os.path.basename(os.path.dirname(path).rstrip("\\/")))
+        try:
+            sess = _cast_get_session(dev)
+            sess.load_audio(stream_url, mime, clean_title, album_name, cover_url=cover_url, seek_sec=seek_sec)
+            return jsonify({"ok": True, "device_name": dev["name"], "stream_url": stream_url})
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"Soundbar-Cast fehlgeschlagen: {e}"}), 502
+
+    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud)
+    if status == 423:
+        return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+    if status != 200 or not mp4_path:
+        return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
+
+    safe_fn = urllib.parse.quote(clean_title + ".mp4")
+    stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}"
+
+    didl = (
+        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+        '<item id="0" parentID="-1" restricted="1">'
+        f"<dc:title>{xml_escape(clean_title)}</dc:title>"
+        "<upnp:class>object.item.videoItem</upnp:class>"
+        f'<res protocolInfo="http-get:*:video/mp4:DLNA.ORG_OP=01;DLNA.ORG_CI=0">{xml_escape(stream_url)}</res>'
+        "</item>"
+        "</DIDL-Lite>"
+    )
+
+    _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.5)
+    ok_uri, res_uri = _dlna_soap_call(
+        dev["av_control"],
+        dev["av_type"],
+        "SetAVTransportURI",
+        f"<InstanceID>0</InstanceID><CurrentURI>{xml_escape(stream_url)}</CurrentURI>"
+        f"<CurrentURIMetaData>{xml_escape(didl)}</CurrentURIMetaData>",
+        timeout=5.0,
+    )
+    if not ok_uri:
+        return jsonify({"ok": False, "error": f"SetAVTransportURI fehlgeschlagen: {res_uri}"}), 502
+
+    ok_play, res_play = _dlna_soap_call(
+        dev["av_control"],
+        dev["av_type"],
+        "Play",
+        "<InstanceID>0</InstanceID><Speed>1</Speed>",
+        timeout=5.0,
+    )
+    if not ok_play:
+        return jsonify({"ok": False, "error": f"Play fehlgeschlagen: {res_play}"}), 502
+
+    if seek_sec > 2.0:
+        time.sleep(0.45)
+        _dlna_soap_call(
+            dev["av_control"],
+            dev["av_type"],
+            "Seek",
+            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_dlna_sec_to_hms(seek_sec)}</Target>",
+            timeout=3.0,
+        )
+
+    return jsonify({"ok": True, "device_name": dev["name"], "stream_url": stream_url})
+
+
+@app.route("/api/dlna/control", methods=["POST"])
+def api_dlna_control():
+    data = request.get_json(silent=True) or {}
+    dev_id = (data.get("device_id") or "").strip()
+    action = (data.get("action") or "").strip().lower()
+    dev = _dlna_get_device(dev_id)
+    if not dev:
+        return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
+
+    if dev.get("protocol") == "cast":
+        try:
+            sess = _cast_get_session(dev)
+            ok = sess.control(action, seconds=float(data.get("seconds") or 0), volume=int(data.get("volume") or 0))
+            return jsonify({"ok": bool(ok), "error": "" if ok else "Aktion fehlgeschlagen"})
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 502
+
+    if action == "pause":
+        ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Pause", "<InstanceID>0</InstanceID>")
+    elif action == "play":
+        ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+    elif action == "stop":
+        ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>")
+    elif action == "seek":
+        sec = float(data.get("seconds") or 0)
+        ok, res = _dlna_soap_call(
+            dev["av_control"],
+            dev["av_type"],
+            "Seek",
+            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_dlna_sec_to_hms(sec)}</Target>",
+        )
+    elif action == "volume":
+        if not dev.get("rc_control"):
+            return jsonify({"ok": False, "error": "Lautstärke nicht unterstützt"}), 400
+        vol = max(0, min(100, int(data.get("volume") or 0)))
+        ok, res = _dlna_soap_call(
+            dev["rc_control"],
+            dev["rc_type"],
+            "SetVolume",
+            f"<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>{vol}</DesiredVolume>",
+        )
+    else:
+        return jsonify({"ok": False, "error": "Unbekannte Aktion"}), 400
+
+    return jsonify({"ok": bool(ok), "error": "" if ok else str(res)})
+
+
+@app.route("/api/dlna/status", methods=["GET"])
+def api_dlna_status():
+    dev_id = (request.args.get("device_id") or "").strip()
+    dev = _dlna_get_device(dev_id)
+    if not dev:
+        return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
+
+    if dev.get("protocol") == "cast":
+        try:
+            sess = _cast_get_session(dev)
+            return jsonify(sess.get_status())
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 502
+
+    def _find_tag_text(root, tag_name):
+        if root is None or isinstance(root, str):
+            return ""
+        for el in root.iter():
+            if el.tag.endswith("}" + tag_name) or el.tag == tag_name:
+                return (el.text or "").strip()
+        return ""
+
+    ok_t, t_xml = _dlna_soap_call(dev["av_control"], dev["av_type"], "GetTransportInfo", "<InstanceID>0</InstanceID>", timeout=2.5)
+    ok_p, p_xml = _dlna_soap_call(dev["av_control"], dev["av_type"], "GetPositionInfo", "<InstanceID>0</InstanceID>", timeout=2.5)
+    state_txt = _find_tag_text(t_xml, "CurrentTransportState") if ok_t else "UNKNOWN"
+    rel_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "RelTime")) if ok_p else 0
+    dur_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "TrackDuration")) if ok_p else 0
+    vol_val = None
+    if dev.get("rc_control"):
+        ok_v, v_xml = _dlna_soap_call(
+            dev["rc_control"],
+            dev["rc_type"],
+            "GetVolume",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel>",
+            timeout=2.0,
+        )
+        if ok_v:
+            vt = _find_tag_text(v_xml, "CurrentVolume")
+            if vt.isdigit():
+                vol_val = int(vt)
+
+    return jsonify({
+        "ok": bool(ok_t or ok_p),
+        "state": state_txt,
+        "position": rel_sec,
+        "duration": dur_sec,
+        "volume": vol_val,
+    })
+
+
+# ============================================================================
+# COVER-SUCHE & ZUWEISUNG (iTunes DE/US + Deezer Cover-API + lokale Dateiauswahl + Einbetten)
+# ============================================================================
+def _clean_cover_query_text(raw: str) -> str:
+    import re
+    s = (raw or "").strip()
+    s = re.sub(r"[_]+", " ", s)
+    s = re.sub(r"^\s*(?:v\.?a\.?|various\s+artists)\b[\s\-–:]*", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bweek\s+of\s+\d{1,2}[\-./\s]\d{1,2}[\-./\s]\d{2,4}\b", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b\d{1,2}[\-./]\d{1,2}[\-./](?:19|20)\d{2}\b", " ", s)
+    s = re.sub(r"\b(?:feat|ft|featuring|vs)\.?(?=\s|$)", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"[.,;:|/\\]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+@app.route("/api/cover-search", methods=["GET"])
+def api_cover_search():
+    import json
+    import re
+    import urllib.parse
+    import urllib.request
+
+    raw_q = (request.args.get("q") or "").strip()
+    is_dir = (request.args.get("is_dir") or "").lower() in ("1", "true", "yes")
+    artist_filter = _clean_cover_query_text(request.args.get("artist") or "").lower()
+    q = _clean_cover_query_text(raw_q) or raw_q
+    if not q:
+        return jsonify({"ok": True, "results": []})
+
+    filler_words = {
+        "the", "of", "and", "der", "die", "das", "und", "von", "mit", "für", "for", "with", "from",
+        "best", "ultimate", "collection", "greatest", "hits", "very", "edition", "deluxe", "remaster",
+        "remastered", "version", "mix", "remix", "radio", "edit", "original", "vol", "volume",
+        "part", "disc", "cd", "va", "various", "artists", "all", "new", "super", "mega", "week", "us",
+    }
+    all_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9ÄÖÜäöüß]+", q) if len(w) >= 2]
+    core_tokens = [w for w in all_tokens if w not in filler_words and not re.fullmatch(r"(?:19|20)\d{2}", w)]
+    if not core_tokens:
+        core_tokens = all_tokens[:]
+    year_tokens = [w for w in all_tokens if re.fullmatch(r"(?:19|20)\d{2}", w)]
+
+    results = []
+    seen_urls = set()
+    seen_meta = set()
+
+    def _add_result(url_hi: str, thumb: str, artist: str, title: str, album: str, custom_art: bool = True):
+        if not url_hi or url_hi in seen_urls:
+            return
+        meta_key = (artist.lower(), title.lower(), album.lower())
+        if artist and title and meta_key in seen_meta:
+            return
+        seen_urls.add(url_hi)
+        if artist and title:
+            seen_meta.add(meta_key)
+        results.append({
+            "url": url_hi,
+            "thumb": thumb or url_hi,
+            "artist": artist,
+            "title": title,
+            "album": album,
+            "_custom_art": 1 if custom_art else 0,
+        })
+
+    def _query_itunes(term: str, entity: str, limit: int, country: str = "DE"):
+        url = (
+            "https://itunes.apple.com/search?term="
+            + urllib.parse.quote(term)
+            + f"&country={country}&entity={entity}&limit={limit}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        for item in data.get("results") or []:
+            art100 = (item.get("artworkUrl100") or "").strip()
+            if not art100:
+                continue
+            art600 = art100.replace("100x100bb", "600x600bb")
+            _add_result(
+                art600,
+                art100.replace("100x100bb", "300x300bb"),
+                (item.get("artistName") or "").strip(),
+                (item.get("trackName") or item.get("collectionName") or "").strip(),
+                (item.get("collectionName") or "").strip(),
+            )
+
+    def _query_deezer(term: str, limit: int = 8, mode: str = "track"):
+        ep = "search/playlist" if mode == "playlist" else ("search/album" if mode == "album" else "search")
+        url = f"https://api.deezer.com/{ep}?q=" + urllib.parse.quote(term) + f"&limit={limit}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        for item in data.get("data") or []:
+            if mode == "playlist":
+                cov_xl = (item.get("picture_xl") or item.get("picture_big") or "").strip()
+                cov_med = (item.get("picture_medium") or item.get("picture_big") or cov_xl).strip()
+                if not cov_xl:
+                    continue
+                is_custom = "/images/playlist/" in cov_xl
+                usr = (item.get("user") or {}).get("name") or "Playlist"
+                title = (item.get("title") or "").strip()
+                _add_result(cov_xl, cov_med, usr, title, title, custom_art=is_custom)
+                continue
+            if mode == "album":
+                alb = item
+                art = item.get("artist") or {}
+                title = (item.get("title") or "").strip()
+            else:
+                alb = item.get("album") or {}
+                art = item.get("artist") or {}
+                title = (item.get("title") or alb.get("title") or "").strip()
+            cov_xl = (alb.get("cover_xl") or alb.get("cover_big") or "").strip()
+            cov_med = (alb.get("cover_medium") or alb.get("cover_big") or cov_xl).strip()
+            if not cov_xl:
+                continue
+            _add_result(
+                cov_xl,
+                cov_med,
+                (art.get("name") or "").strip(),
+                title,
+                (alb.get("title") or "").strip(),
+            )
+
+    def _artist_matches(item_artist: str, want: str) -> int:
+        ia = (item_artist or "").strip().lower()
+        if not want or not ia:
+            return 0
+        if ia == want:
+            return 3
+        # z. B. "Prince & The Revolution", "Prince and The New Power Generation"
+        if re.match(r"^" + re.escape(want) + r"(?:\s*(?:&|and|feat\.?|ft\.?|,|\+)|$)", ia):
+            return 2
+        if re.search(r"\b" + re.escape(want) + r"\b", ia):
+            return 1
+        return 0
+
+    def _filter_relevant(items: list) -> list:
+        if not core_tokens:
+            return items
+        scored = []
+        for idx_orig, it in enumerate(items):
+            hay = f"{it.get('artist', '')} {it.get('title', '')} {it.get('album', '')}".lower()
+            core_hits = sum(1 for tok in core_tokens if tok in hay)
+            if core_hits == 0:
+                continue
+            all_hits = sum(1 for tok in all_tokens if tok in hay)
+            year_hit = sum(1 for y in year_tokens if y in hay)
+            lead_hit = 1 if core_tokens[0] in hay else 0
+            a_match = _artist_matches(it.get("artist") or "", artist_filter) if artist_filter else (1 if core_tokens[0] in (it.get("artist") or "").lower() else 0)
+            custom_art = it.get("_custom_art", 1)
+            scored.append(((-a_match, -core_hits, -custom_art, -lead_hit, -year_hit, -all_hits, idx_orig), it))
+        scored.sort(key=lambda x: x[0])
+        if artist_filter and scored:
+            exact_artist = [it for sc, it in scored if (-sc[0]) >= 2]
+            if exact_artist:
+                return exact_artist
+            any_artist = [it for sc, it in scored if (-sc[0]) >= 1]
+            if any_artist:
+                return any_artist
+        if len(core_tokens) >= 2 and scored and (-scored[0][0][1]) >= 2:
+            strong = [it for sc, it in scored if (-sc[1]) >= 2]
+            if len(strong) >= 2:
+                return strong
+        return [it for _, it in scored]
+
+    last_err = None
+    primary_entity = "album" if is_dir else "song"
+    secondary_entity = "song" if is_dir else "album"
+    dz_mode = "album" if is_dir else "track"
+    clean_core_q = " ".join(core_tokens[:4]) if core_tokens else q
+
+    # 1) Apple iTunes DE
+    try:
+        _query_itunes(q, primary_entity, 10, "DE")
+        if len(_filter_relevant(results)) < 6:
+            _query_itunes(q, secondary_entity, 6, "DE")
+    except Exception as e:
+        last_err = e
+
+    # 2) Deezer 1000x1000 HD (bei Ordnern/Charts auch Deezer-Playlists wie "Billboard Top 40", "Club Sounds"!)
+    try:
+        _query_deezer(q, 8, mode=dz_mode)
+        if is_dir:
+            _query_deezer(clean_core_q, 8, mode="playlist")
+    except Exception as e:
+        last_err = last_err or e
+
+    # 3) Apple iTunes US Fallback
+    if len(_filter_relevant(results)) < 6:
+        try:
+            _query_itunes(q, primary_entity, 8, "US")
+        except Exception as e:
+            last_err = last_err or e
+
+    # 4) Smarter Kurz-Fallback mit den Kernwörtern (z. B. "Billboard Top 40" oder "Club Sounds")
+    relevant = _filter_relevant(results)
+    if len(relevant) < 2 and len(core_tokens) >= 2:
+        fallback_terms = []
+        if len(core_tokens) >= 3:
+            fallback_terms.append(" ".join(core_tokens[:3]))
+        if year_tokens:
+            fallback_terms.append(f"{' '.join(core_tokens[:2])} {year_tokens[0]}")
+        fallback_terms.append(" ".join(core_tokens[:2]))
+        if len(core_tokens) >= 3:
+            fallback_terms.append(f"{core_tokens[0]} {' '.join(core_tokens[-2:])}")
+        for ft in fallback_terms:
+            if not ft or ft.lower() == q.lower():
+                continue
+            try:
+                _query_itunes(ft, primary_entity, 8, "DE")
+                _query_deezer(ft, 6, mode=dz_mode)
+                if is_dir:
+                    _query_deezer(ft, 6, mode="playlist")
+            except Exception as e:
+                last_err = last_err or e
+            relevant = _filter_relevant(results)
+            if len(relevant) >= 4:
+                break
+
+    if not relevant and last_err is not None:
+        return jsonify({"ok": False, "error": f"Cover-Suche fehlgeschlagen: {last_err}", "results": []}), 502
+
+    out = [{k: v for k, v in it.items() if not k.startswith("_")} for it in relevant[:16]]
+    return jsonify({"ok": True, "query": q, "results": out})
+
+
+def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:
+    """Bettet ein JPEG-Cover verlustfrei (-c:a copy) via FFmpeg in .mp3/.m4a/.mp4/.m4b ein."""
+    import subprocess
+
+    ext = os.path.splitext(audio_path)[1].lower()
+    if ext not in {".mp3", ".m4a", ".mp4", ".m4b"}:
+        return False
+    ff_exe, _ = _find_ffmpeg_and_encoder()
+    if not ff_exe:
+        return False
+
+    orig_size = os.path.getsize(audio_path)
+    tmp_out = f"{audio_path}.dsm_cov_tmp_{os.getpid()}{ext}"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmd = [
+        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", audio_path,
+        "-i", cover_jpg,
+        "-map", "0:a:0", "-map", "1:v:0",
+        "-c:a", "copy", "-c:v", "copy",
+        "-disposition:v:0", "attached_pic",
+    ]
+    if ext == ".mp3":
+        cmd += ["-id3v2_version", "3"]
+    cmd.append(tmp_out)
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=20, creationflags=flags)
+        if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) >= int(orig_size * 0.8):
+            os.replace(tmp_out, audio_path)
+            return True
+    except Exception:
+        pass
+    finally:
+        try:
+            if os.path.isfile(tmp_out):
+                os.remove(tmp_out)
+        except Exception:
+            pass
+    return False
+
+
+def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool = True) -> dict:
+    """Speichert 1-3 Cover-Bilder (URL, lokaler Pfad oder Bytes) im Ziel-Ordner und bettet optional #1 ein."""
+    import re
+    import urllib.request
+    from io import BytesIO
+    from PIL import Image
+
+    is_dir = os.path.isdir(path)
+    target_dir = path if is_dir else os.path.dirname(path)
+    base_name = os.path.basename(path.rstrip("\\/")) if is_dir else os.path.splitext(os.path.basename(path))[0].strip()
+    safe_base = re.sub(r'[<>:"/\\|?*]+', "_", base_name).strip(" .") or "Cover"
+
+    saved_files = []
+    embedded = False
+    for idx, src in enumerate(sources[:3], start=1):
+        try:
+            fn = f"{safe_base}.jpg" if idx == 1 else f"{safe_base} - Cover {idx}.jpg"
+            out_path = os.path.join(target_dir, fn)
+            kind, payload = src
+            if kind == "url":
+                req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+                raw = urllib.request.urlopen(req, timeout=10).read()
+                im = Image.open(BytesIO(raw)).convert("RGB")
+                im.save(out_path, format="JPEG", quality=93)
+            elif kind == "file":
+                same_dest = os.path.normcase(os.path.abspath(payload)) == os.path.normcase(os.path.abspath(out_path))
+                if not same_dest:
+                    with Image.open(payload) as raw_im:
+                        im = raw_im.convert("RGB")
+                        im.save(out_path, format="JPEG", quality=93)
+            elif kind == "bytes":
+                im = Image.open(BytesIO(payload)).convert("RGB")
+                im.save(out_path, format="JPEG", quality=93)
+            else:
+                continue
+
+            saved_files.append(out_path)
+            if idx == 1 and not is_dir and embed_primary and not file_service.is_cloud_placeholder_or_stream(path):
+                embedded = _embed_cover_into_audio_file(path, out_path)
+        except Exception as e:
+            if idx == 1:
+                return {"ok": False, "error": f"Cover konnte nicht verarbeitet werden: {e}"}
+
+    if not saved_files:
+        return {"ok": False, "error": "Keine gültige Bilddatei ausgewählt"}
+    return {
+        "ok": True,
+        "count": len(saved_files),
+        "saved_files": saved_files,
+        "embedded": embedded,
+    }
+
+
+@app.route("/api/cover-assign", methods=["POST"])
+def api_cover_assign():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    urls = [str(u).strip() for u in (data.get("urls") or []) if str(u).strip().startswith(("http://", "https://"))][:3]
+    embed_primary = bool(data.get("embed_primary", True))
+
+    if not path or not os.path.exists(path):
+        return jsonify({"ok": False, "error": "Zielpfad nicht gefunden"}), 404
+    if not urls:
+        return jsonify({"ok": False, "error": "Mindestens ein Cover auswählen"}), 400
+
+    res = _save_cover_images_for_target(path, [("url", u) for u in urls], embed_primary=embed_primary)
+    return jsonify(res), (200 if res.get("ok") else 502)
+
+
+@app.route("/api/cover-pick-local", methods=["POST"])
+def api_cover_pick_local():
+    """Öffnet den nativen Windows-Dateidialog direkt im Ordner des Titels und weist bis zu 3 lokale Bilder zu."""
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    embed_primary = bool(data.get("embed_primary", True))
+
+    if not path or not os.path.exists(path):
+        return jsonify({"ok": False, "error": "Zielpfad nicht gefunden"}), 404
+
+    target_dir = path if os.path.isdir(path) else os.path.dirname(path)
+    picked = []
+    webview_opened = False
+    try:
+        import webview
+        wins = getattr(webview, "windows", None) or []
+        if wins:
+            dlg_type = getattr(getattr(webview, "FileDialog", None), "OPEN", getattr(webview, "OPEN_DIALOG", 10))
+            kwargs = {
+                "allow_multiple": True,
+                "file_types": (
+                    "Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp)",
+                    "Alle Dateien (*.*)",
+                ),
+            }
+            if target_dir and os.path.isdir(target_dir):
+                kwargs["directory"] = target_dir
+            res = wins[0].create_file_dialog(dlg_type, **kwargs)
+            webview_opened = True
+            if res:
+                for p in res:
+                    sp = os.path.normpath(str(p))
+                    if os.path.isfile(sp):
+                        picked.append(sp)
+                    if len(picked) >= 3:
+                        break
+    except Exception:
+        picked = []
+
+    if not picked and not webview_opened:
+        picked = file_service.browse_image_files_dialog(target_dir, max_files=3)
+
+    if not picked:
+        return jsonify({"ok": True, "cancelled": True, "count": 0})
+
+    res = _save_cover_images_for_target(path, [("file", p) for p in picked[:3]], embed_primary=embed_primary)
+    res["cancelled"] = False
+    return jsonify(res), (200 if res.get("ok") else 400)
+
+
+def _strip_embedded_cover_from_audio_file(audio_path: str) -> bool:
+    """Entfernt ein eingebettetes Cover verlustfrei (-c:a copy) via FFmpeg aus .mp3/.m4a/.mp4/.m4b."""
+    import subprocess
+
+    ext = os.path.splitext(audio_path)[1].lower()
+    if ext not in {".mp3", ".m4a", ".mp4", ".m4b"}:
+        return False
+    ff_exe, _ = _find_ffmpeg_and_encoder()
+    if not ff_exe:
+        return False
+
+    tmp_out = f"{audio_path}.dsm_nocov_tmp_{os.getpid()}{ext}"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmd = [
+        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", audio_path,
+        "-map", "0:a:0",
+        "-c:a", "copy",
+        "-map_metadata", "0",
+        tmp_out,
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=20, creationflags=flags)
+        if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) >= 4096:
+            os.replace(tmp_out, audio_path)
+            return True
+    except Exception:
+        pass
+    finally:
+        try:
+            if os.path.isfile(tmp_out):
+                os.remove(tmp_out)
+        except Exception:
+            pass
+    return False
+
+
+@app.route("/api/cover-remove", methods=["POST"])
+def api_cover_remove():
+    """Entfernt ein zugewiesenes Cover (Bilddatei sicher in den Papierkorb oder eingebettetes Cover aus Datei)."""
+    data = request.get_json(silent=True) or {}
+    target_path = (data.get("target_path") or "").strip()
+    file_path = (data.get("file_path") or "").strip()
+    is_embedded = bool(data.get("is_embedded", False))
+
+    if is_embedded:
+        if not target_path or not os.path.isfile(target_path):
+            return jsonify({"ok": False, "error": "Audiodatei nicht gefunden"}), 404
+        if file_service.is_cloud_placeholder_or_stream(target_path):
+            return jsonify({"ok": False, "error": "Datei liegt nur in der Cloud"}), 400
+        ok = _strip_embedded_cover_from_audio_file(target_path)
+        if not ok:
+            return jsonify({"ok": False, "error": "Eingebettetes Cover konnte nicht entfernt werden (evtl. Datei gesperrt)"}), 500
+        return jsonify({"ok": True, "removed": "embedded"})
+
+    if not file_path or not os.path.isfile(file_path):
+        return jsonify({"ok": False, "error": "Cover-Datei nicht gefunden"}), 404
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        return jsonify({"ok": False, "error": "Nur Bilddateien können hier entfernt werden"}), 400
+
+    res = file_service.delete_to_trash([file_path])
+    if res.get("success"):
+        return jsonify({"ok": True, "removed": file_path})
+    err = (res.get("errors") or [{}])[0].get("error", "Löschen fehlgeschlagen")
+    return jsonify({"ok": False, "error": err}), 500
+
+
+@app.route("/api/cover-assign-upload", methods=["POST"])
+def api_cover_assign_upload():
+    """Upload-Fallback für iPhone/iPad (Remote-Browser), um 1-3 lokale Fotos als Cover zuzuweisen."""
+    path = (request.form.get("path") or "").strip()
+    embed_primary = (request.form.get("embed_primary") or "1").lower() in ("1", "true", "yes")
+    if not path or not os.path.exists(path):
+        return jsonify({"ok": False, "error": "Zielpfad nicht gefunden"}), 404
+
+    files = request.files.getlist("files")[:3]
+    sources = []
+    for f in files:
+        raw = f.read()
+        if raw:
+            sources.append(("bytes", raw))
+    if not sources:
+        return jsonify({"ok": False, "error": "Keine Bilddatei empfangen"}), 400
+
+    res = _save_cover_images_for_target(path, sources, embed_primary=embed_primary)
+    return jsonify(res), (200 if res.get("ok") else 400)
 
 
 @app.route("/api/folder-cover", methods=["GET"])
