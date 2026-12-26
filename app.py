@@ -461,6 +461,8 @@ def system_info():
         "seven_folder_options": file_service.get_seven_folder_options(),
         "default_view": cfg_now.get("default_view"),
         "view_presets": view_presets,
+        "background_tray_enabled": bool(_DESKTOP_TRAY_STATE.get("enabled")),
+        "desktop_window_visible": bool(_DESKTOP_TRAY_STATE.get("window_visible")),
     })
 
 @app.route("/api/network-paths", methods=["GET"])
@@ -753,6 +755,7 @@ def _spawn_clean_restart(delay_sec: float = 0.35, keep_headless=None, sync_newer
                 subprocess.Popen(cmd, cwd=cwd, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         except Exception:
             pass
+        _cleanup_tray_icon()
         os._exit(0)
 
     threading.Thread(target=_do_restart, daemon=True).start()
@@ -767,6 +770,7 @@ def _schedule_clean_exit(delay_sec=0.8):
     def _exit_soon():
         import time
         time.sleep(delay_sec)
+        _cleanup_tray_icon()
         os._exit(0)
     threading.Thread(target=_exit_soon, daemon=True).start()
 
@@ -5468,6 +5472,390 @@ _BRIDGE_LOCK = threading.Lock()
 _ACTIVE_CLIENTS: dict[str, float] = {}
 _PENDING_OPEN_QUEUE: list[dict] = []
 
+_DESKTOP_TRAY_LOCK = threading.Lock()
+_DESKTOP_TRAY_STATE = {
+    "enabled": False,
+    "allow_real_close": False,
+    "balloon_shown": False,
+    "window_visible": False,
+    "win": None,
+    "form": None,
+    "notify_icon": None,
+    "tray_icon_obj": None,
+    "context_menu": None,
+    "handlers": [],
+    "port": 5005,
+}
+
+
+def _dispose_tray_on_ui_thread():
+    ni = _DESKTOP_TRAY_STATE.get("notify_icon")
+    if ni is not None:
+        try:
+            ni.Visible = False
+        except Exception:
+            pass
+        try:
+            ni.Dispose()
+        except Exception:
+            pass
+        _DESKTOP_TRAY_STATE["notify_icon"] = None
+    cm = _DESKTOP_TRAY_STATE.get("context_menu")
+    if cm is not None:
+        try:
+            cm.Dispose()
+        except Exception:
+            pass
+        _DESKTOP_TRAY_STATE["context_menu"] = None
+    ico = _DESKTOP_TRAY_STATE.get("tray_icon_obj")
+    if ico is not None:
+        try:
+            ico.Dispose()
+        except Exception:
+            pass
+        _DESKTOP_TRAY_STATE["tray_icon_obj"] = None
+    _DESKTOP_TRAY_STATE["enabled"] = False
+
+
+def _cleanup_tray_icon():
+    """Entfernt das System-Tray-Icon sauber ohne Geister-Symbol in der Taskleiste."""
+    try:
+        form = _DESKTOP_TRAY_STATE.get("form")
+        if form is not None and not getattr(form, "IsDisposed", True):
+            from System import Action
+            if getattr(form, "InvokeRequired", False):
+                form.Invoke(Action(_dispose_tray_on_ui_thread))
+            else:
+                _dispose_tray_on_ui_thread()
+            return
+    except Exception:
+        pass
+    try:
+        _dispose_tray_on_ui_thread()
+    except Exception:
+        pass
+
+
+import atexit
+atexit.register(_cleanup_tray_icon)
+
+
+def _restore_desktop_window(open_path: str = "") -> bool:
+    """Zeigt das versteckte oder minimierte Desktop-Fenster (WebView2) sofort wieder im Vordergrund an."""
+    form = _DESKTOP_TRAY_STATE.get("form")
+    if form is None:
+        return False
+    if open_path:
+        with _BRIDGE_LOCK:
+            _PENDING_OPEN_QUEUE.append({"open_path": open_path, "focus": True})
+    res = {"ok": False}
+    try:
+        import ctypes
+        import System.Windows.Forms as WinForms
+        from System import Action
+
+        def _show_ui():
+            try:
+                if getattr(form, "IsDisposed", False):
+                    return
+                if not form.Visible:
+                    form.Show()
+                if form.WindowState == WinForms.FormWindowState.Minimized:
+                    form.WindowState = WinForms.FormWindowState.Maximized
+                try:
+                    form.TopMost = True
+                    form.TopMost = False
+                except Exception:
+                    pass
+                form.Activate()
+                try:
+                    hwnd = int(form.Handle.ToInt64())
+                    user32 = ctypes.windll.user32
+                    user32.ShowWindow(hwnd, 9 if user32.IsIconic(hwnd) else 5)
+                    user32.SetForegroundWindow(hwnd)
+                except Exception:
+                    pass
+                _DESKTOP_TRAY_STATE["window_visible"] = True
+                res["ok"] = True
+            except Exception:
+                pass
+
+        if getattr(form, "InvokeRequired", False):
+            form.Invoke(Action(_show_ui))
+        else:
+            _show_ui()
+    except Exception:
+        pass
+    return res["ok"]
+
+
+def _hide_desktop_window_to_tray(show_balloon: bool = True) -> bool:
+    """Versteckt das Desktop-Fenster in den Infobereich (Tray), während HTTP & HTTPS weiterlaufen."""
+    form = _DESKTOP_TRAY_STATE.get("form")
+    if form is None:
+        return False
+    res = {"ok": False}
+    try:
+        import System.Windows.Forms as WinForms
+        from System import Action
+
+        def _hide_ui():
+            try:
+                if getattr(form, "IsDisposed", False):
+                    return
+                form.Hide()
+                _DESKTOP_TRAY_STATE["window_visible"] = False
+                ni = _DESKTOP_TRAY_STATE.get("notify_icon")
+                if show_balloon and ni is not None and not _DESKTOP_TRAY_STATE.get("balloon_shown"):
+                    _DESKTOP_TRAY_STATE["balloon_shown"] = True
+                    try:
+                        ip = file_service.get_local_ip() or "localhost"
+                        port = int(_DESKTOP_TRAY_STATE.get("port") or 5005)
+                        ni.BalloonTipTitle = "Datei-Suchmaschine Pro"
+                        ni.BalloonTipText = (
+                            f"Läuft im Hintergrund weiter (iPhone & iPad: http://{ip}:{port}). "
+                            "Klick auf das Symbol neben der Uhr öffnet das Fenster wieder."
+                        )
+                        ni.BalloonTipIcon = WinForms.ToolTipIcon.Info
+                        ni.ShowBalloonTip(3500)
+                    except Exception:
+                        pass
+                res["ok"] = True
+            except Exception:
+                pass
+
+        if getattr(form, "InvokeRequired", False):
+            form.Invoke(Action(_hide_ui))
+        else:
+            _hide_ui()
+    except Exception:
+        pass
+    return res["ok"]
+
+
+def _quit_desktop_app_completely():
+    """Beendet Desktop-Fenster, System-Tray und Hintergrund-Server (HTTP/HTTPS) sauber komplett."""
+    _DESKTOP_TRAY_STATE["allow_real_close"] = True
+    _DESKTOP_TRAY_STATE["window_visible"] = False
+    _cleanup_tray_icon()
+    try:
+        form = _DESKTOP_TRAY_STATE.get("form")
+        if form is not None and not getattr(form, "IsDisposed", True):
+            import System.Windows.Forms as WinForms
+            from System import Action
+
+            def _close_ui():
+                try:
+                    form.Close()
+                except Exception:
+                    pass
+                try:
+                    WinForms.Application.Exit()
+                except Exception:
+                    pass
+
+            if getattr(form, "InvokeRequired", False):
+                form.BeginInvoke(Action(_close_ui))
+            else:
+                _close_ui()
+    except Exception:
+        pass
+
+    def _force_exit_fallback():
+        time.sleep(1.2)
+        os._exit(0)
+
+    threading.Thread(target=_force_exit_fallback, daemon=True).start()
+
+
+def _install_windows_tray_and_close_guard(win, port: int = 5005) -> bool:
+    """Installiert natives Windows-System-Tray-Icon + Schließen-in-Hintergrund für das WebView2-Fenster."""
+    if os.name != "nt":
+        return False
+    form = getattr(win, "native", None)
+    if form is None:
+        return False
+    ok_box = {"ok": False}
+    try:
+        import webbrowser
+        import System.Windows.Forms as WinForms
+        import System.Drawing as Drawing
+        from System import Action
+
+        def _setup_ui():
+            try:
+                if getattr(form, "IsDisposed", False):
+                    return
+                with _DESKTOP_TRAY_LOCK:
+                    if _DESKTOP_TRAY_STATE.get("notify_icon") is not None:
+                        ok_box["ok"] = True
+                        return
+                    _DESKTOP_TRAY_STATE["win"] = win
+                    _DESKTOP_TRAY_STATE["form"] = form
+                    _DESKTOP_TRAY_STATE["port"] = int(port)
+                    _DESKTOP_TRAY_STATE["allow_real_close"] = False
+                    _DESKTOP_TRAY_STATE["window_visible"] = bool(form.Visible)
+
+                    icon_path = _resolve_app_icon()
+                    tray_ico = None
+                    if icon_path and os.path.isfile(icon_path):
+                        try:
+                            tray_ico = Drawing.Icon(icon_path)
+                        except Exception:
+                            tray_ico = None
+                    if tray_ico is None:
+                        tray_ico = Drawing.SystemIcons.Application
+
+                    local_ip = file_service.get_local_ip() or "localhost"
+                    tip = f"Datei-Suchmaschine Pro {file_service.APP_VERSION} ({local_ip}:{port})"
+                    if len(tip) > 63:
+                        tip = f"Datei-Suchmaschine Pro {file_service.APP_VERSION}"[:63]
+
+                    menu = WinForms.ContextMenuStrip()
+
+                    item_open = WinForms.ToolStripMenuItem("Fenster öffnen")
+                    try:
+                        item_open.Font = Drawing.Font(item_open.Font, Drawing.FontStyle.Bold)
+                    except Exception:
+                        pass
+
+                    item_browser = WinForms.ToolStripMenuItem(f"Im Browser öffnen (localhost:{port})")
+                    item_copy_url = WinForms.ToolStripMenuItem(f"iPhone / iPad URL kopieren ({local_ip}:{port})")
+                    item_sep = WinForms.ToolStripSeparator()
+                    item_restart = WinForms.ToolStripMenuItem("Neu starten")
+                    item_quit = WinForms.ToolStripMenuItem("Komplett beenden (Server stoppen)")
+
+                    def _on_open(_s, _e):
+                        _restore_desktop_window()
+
+                    def _on_browser(_s, _e):
+                        try:
+                            webbrowser.open(f"http://localhost:{port}/")
+                        except Exception:
+                            pass
+
+                    def _on_copy_url(_s, _e):
+                        try:
+                            cur_ip = file_service.get_local_ip() or local_ip
+                            url_str = f"http://{cur_ip}:{port}"
+                            WinForms.Clipboard.SetText(url_str)
+                            ni_ref = _DESKTOP_TRAY_STATE.get("notify_icon")
+                            if ni_ref is not None:
+                                ni_ref.BalloonTipTitle = "Datei-Suchmaschine Pro"
+                                ni_ref.BalloonTipText = f"Adresse kopiert: {url_str}"
+                                ni_ref.BalloonTipIcon = WinForms.ToolTipIcon.Info
+                                ni_ref.ShowBalloonTip(2200)
+                        except Exception:
+                            pass
+
+                    def _on_restart(_s, _e):
+                        _spawn_clean_restart(delay_sec=0.25, keep_headless=False, sync_newer_local_exe=True)
+
+                    def _on_quit(_s, _e):
+                        _quit_desktop_app_completely()
+
+                    def _on_tray_mouse_up(_s, args):
+                        try:
+                            if args.Button == WinForms.MouseButtons.Left:
+                                _restore_desktop_window()
+                        except Exception:
+                            pass
+
+                    def _on_form_closing(_s, args):
+                        try:
+                            reason = getattr(args, "CloseReason", None)
+                            is_sys_shutdown = reason in (
+                                WinForms.CloseReason.WindowsShutDown,
+                                WinForms.CloseReason.ApplicationExitCall,
+                            )
+                            if _DESKTOP_TRAY_STATE.get("allow_real_close") or is_sys_shutdown:
+                                _DESKTOP_TRAY_STATE["allow_real_close"] = True
+                                args.Cancel = False
+                                _dispose_tray_on_ui_thread()
+                                _DESKTOP_TRAY_STATE["window_visible"] = False
+                                return
+                            args.Cancel = True
+                            _DESKTOP_TRAY_STATE["window_visible"] = False
+
+                            def _deferred_hide():
+                                try:
+                                    if getattr(form, "IsDisposed", False):
+                                        return
+                                    form.Hide()
+                                    ni_ref = _DESKTOP_TRAY_STATE.get("notify_icon")
+                                    if ni_ref is not None and not _DESKTOP_TRAY_STATE.get("balloon_shown"):
+                                        _DESKTOP_TRAY_STATE["balloon_shown"] = True
+                                        try:
+                                            cur_ip = file_service.get_local_ip() or "localhost"
+                                            ni_ref.BalloonTipTitle = "Datei-Suchmaschine Pro"
+                                            ni_ref.BalloonTipText = (
+                                                f"Läuft im Hintergrund weiter (iPhone & iPad: http://{cur_ip}:{port}). "
+                                                "Klick auf das Symbol neben der Uhr öffnet das Fenster wieder."
+                                            )
+                                            ni_ref.BalloonTipIcon = WinForms.ToolTipIcon.Info
+                                            ni_ref.ShowBalloonTip(3500)
+                                        except Exception:
+                                            pass
+                                except Exception:
+                                    pass
+
+                            form.BeginInvoke(Action(_deferred_hide))
+                        except Exception:
+                            pass
+
+                    item_open.Click += _on_open
+                    item_browser.Click += _on_browser
+                    item_copy_url.Click += _on_copy_url
+                    item_restart.Click += _on_restart
+                    item_quit.Click += _on_quit
+
+                    menu.Items.Add(item_open)
+                    menu.Items.Add(item_browser)
+                    menu.Items.Add(item_copy_url)
+                    menu.Items.Add(item_sep)
+                    menu.Items.Add(item_restart)
+                    menu.Items.Add(item_quit)
+
+                    ni = WinForms.NotifyIcon()
+                    ni.Icon = tray_ico
+                    ni.Text = tip
+                    ni.ContextMenuStrip = menu
+                    ni.MouseUp += _on_tray_mouse_up
+                    ni.DoubleClick += _on_open
+                    ni.Visible = True
+
+                    fc_handler = WinForms.FormClosingEventHandler(_on_form_closing)
+                    form.FormClosing += fc_handler
+
+                    try:
+                        from Microsoft.Win32 import SystemEvents
+                        def _on_session_ending(_s, _e):
+                            _DESKTOP_TRAY_STATE["allow_real_close"] = True
+                            _dispose_tray_on_ui_thread()
+                        SystemEvents.SessionEnding += _on_session_ending
+                    except Exception:
+                        _on_session_ending = None
+
+                    _DESKTOP_TRAY_STATE["tray_icon_obj"] = tray_ico
+                    _DESKTOP_TRAY_STATE["context_menu"] = menu
+                    _DESKTOP_TRAY_STATE["notify_icon"] = ni
+                    _DESKTOP_TRAY_STATE["handlers"] = [
+                        _on_open, _on_browser, _on_copy_url, _on_restart, _on_quit,
+                        _on_tray_mouse_up, _on_form_closing, fc_handler, _on_session_ending,
+                    ]
+                    _DESKTOP_TRAY_STATE["enabled"] = True
+                    ok_box["ok"] = True
+            except Exception:
+                pass
+
+        if getattr(form, "InvokeRequired", False):
+            form.Invoke(Action(_setup_ui))
+        else:
+            _setup_ui()
+    except Exception:
+        pass
+    return ok_box["ok"]
+
 
 def _focus_existing_suchmaschine_window() -> bool:
     """Bringt ein bereits offenes Edge-App- oder Browser-Fenster von 'Datei-Suchmaschine Pro' in den Vordergrund."""
@@ -5561,8 +5949,9 @@ def _wait_for_port(port: int, timeout: float = 6.0) -> bool:
     return False
 
 
-def _launch_desktop_window(url: str) -> bool:
-    """Oeffnet die Datei-Suchmaschine als echtes Windows-Desktop-Fenster (WebView2, 1 Taskleisten-Icon)."""
+def _launch_desktop_window(url: str, port: int = 5005) -> bool:
+    """Oeffnet die Datei-Suchmaschine als echtes Windows-Desktop-Fenster (WebView2, 1 Taskleisten-Icon)
+    mit System-Tray-Hintergrundbetrieb beim Schließen des Fensters."""
     if os.name == "nt" and not getattr(sys, "frozen", False):
         try:
             import ctypes
@@ -5575,7 +5964,7 @@ def _launch_desktop_window(url: str) -> bool:
 
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        storage_dir = os.path.join(
+        storage_dir = os.environ.get("DSM_WEBVIEW_STORAGE") or os.path.join(
             os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(),
             "DateiSuchmaschinePro",
             "WebView2",
@@ -5594,29 +5983,62 @@ def _launch_desktop_window(url: str) -> bool:
             background_color="#f8fafc",
         )
 
-        def _maximize_window(w):
+        def _on_pywebview_closing():
+            if _DESKTOP_TRAY_STATE.get("allow_real_close"):
+                return True
+            if _DESKTOP_TRAY_STATE.get("enabled"):
+                return False
+            return True
+
+        try:
+            win.events.closing += _on_pywebview_closing
+        except Exception:
+            pass
+
+        _first_shown = {"done": False}
+
+        def _on_window_ready(w):
             import time as _time
+            # Warten bis das native WinForms-Fenster existiert, dann Tray-Icon & Close-to-Tray aktivieren
+            for _ in range(100):
+                native = getattr(w, "native", None)
+                if native is not None and getattr(native, "IsHandleCreated", False):
+                    _install_windows_tray_and_close_guard(w, port=port)
+                    break
+                _time.sleep(0.05)
             try:
                 w.maximize()
                 _time.sleep(0.15)
                 w.maximize()
+                _DESKTOP_TRAY_STATE["window_visible"] = True
             except Exception:
                 pass
 
+        def _on_first_shown(*_):
+            _DESKTOP_TRAY_STATE["window_visible"] = True
+            if not _first_shown["done"]:
+                _first_shown["done"] = True
+                try:
+                    win.maximize()
+                except Exception:
+                    pass
+
         try:
-            win.events.shown += (lambda *_: win.maximize())
+            win.events.shown += _on_first_shown
         except Exception:
             pass
         webview.start(
-            _maximize_window,
+            _on_window_ready,
             win,
             gui="edgechromium" if os.name == "nt" else None,
             icon=icon_path,
             private_mode=False,
             storage_path=storage_dir,
         )
+        _cleanup_tray_icon()
         return True
     except Exception:
+        _cleanup_tray_icon()
         return False
 
 
@@ -5636,7 +6058,7 @@ def _open_suchmaschine_app_window(url: str):
 
 
 def _activate_running_suchmaschine(port: int, open_path: str = "") -> bool:
-    """Prueft ueber Bridge-API und Win32-Fenster, ob bereits ein Fenster offen ist und holt es nach vorn."""
+    """Prueft ueber Bridge-API und Win32-Fenster, ob bereits ein Fenster offen (oder im Tray) ist und holt es nach vorn."""
     import json
     import urllib.request
     reused = False
@@ -5647,11 +6069,14 @@ def _activate_running_suchmaschine(port: int, open_path: str = "") -> bool:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=1.2) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=2.5) as resp:
             body = json.loads(resp.read().decode("utf-8") or "{}")
-            reused = bool(body.get("reused_existing"))
+            reused = bool(body.get("reused_existing") or body.get("restored_from_tray"))
     except Exception:
         reused = False
+    if reused:
+        return True
     focused = _focus_existing_suchmaschine_window()
     return reused or focused
 
@@ -5788,22 +6213,47 @@ def api_restart_local():
     })
 
 
+@app.route("/api/desktop/window-action", methods=["POST"])
+def api_desktop_window_action():
+    """Lokale Steuerung des Desktop-Fensters & Hintergrund-Trays (nur localhost erlaubt)."""
+    if _is_remote_request():
+        return abort(403)
+    data = request.get_json(silent=True) or {}
+    action = (data.get("action") or "status").strip().lower()
+    ok = True
+    if action == "show":
+        ok = _restore_desktop_window(open_path=(data.get("path") or "").strip())
+    elif action == "hide":
+        ok = _hide_desktop_window_to_tray(show_balloon=bool(data.get("balloon", False)))
+    elif action == "quit":
+        threading.Thread(target=lambda: (time.sleep(0.15), _quit_desktop_app_completely()), daemon=True).start()
+        ok = True
+    return jsonify({
+        "success": ok,
+        "action": action,
+        "background_tray_enabled": bool(_DESKTOP_TRAY_STATE.get("enabled")),
+        "desktop_window_visible": bool(_DESKTOP_TRAY_STATE.get("window_visible")),
+    })
+
+
 @app.route("/api/bridge/open-in-active", methods=["POST"])
 def api_bridge_open_in_active():
-    """Übergibt einen Pfad an eine bereits offene Edge-App-/Browser-Instanz ohne neues Fenster zu öffnen."""
+    """Übergibt einen Pfad an eine bereits offene (oder im Tray versteckte) Instanz ohne neues Fenster zu öffnen."""
     data = request.get_json(silent=True) or {}
     path = (data.get("path") or "").strip()
+    restored_desktop = _restore_desktop_window(open_path=path)
     now = time.monotonic()
     with _BRIDGE_LOCK:
         for cid in [k for k, ts in _ACTIVE_CLIENTS.items() if now - ts > 8.0]:
             _ACTIVE_CLIENTS.pop(cid, None)
         active_count = len(_ACTIVE_CLIENTS)
-        if active_count > 0:
+        if active_count > 0 and not restored_desktop:
             _PENDING_OPEN_QUEUE.append({"open_path": path, "focus": True})
-    focused = _focus_existing_suchmaschine_window() if active_count > 0 else False
+    focused = True if restored_desktop else (_focus_existing_suchmaschine_window() if active_count > 0 else False)
     return jsonify({
         "success": True,
-        "reused_existing": active_count > 0,
+        "reused_existing": bool(restored_desktop or active_count > 0),
+        "restored_from_tray": bool(restored_desktop),
         "active_clients": active_count,
         "focused": focused,
     })
@@ -5831,7 +6281,7 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding='utf-8')
     except Exception:
         pass
-    port = 5005
+    port = int(os.environ.get("DSM_PORT") or 5005)
 
     open_path_arg = ""
     if "--open-path" in sys.argv:
@@ -5842,21 +6292,30 @@ if __name__ == "__main__":
     if open_path_arg:
         start_url = f"http://localhost:{port}/?open_path={urllib.parse.quote(open_path_arg)}"
 
-    # 2. Prüfen, ob bereits eine Instanz auf Port 5005 läuft
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # 2. Prüfen, ob bereits eine Instanz auf dem Port läuft (connect_ex erkennt zuverlässig auch 0.0.0.0-Bind unter Windows!)
     server_already_running = False
     try:
-        s.bind(("127.0.0.1", port))
-        s.close()
-    except OSError:
-        server_already_running = True
+        sc = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sc.settimeout(0.4)
+        if sc.connect_ex(("127.0.0.1", port)) == 0:
+            server_already_running = True
+        sc.close()
+    except Exception:
+        pass
+    if not server_already_running:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("0.0.0.0", port))
+            s.close()
+        except OSError:
+            server_already_running = True
 
     if server_already_running:
         # Server läuft bereits: Bestehende Instanz fokussieren (oder Desktop-Fenster oeffnen, falls Server headless lief)
         if "--no-browser" not in sys.argv:
             try:
                 if not _activate_running_suchmaschine(port, open_path=open_path_arg):
-                    if not _launch_desktop_window(start_url):
+                    if not _launch_desktop_window(start_url, port=port):
                         _open_suchmaschine_app_window(start_url)
             except Exception:
                 pass
@@ -5883,6 +6342,6 @@ if __name__ == "__main__":
         )
         server_thread.start()
         _wait_for_port(port, timeout=6.0)
-        if not _launch_desktop_window(start_url):
+        if not _launch_desktop_window(start_url, port=port):
             _open_suchmaschine_app_window(start_url)
             server_thread.join()
