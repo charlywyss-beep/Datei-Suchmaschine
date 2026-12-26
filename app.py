@@ -4,7 +4,7 @@ import time
 import threading
 import mimetypes
 import urllib.parse
-from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, abort
+from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, abort, make_response
 
 # Wenn von PyInstaller kompiliert: Vorlagen und Static aus dem Bundle laden
 if getattr(sys, 'frozen', False):
@@ -41,6 +41,17 @@ def add_header(response):
     if is_file_route:
         if "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "private, max-age=30"
+        response.headers.pop("Pragma", None)
+        response.headers.pop("Expires", None)
+        return response
+    if req_path == "/sw.js":
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Service-Worker-Allowed"] = "/"
+        response.headers.pop("Pragma", None)
+        response.headers.pop("Expires", None)
+        return response
+    if req_path in ("/offline", "/offline-manifest.json"):
+        response.headers["Cache-Control"] = "no-cache"
         response.headers.pop("Pragma", None)
         response.headers.pop("Expires", None)
         return response
@@ -349,6 +360,50 @@ def apple_touch_icon_route():
     static_root = app.static_folder or os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
     icon_name = "apple-touch-icon.png" if os.path.exists(os.path.join(static_root, "apple-touch-icon.png")) else "app_icon.png"
     return send_from_directory(static_root, icon_name, mimetype="image/png")
+
+
+@app.route("/sw.js")
+def offline_service_worker_route():
+    static_root = app.static_folder or os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+    resp = send_from_directory(static_root, "sw.js", mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/offline-manifest.json")
+def offline_manifest_route():
+    manifest = {
+        "name": "Musik Offline — Datei-Suchmaschine Pro",
+        "short_name": "Musik Offline",
+        "description": "Gespeicherte Musik-Alben ohne WLAN und ohne PC abspielen",
+        "start_url": "/offline",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#f8fafc",
+        "theme_color": "#2563eb",
+        "icons": [
+            {"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
+            {"src": "/static/app_icon.png", "sizes": "256x256", "type": "image/png"},
+        ],
+    }
+    resp = jsonify(manifest)
+    resp.headers["Content-Type"] = "application/manifest+json; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/offline")
+def offline_player_route():
+    resp = make_response(
+        render_template(
+            "offline.html",
+            version=file_service.APP_VERSION,
+            asset_v=_get_asset_version(),
+        )
+    )
+    resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return resp
 
 
 @app.route("/")
@@ -2520,7 +2575,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
     cover_imgs, cover_sig = _load_tv_cover_pil_images(audio_path, max_covers=(6 if rotate_covers else 1))
     use_multi = bool(rotate_covers and len(cover_imgs) >= 2)
     st = os.stat(audio_path)
-    key_raw = f"v5|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
+    key_raw = f"v6|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
 
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
@@ -2595,11 +2650,11 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
             audio_args = ["-c:a", "copy"] if ext in {".m4a", ".aac"} else ["-c:a", acodec, "-b:a", "192k"]
 
             if vcodec == "libx264":
-                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
             elif vcodec == "h264_mf":
-                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "96", "-scenario", "archive", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "96", "-scenario", "archive", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
             else:
-                video_args = ["-c:v", vcodec, "-b:v", "2500k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", vcodec, "-b:v", "2500k", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
 
             cmd = [
                 ff_exe, "-y", "-hide_banner", "-loglevel", "error",
@@ -4432,8 +4487,299 @@ def _collect_apple_export_audio_files(folder: str = "", paths: list | None = Non
     }
 
 
-def _convert_audio_for_apple_m4a(src_path: str, dst_m4a_path: str, ffmpeg_exe: str) -> tuple[bool, str]:
-    """Konvertiert FLAC (verlustfrei -> ALAC .m4a) oder OGG/OPUS/WMA (-> AAC 256k .m4a) inkl. Tags & Cover."""
+def _clean_apple_album_folder_name(raw_name: str) -> str:
+    import re
+    s = (raw_name or "").strip()
+    s = re.sub(r"\[(?:320\s*kbps|256\s*kbps|192\s*kbps|128\s*kbps|flac|mp3|m4a|aac|web|cd|rip|lossless|alac|24bit|16bit)[^\]]*\]", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\((?:320\s*kbps|256\s*kbps|flac|mp3|m4a|web|cd\s*rip|lossless)[^)]*\)", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"^(?:VA|V\.A\.|Various\s+Artists)\s*[-–_:]\s*", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s{2,}", " ", s).strip(" -–_")
+    return s or (raw_name or "Unbekanntes Album").strip()
+
+
+def _infer_apple_album_meta(album_dir: str, track_paths: list[str]) -> dict:
+    """Ermittelt sauberen Albumnamen, Album-Künstler, Compilation-Flag und Disc-Nr. für iTunes/iPhone."""
+    import re
+    norm_dir = os.path.abspath(album_dir or "")
+    base_name = os.path.basename(norm_dir.rstrip("\\/"))
+    disc_num = ""
+    effective_dir = norm_dir
+    m_cd = re.match(r"^(?:cd|disc|disk)\s*0?(\d+)\b", base_name, flags=re.IGNORECASE)
+    if m_cd:
+        disc_num = m_cd.group(1)
+        parent = os.path.dirname(norm_dir.rstrip("\\/"))
+        if parent and os.path.basename(parent):
+            effective_dir = parent
+            base_name = os.path.basename(parent)
+
+    raw_base = base_name or "Musik-Album"
+    clean_full = _clean_apple_album_folder_name(raw_base)
+    low_raw = raw_base.lower()
+
+    sampler_re = re.compile(
+        r"\b(?:va|v\.a\.|various\s+artists|club\s+sounds|bravo\s+hits|top\s+\d+|billboard|"
+        r"sampler|compilation|future\s+trance|dream\s+dance|kuschelrock|the\s+dome|"
+        r"now\s+that'?s\s+what\s+i\s+call|greatest\s+.*anthems|dance\s+collection|"
+        r"party\s+hits|charts?\s+\d{2,4}|best\s+of\s+\d{4})\b",
+        flags=re.IGNORECASE,
+    )
+    folder_looks_sampler = bool(sampler_re.search(raw_base))
+
+    # Interpreten aus Dateinamen wie "01. Alle Farben - I Need To Know.mp3" extrahieren
+    track_artists = []
+    for tp in track_paths[:40]:
+        stem = os.path.splitext(os.path.basename(tp))[0]
+        stem = re.sub(r"^\s*(?:cd\d+[-.\s_]*)?(?:\d{1,3})\s*[-._)]\s*", "", stem, flags=re.IGNORECASE).strip()
+        parts = re.split(r"\s+[-–]\s+", stem, maxsplit=1)
+        if len(parts) == 2:
+            art = parts[0].strip()
+            # Primärkünstler normalisieren (ohne feat./ft.)
+            art_core = re.split(r"\b(?:feat\.?|ft\.?|featuring|vs\.?|x|&|,)\b", art, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+            if len(art_core) >= 2:
+                track_artists.append((art_core.lower(), art_core))
+
+    artist_counts = {}
+    artist_display = {}
+    for k, disp in track_artists:
+        artist_counts[k] = artist_counts.get(k, 0) + 1
+        artist_display.setdefault(k, disp)
+
+    unique_artist_cnt = len(artist_counts)
+    top_artist_key = max(artist_counts, key=artist_counts.get) if artist_counts else ""
+    top_artist_share = (artist_counts.get(top_artist_key, 0) / max(1, len(track_artists))) if track_artists else 0.0
+
+    # Ordnermuster "Künstler - Album" prüfen (nur wenn kein Sampler)
+    folder_artist = ""
+    folder_album_part = clean_full
+    if not folder_looks_sampler and " - " in clean_full:
+        p1, p2 = clean_full.split(" - ", 1)
+        p1, p2 = p1.strip(), p2.strip()
+        if len(p1) >= 2 and len(p2) >= 2 and not re.match(r"^\d{4}$", p1):
+            folder_artist = p1
+            folder_album_part = p2
+
+    is_compilation = False
+    if folder_looks_sampler:
+        is_compilation = True
+    elif unique_artist_cnt >= 3 and top_artist_share < 0.65:
+        is_compilation = True
+    elif unique_artist_cnt >= 2 and not folder_artist and top_artist_share < 0.6:
+        is_compilation = True
+
+    if is_compilation:
+        album_title = clean_full
+        album_artist = "Various Artists"
+    elif folder_artist:
+        album_title = folder_album_part
+        album_artist = folder_artist
+    elif top_artist_key and top_artist_share >= 0.65:
+        album_title = clean_full
+        album_artist = artist_display[top_artist_key]
+    else:
+        album_title = clean_full
+        album_artist = "Various Artists" if len(track_paths) > 1 else ""
+        if len(track_paths) > 1:
+            is_compilation = True
+
+    return {
+        "album_title": album_title,
+        "album_artist": album_artist,
+        "is_compilation": is_compilation,
+        "disc_num": disc_num,
+        "cover_dir": effective_dir,
+    }
+
+
+def _find_apple_album_cover_source(album_dir: str, track_paths: list[str]):
+    """Findet das echte Album-Cover (Ordner-JPG bevorzugen, sonst Mehrheits-Cover der Titel). Gibt ('file', path) oder ('bytes', data) zurück."""
+    import hashlib
+    import re
+    search_dirs = [album_dir]
+    parent = os.path.dirname(os.path.abspath(album_dir).rstrip("\\/"))
+    if re.match(r"^(?:cd|disc|disk)\s*\d+\b", os.path.basename(album_dir.rstrip("\\/")), flags=re.IGNORECASE) and parent:
+        search_dirs.append(parent)
+
+    track_norms = []
+    for tp in track_paths[:60]:
+        st_norm = _norm_cover_key(os.path.splitext(os.path.basename(tp))[0])
+        if len(st_norm) >= 5:
+            track_norms.append(st_norm)
+
+    for sdir in search_dirs:
+        if not sdir or not os.path.isdir(sdir):
+            continue
+        folder_name = os.path.basename(sdir.rstrip("\\/"))
+        fn_norm = _norm_cover_key(folder_name)
+        all_imgs = _list_dir_cover_images(sdir)
+        album_imgs = []
+        for img_p in all_imgs:
+            if file_service.is_cloud_placeholder_or_stream(img_p):
+                continue
+            img_stem = os.path.splitext(os.path.basename(img_p))[0]
+            bn_norm = _norm_cover_key(img_stem)
+            is_exact_folder = bool(fn_norm and (bn_norm == fn_norm or bn_norm.startswith(fn_norm + " ") or (len(bn_norm) >= 6 and fn_norm.startswith(bn_norm))))
+            if is_exact_folder:
+                album_imgs.append(img_p)
+                continue
+            is_track_sidecar = any(bn_norm == on or bn_norm.startswith(on + " ") for on in track_norms)
+            has_track_num = bool(track_paths and _extract_leading_track_num(img_stem))
+            is_extra_track_cov = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower()))
+            if not is_track_sidecar and not has_track_num and not is_extra_track_cov:
+                album_imgs.append(img_p)
+        if album_imgs:
+            chosen = _sort_cover_images(album_imgs, folder_name=folder_name)[0]
+            if chosen and os.path.isfile(chosen):
+                return ("file", chosen)
+
+    # Fallback: Mehrheits-Cover aus eingebetteten Covern der Tracks
+    emb_counts = {}
+    emb_payloads = {}
+    for tp in track_paths[:8]:
+        try:
+            if file_service.is_cloud_placeholder_or_stream(tp):
+                continue
+            data, _mime = _extract_embedded_cover_bytes(tp)
+            if data and len(data) > 512:
+                h = hashlib.sha1(data[:8192] + str(len(data)).encode()).hexdigest()
+                emb_counts[h] = emb_counts.get(h, 0) + 1
+                emb_payloads.setdefault(h, data)
+        except Exception:
+            pass
+    if emb_counts:
+        best_h = max(emb_counts, key=emb_counts.get)
+        return ("bytes", emb_payloads[best_h])
+    return (None, None)
+
+
+def _materialize_apple_cover_jpg(album_dir: str, track_paths: list[str], stage_dir: str) -> str:
+    """Erstellt ein sauberes Baseline-JPEG (max. 1200px) für FFmpeg/iTunes/iPhone im Staging-Ordner."""
+    import hashlib
+    import io
+    kind, val = _find_apple_album_cover_source(album_dir, track_paths)
+    if not kind or not val:
+        return ""
+    key = hashlib.md5(album_dir.lower().encode("utf-8", errors="ignore")).hexdigest()[:10]
+    out_jpg = os.path.join(stage_dir, f"_cov_{key}.jpg")
+    if os.path.isfile(out_jpg):
+        return out_jpg
+    try:
+        from PIL import Image
+        img = Image.open(val) if kind == "file" else Image.open(io.BytesIO(val))
+        if img.mode not in ("RGB",):
+            img = img.convert("RGB")
+        if max(img.size) > 1200:
+            img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+        img.save(out_jpg, format="JPEG", quality=92, optimize=True)
+        if os.path.isfile(out_jpg) and os.path.getsize(out_jpg) > 512:
+            return out_jpg
+    except Exception:
+        if kind == "file" and os.path.splitext(val)[1].lower() in (".jpg", ".jpeg"):
+            return val
+    return ""
+
+
+def _build_apple_metadata_args(album_meta: dict | None) -> list[str]:
+    if not album_meta:
+        return []
+    args = []
+    if album_meta.get("album_title"):
+        args += ["-metadata", f"album={album_meta['album_title']}"]
+    if album_meta.get("album_artist"):
+        args += ["-metadata", f"album_artist={album_meta['album_artist']}"]
+    if album_meta.get("is_compilation") is not None:
+        args += ["-metadata", f"compilation={'1' if album_meta['is_compilation'] else '0'}"]
+    if album_meta.get("disc_num"):
+        args += ["-metadata", f"disc={album_meta['disc_num']}"]
+    return args
+
+
+def _prepare_native_audio_for_apple(
+    src_path: str,
+    dst_path: str,
+    ffmpeg_exe: str,
+    album_meta: dict | None = None,
+    cover_jpg: str = "",
+    cover_mode: str = "album",
+) -> tuple[bool, bool, bool]:
+    """Kopiert eine Apple-kompatible Audiodatei und schreibt optional Album-Tags + Cover verlustfrei (-c:a copy).
+    Rückgabe: (ok, tagged, cover_embedded)."""
+    import shutil
+    import subprocess
+
+    ext = os.path.splitext(src_path)[1].lower()
+    taggable = ext in {".mp3", ".m4a", ".mp4", ".m4b"}
+    meta_args = _build_apple_metadata_args(album_meta) if taggable else []
+
+    use_cover = ""
+    if taggable and cover_jpg and os.path.isfile(cover_jpg):
+        if cover_mode == "album":
+            use_cover = cover_jpg
+        elif cover_mode == "missing_only":
+            try:
+                existing_cov, _ = _extract_embedded_cover_bytes(src_path)
+                if not existing_cov:
+                    use_cover = cover_jpg
+            except Exception:
+                use_cover = cover_jpg
+
+    if not ffmpeg_exe or (not meta_args and not use_cover):
+        shutil.copy2(src_path, dst_path)
+        return True, False, False
+
+    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    attempts = []
+    if use_cover:
+        cmd = [
+            ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", src_path, "-i", use_cover,
+            "-map", "0:a:0", "-map", "1:v:0",
+            "-c:a", "copy", "-c:v", "copy",
+            "-disposition:v:0", "attached_pic",
+            "-map_metadata", "0",
+        ]
+        if ext == ".mp3":
+            cmd += ["-id3v2_version", "3", "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
+        else:
+            cmd += ["-movflags", "+faststart"]
+        cmd += meta_args + [dst_path]
+        attempts.append((cmd, True))
+    else:
+        for keep_pic in (True, False):
+            cmd = [ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error", "-i", src_path, "-map", "0:a:0"]
+            if keep_pic:
+                cmd += ["-map", "0:v?", "-c:v", "copy", "-disposition:v", "attached_pic"]
+            else:
+                cmd += ["-vn"]
+            cmd += ["-c:a", "copy", "-map_metadata", "0"]
+            if ext == ".mp3":
+                cmd += ["-id3v2_version", "3"]
+            else:
+                cmd += ["-movflags", "+faststart"]
+            cmd += meta_args + [dst_path]
+            attempts.append((cmd, False))
+
+    for cmd, cov_applied in attempts:
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45, creationflags=creationflags)
+            if proc.returncode == 0 and os.path.isfile(dst_path) and os.path.getsize(dst_path) > 1024:
+                return True, bool(meta_args), cov_applied
+        except Exception:
+            pass
+
+    # Sicherer Fallback: 1:1 Kopie damit kein Song verloren geht
+    shutil.copy2(src_path, dst_path)
+    return True, False, False
+
+
+def _convert_audio_for_apple_m4a(
+    src_path: str,
+    dst_m4a_path: str,
+    ffmpeg_exe: str,
+    album_meta: dict | None = None,
+    cover_jpg: str = "",
+    cover_mode: str = "album",
+) -> tuple[bool, str]:
+    """Konvertiert FLAC (verlustfrei -> ALAC .m4a) oder OGG/OPUS/WMA (-> AAC 256k .m4a) inkl. Album-Tags & Cover."""
     import subprocess
     ext = os.path.splitext(src_path)[1].lower()
     is_lossless = ext == ".flac"
@@ -4442,16 +4788,32 @@ def _convert_audio_for_apple_m4a(src_path: str, dst_m4a_path: str, ffmpeg_exe: s
         if is_lossless
         else [["-c:a", "aac_mf", "-b:a", "256k"], ["-c:a", "aac", "-b:a", "256k"]]
     )
+    meta_args = _build_apple_metadata_args(album_meta)
+    use_cover = ""
+    if cover_jpg and os.path.isfile(cover_jpg):
+        if cover_mode == "album":
+            use_cover = cover_jpg
+        elif cover_mode == "missing_only":
+            try:
+                existing_cov, _ = _extract_embedded_cover_bytes(src_path)
+                if not existing_cov:
+                    use_cover = cover_jpg
+            except Exception:
+                use_cover = cover_jpg
+
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     last_err = ""
     for audio_args in codec_attempts:
-        for with_cover in (True, False):
-            cmd = [ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error", "-i", src_path, "-map", "0:a:0"]
-            if with_cover:
-                cmd += ["-map", "0:v?", "-c:v", "copy", "-disposition:v", "attached_pic"]
+        cover_modes = (["ext", "none"] if use_cover else ["orig", "none"])
+        for cm in cover_modes:
+            cmd = [ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error", "-i", src_path]
+            if cm == "ext":
+                cmd += ["-i", use_cover, "-map", "0:a:0", "-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"]
+            elif cm == "orig":
+                cmd += ["-map", "0:a:0", "-map", "0:v?", "-c:v", "copy", "-disposition:v", "attached_pic"]
             else:
-                cmd += ["-vn"]
-            cmd += audio_args + ["-map_metadata", "0", "-movflags", "+faststart", dst_m4a_path]
+                cmd += ["-map", "0:a:0", "-vn"]
+            cmd += audio_args + ["-map_metadata", "0"] + meta_args + ["-movflags", "+faststart", dst_m4a_path]
             try:
                 proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, creationflags=creationflags)
                 if proc.returncode == 0 and os.path.isfile(dst_m4a_path) and os.path.getsize(dst_m4a_path) > 1024:
@@ -4527,6 +4889,37 @@ def api_apple_music_inspect():
     paths = data.get("paths") or []
     info = _detect_apple_music_auto_add()
     scan = _collect_apple_export_audio_files(folder=folder, paths=paths if isinstance(paths, list) else [])
+
+    # Nach Album-Ordner gruppieren für Vorschau (Albumname, Album-Künstler, Compilation, Cover)
+    all_valid = scan["native_files"] + scan["convert_files"]
+    by_album_dir = {}
+    for fp in all_valid:
+        d = os.path.dirname(fp)
+        by_album_dir.setdefault(d, []).append(fp)
+
+    album_groups = {}
+    for d, flist in by_album_dir.items():
+        meta = _infer_apple_album_meta(d, flist)
+        key = os.path.normcase(meta["cover_dir"])
+        if key not in album_groups:
+            album_groups[key] = {"meta": meta, "tracks": list(flist), "dir": d}
+        else:
+            album_groups[key]["tracks"].extend(flist)
+
+    single_album = None
+    if len(album_groups) == 1:
+        grp = next(iter(album_groups.values()))
+        meta = grp["meta"]
+        cov_kind, _cov_val = _find_apple_album_cover_source(grp["dir"], grp["tracks"])
+        single_album = {
+            "album_title": meta["album_title"],
+            "album_artist": meta["album_artist"],
+            "is_compilation": meta["is_compilation"],
+            "cover_dir": meta["cover_dir"],
+            "has_cover": bool(cov_kind),
+            "cover_source": "folder" if cov_kind == "file" else ("embedded" if cov_kind == "bytes" else "none"),
+        }
+
     return jsonify({
         "ok": True,
         **info,
@@ -4537,6 +4930,8 @@ def api_apple_music_inspect():
         "ignored_non_audio": scan["ignored_non_audio"],
         "total_bytes": scan["total_bytes"],
         "format_counts": scan["format_counts"],
+        "album_count": len(album_groups),
+        "single_album": single_album,
         "unsupported_samples": [os.path.basename(p) for p in scan["unsupported_files"][:6]],
         "convert_samples": [os.path.basename(p) for p in scan["convert_files"][:6]],
     })
@@ -4553,6 +4948,13 @@ def api_apple_music_export():
     paths = data.get("paths") or []
     convert_incompatible = bool(data.get("convert_incompatible", True))
     open_app = bool(data.get("open_app", False))
+    unify_album = bool(data.get("unify_album", True))
+    cover_mode = (data.get("cover_mode") or "album").strip().lower()
+    if cover_mode not in ("album", "missing_only", "keep"):
+        cover_mode = "album"
+    override_album = (data.get("override_album") or "").strip()
+    override_artist = (data.get("override_album_artist") or "").strip()
+    override_comp = data.get("override_compilation")
 
     info = _detect_apple_music_auto_add()
     target_dir = (data.get("target_dir") or info.get("target_dir") or "").strip()
@@ -4562,7 +4964,7 @@ def api_apple_music_export():
     scan = _collect_apple_export_audio_files(folder=folder, paths=paths if isinstance(paths, list) else [])
     native_files = scan["native_files"]
     convert_files = scan["convert_files"] if convert_incompatible else []
-    ffmpeg_exe = _find_ffmpeg_and_encoder()[0] if convert_files else ""
+    ffmpeg_exe = _find_ffmpeg_and_encoder()[0]
 
     if convert_files and not ffmpeg_exe:
         return jsonify({
@@ -4576,14 +4978,44 @@ def api_apple_music_export():
             "error": "Keine kompatiblen lokalen Audiodateien zum Übertragen gefunden.",
         }), 400
 
+    # Album-Metadaten & Cover pro Quellordner einmalig vorbereiten
+    all_export = native_files + convert_files
+    dir_tracks = {}
+    for fp in all_export:
+        dir_tracks.setdefault(os.path.dirname(fp), []).append(fp)
+
     # Atomares Staging auf demselben Laufwerk, damit ein laufendes iTunes niemals halb kopierte Dateien liest!
     stage_parent = os.path.dirname(os.path.abspath(target_dir)) or target_dir
     stage_dir = os.path.join(stage_parent, f".dsm_apple_stage_{int(_t.time() * 1000)}")
     os.makedirs(stage_dir, exist_ok=True)
 
+    dir_meta = {}
+    dir_cover = {}
+    single_group_dirs = set()
+    for d, flist in dir_tracks.items():
+        m = _infer_apple_album_meta(d, flist)
+        single_group_dirs.add(os.path.normcase(m["cover_dir"]))
+        dir_meta[d] = m
+
+    is_single_album_export = len(single_group_dirs) == 1
+    for d, m in dir_meta.items():
+        if is_single_album_export:
+            if override_album:
+                m["album_title"] = override_album
+            if override_artist:
+                m["album_artist"] = override_artist
+            if override_comp is not None:
+                m["is_compilation"] = bool(override_comp)
+        if cover_mode != "keep":
+            dir_cover[d] = _materialize_apple_cover_jpg(d, dir_tracks[d], stage_dir)
+        else:
+            dir_cover[d] = ""
+
     staged_items = []
     copied = 0
     converted = 0
+    tagged_count = 0
+    covers_embedded = 0
     errors = []
     used_names = set()
 
@@ -4600,34 +5032,51 @@ def api_apple_music_export():
     try:
         for src in native_files:
             try:
+                src_dir = os.path.dirname(src)
                 out_name = _unique_name(os.path.basename(src))
                 dst_stage = os.path.join(stage_dir, out_name)
-                shutil.copy2(src, dst_stage)
-                staged_items.append((dst_stage, os.path.join(target_dir, out_name)))
-                copied += 1
+                meta = dir_meta.get(src_dir) if unify_album else None
+                cov_jpg = dir_cover.get(src_dir, "") if cover_mode != "keep" else ""
+                ok_prep, did_tag, did_cov = _prepare_native_audio_for_apple(
+                    src, dst_stage, ffmpeg_exe, album_meta=meta, cover_jpg=cov_jpg, cover_mode=cover_mode
+                )
+                if ok_prep:
+                    staged_items.append((dst_stage, os.path.join(target_dir, out_name)))
+                    copied += 1
+                    if did_tag:
+                        tagged_count += 1
+                    if did_cov:
+                        covers_embedded += 1
             except Exception as ex:
                 errors.append(f"{os.path.basename(src)}: {ex}")
 
         for src in convert_files:
             try:
+                src_dir = os.path.dirname(src)
                 stem = os.path.splitext(os.path.basename(src))[0]
                 out_name = _unique_name(f"{stem}.m4a")
                 dst_stage = os.path.join(stage_dir, out_name)
-                ok_conv, err_msg = _convert_audio_for_apple_m4a(src, dst_stage, ffmpeg_exe)
+                meta = dir_meta.get(src_dir) if unify_album else None
+                cov_jpg = dir_cover.get(src_dir, "") if cover_mode != "keep" else ""
+                ok_conv, err_msg = _convert_audio_for_apple_m4a(
+                    src, dst_stage, ffmpeg_exe, album_meta=meta, cover_jpg=cov_jpg, cover_mode=cover_mode
+                )
                 if ok_conv:
                     staged_items.append((dst_stage, os.path.join(target_dir, out_name)))
                     converted += 1
+                    if meta:
+                        tagged_count += 1
+                    if cov_jpg:
+                        covers_embedded += 1
                 else:
                     errors.append(f"{os.path.basename(src)}: {err_msg}")
             except Exception as ex:
                 errors.append(f"{os.path.basename(src)}: {ex}")
 
         # Alle fertig geschriebenen Dateien atomar in „Automatisch zu iTunes hinzufügen“ verschieben
-        moved = 0
         for src_st, dst_final in staged_items:
             try:
                 shutil.move(src_st, dst_final)
-                moved += 1
             except Exception as ex:
                 errors.append(f"{os.path.basename(dst_final)}: {ex}")
     finally:
@@ -4645,6 +5094,8 @@ def api_apple_music_export():
         "ok": (copied + converted) > 0,
         "copied": copied,
         "converted": converted,
+        "tagged": tagged_count,
+        "covers_embedded": covers_embedded,
         "skipped_convert": 0 if convert_incompatible else len(scan["convert_files"]),
         "skipped_unsupported": len(scan["unsupported_files"]),
         "skipped_cloud": len(scan["cloud_skipped"]),

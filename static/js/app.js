@@ -63,6 +63,10 @@ function _applyRemoteClientModeUI() {
   const remote = isRemoteClient();
   document.documentElement.classList.toggle('is-remote-client', remote);
   if (!remote) return;
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  }
+  setTimeout(() => { try { dsmRefreshRemoteOfflineBadge(); } catch (_) {} }, 150);
   const openAppBtn = document.getElementById('btn-preview-open-app');
   if (openAppBtn) {
     openAppBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i><span>Auf Gerät öffnen</span>';
@@ -190,11 +194,11 @@ async function hardReloadRemoteClient() {
   try {
     if ('caches' in window && caches.keys) {
       const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k).catch(() => {})));
+      await Promise.all(keys.filter(k => !k.startsWith('dsm-offline-shell-')).map(k => caches.delete(k).catch(() => {})));
     }
-    if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      if (reg && reg.update) reg.update().catch(() => {});
     }
   } catch (_) {}
   // Cache-Busting-Parameter an URL hängen -> zwingt iOS Safari zu komplett frischem Reload!
@@ -2529,40 +2533,40 @@ function renderTableHeader(displayList) {
   const tableEl = scrollBox ? scrollBox.querySelector('table') : null;
   const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
   const fixedMinMap = isCompactMobile
-    ? { ext: 50, size: 64, modified: 94, actions: 66, dup_status: 80 }
+    ? { ext: 48, size: 68, modified: 90, actions: 70, dup_status: 76 }
     : { ext: 60, size: 78, modified: 118, actions: 158, dup_status: 96 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
   const mobileSaved = isCompactMobile ? _getMobileColWidths() : {};
   const rawWidths = {};
-  let totalRaw = isCompactMobile ? 32 : 36;
+  let totalRaw = isCompactMobile ? 34 : 36;
   order.forEach(k => {
     const baseW = isCompactMobile
-      ? (Number(mobileSaved[k]) || fixedMinMap[k] || 180)
+      ? (fixedMinMap[k] || 160)
       : Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
     rawWidths[k] = baseW;
     totalRaw += baseW;
   });
 
   const finalWidths = { ...rawWidths };
-  if (isCompactMobile && availW > 220) {
-    const chkW = 32;
+  if (isCompactMobile && availW > 200) {
+    // Auf schmalen iPhones strikt auf 100% Bildschirmbreite fixieren -> kein horizontales Wackeln & kein Abschneiden von "Aktionen"!
+    const chkW = 34;
     let fixedSum = chkW;
     const activeFlex = [];
     order.forEach(k => {
       if (flexCols.has(k)) {
         activeFlex.push(k);
       } else {
-        const fw = Number(mobileSaved[k]) || fixedMinMap[k] || 64;
+        const fw = fixedMinMap[k] || 64;
         finalWidths[k] = fw;
         fixedSum += fw;
       }
     });
-    const rem = Math.max(140, availW - fixedSum - 2);
+    const rem = Math.max(100, availW - fixedSum - 2);
     if (activeFlex.length > 0) {
       const perFlex = Math.floor(rem / activeFlex.length);
-      activeFlex.forEach(k => {
-        const customW = Number(mobileSaved[k]);
-        finalWidths[k] = (Number.isFinite(customW) && customW >= 80) ? customW : Math.max(140, perFlex);
+      activeFlex.forEach((k, i) => {
+        finalWidths[k] = (i === activeFlex.length - 1) ? Math.max(100, rem - perFlex * i) : Math.max(100, perFlex);
       });
     }
   } else if (availW > 320 && totalRaw > availW) {
@@ -2596,14 +2600,9 @@ function renderTableHeader(displayList) {
     }
   }
 
-  const chkColW = isCompactMobile ? 32 : 36;
-  const totalFinalW = chkColW + order.reduce((acc, k) => acc + (finalWidths[k] || 100), 0);
+  const chkColW = isCompactMobile ? 34 : 36;
   if (tableEl) {
-    if (isCompactMobile && availW > 0 && totalFinalW > availW + 2) {
-      tableEl.style.width = `${totalFinalW}px`;
-    } else {
-      tableEl.style.width = '100%';
-    }
+    tableEl.style.width = '100%';
   }
 
   colgroup.innerHTML = `<col style="width: ${chkColW}px;">` + order.map(k => {
@@ -2982,6 +2981,10 @@ function renderResults() {
         const playBtnHtml = hasAudio
           ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="Dieses Album / diesen Ordner abspielen"><i class="fa-solid fa-play text-xs"></i></button>`
           : '';
+        const rowOffSaved = Boolean(isRemoteClient() && hasAudio && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(file.path));
+        const offlineRowBtnHtml = (isRemoteClient() && hasAudio)
+          ? `<button onclick="dsmHandleBannerOfflineBtn('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${rowOffSaved ? 'text-emerald-400 hover:bg-emerald-500/20' : 'text-sky-400 hover:text-sky-300 hover:bg-sky-500/20'} transition" title="${rowOffSaved ? 'Offline bereit (tippen zum Öffnen)' : 'Album offline speichern'}"><i class="fa-solid ${rowOffSaved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} text-xs"></i></button>`
+          : '';
         const folderCells = order.map(k => {
           switch (k) {
             case 'name':
@@ -3003,6 +3006,7 @@ function renderResults() {
             case 'actions':
               return `<td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-end gap-0.5">
+                  ${offlineRowBtnHtml}
                   ${playBtnHtml}
                   <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
                   <button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>
@@ -5939,6 +5943,11 @@ function togglePreviewPane(forceState = null, skipAutoLoad = false) {
     if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
     if (pane) {
       pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
+      document.documentElement.classList.remove('dsm-preview-fs-active');
+      ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
+        const node = document.getElementById(id);
+        if (node) node.style.removeProperty('display');
+      });
       if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, false);
     }
   }
@@ -6187,6 +6196,12 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   const isImgNow = !isDirNow && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(extLow);
   const isAudNow = !isDirNow && ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(extLow);
   const isVidNow = !isDirNow && ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v', 'flv', 'mpg', 'mpeg', 'vob', 'ts', 'm2ts', '3gp'].includes(extLow);
+  const paneElAudio = document.getElementById('preview-pane');
+  if (paneElAudio) paneElAudio.classList.toggle('is-audio-preview', isAudNow);
+  if (!isAudNow) {
+    const plBox = document.getElementById('dsm-mp-playlist');
+    if (plBox) plBox.classList.add('hidden');
+  }
 
   const coverSearchBtn = document.getElementById('btn-preview-cover-search');
   if (coverSearchBtn) coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
@@ -8007,6 +8022,22 @@ function dsmRenderMediaBanner(displayList) {
         </button>`
       : '';
 
+    const offlineSaveDir = (!isParentMusicDir && bannerDir) ? bannerDir : '';
+    const offlineAlbumSaved = Boolean(isRemoteClient() && offlineSaveDir && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(offlineSaveDir));
+    let offlineBannerBtnHtml = '';
+    if (isRemoteClient() && targetTracks.length > 0) {
+      if (isParentMusicDir && selAudio.length > 0) {
+        const albWord = selAlbumCount === 1 ? 'Album' : 'Alben';
+        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmSaveSelectedAlbumsOffline()" class="dsm-dup-pill px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0" title="Alle ${selAlbumCount} angehakten ${albWord} nacheinander offline auf diesem Gerät speichern">
+          <i class="fa-solid fa-cloud-arrow-down"></i><span>${selAlbumCount} ${albWord} offline speichern</span>
+        </button>`;
+      } else if (!isParentMusicDir && offlineSaveDir) {
+        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmHandleBannerOfflineBtn('${escapeJs(offlineSaveDir)}', '${escapeJs(_dsmCleanAlbumTitle(curName))}')" class="dsm-dup-pill px-3 py-2 rounded-xl ${offlineAlbumSaved ? 'dsm-offline-saved-btn' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70'} text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="${offlineAlbumSaved ? 'Dieses Album ist offline auf diesem Gerät gespeichert (tippen zum Verwalten)' : 'Ganzes Album für die Autofahrt offline auf diesem Gerät speichern'}">
+          <i class="fa-solid ${offlineAlbumSaved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} ${offlineAlbumSaved ? '' : 'text-blue-400'}"></i><span>${offlineAlbumSaved ? 'Offline bereit' : 'Offline speichern'}</span>
+        </button>`;
+      }
+    }
+
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
@@ -8014,13 +8045,14 @@ function dsmRenderMediaBanner(displayList) {
         <div class="dsm-banner-title">${escapeHtml(_dsmCleanAlbumTitle(curName))}</div>
         <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
       </div>
-      <div class="flex items-center gap-2 shrink-0 flex-wrap">
-        ${appleExportBtnHtml}
-        ${albumCoverBtnHtml}
-        ${secondaryBtnHtml}
+      <div class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
         <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
           <i class="fa-solid fa-play"></i><span>${escapeHtml(primaryBtnLabel)}</span>
         </button>
+        ${offlineBannerBtnHtml}
+        ${appleExportBtnHtml}
+        ${albumCoverBtnHtml}
+        ${secondaryBtnHtml}
       </div>`;
     return;
   }
@@ -8064,7 +8096,7 @@ function dsmRenderMediaBanner(displayList) {
         <div class="dsm-banner-title">${escapeHtml(curName)}</div>
         <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}${cloudNote}</div>
       </div>
-      <div id="dsm-banner-actions" class="flex items-center gap-2 shrink-0 flex-wrap">
+      <div id="dsm-banner-actions" class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
         ${loadBtnHtml}
         ${playBtnHtml}
       </div>`;
@@ -8915,13 +8947,26 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   const next = forceClose ? false : !pane.classList.contains('dsm-fullscreen');
   const shouldClosePaneAfterSlideshow = !next && _dsmSlideshowOpenedPane && isRemoteClient();
   pane.classList.toggle('dsm-fullscreen', next);
+  document.documentElement.classList.toggle('dsm-preview-fs-active', next);
+  ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
+    const node = document.getElementById(id);
+    if (!node) return;
+    if (next) node.style.setProperty('display', 'none', 'important');
+    else node.style.removeProperty('display');
+  });
   if (!next) {
     dsmStopImageSlideshow();
     _dsmSlideshowOpenedPane = false;
     pane.classList.remove('dsm-img-fs');
+    if (pane.classList.contains('is-audio-preview')) {
+      requestAnimationFrame(() => dsmScrollActivePlaylistRow(false));
+    }
   }
   _dsmSyncFullscreenExitFab(pane, next);
   _dsmRefreshOverlayIcons();
+  if (next && window.innerWidth > window.innerHeight && window.innerHeight <= 600) {
+    setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
+  }
   if (shouldClosePaneAfterSlideshow) {
     togglePreviewPane(false);
     return;
@@ -8976,6 +9021,14 @@ function _dsmAudioEl() {
     el.volume = _dsmMusic.volume;
     el.addEventListener('timeupdate', _dsmSyncMusicUi);
     el.addEventListener('loadedmetadata', _dsmSyncMusicUi);
+    el.addEventListener('seeked', () => {
+      _dsmMusic.seekHoldUntil = 0;
+      if (typeof _dsmIpo !== 'undefined') _dsmIpo.seekHoldUntil = 0;
+      _dsmSyncMusicUi();
+      if (typeof _dsmIpo !== 'undefined' && _dsmIpo.open && typeof _dsmIpoSyncProgress === 'function') {
+        _dsmIpoSyncProgress();
+      }
+    });
     el.addEventListener('play', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); _dsmSyncWakeLock(); });
     el.addEventListener('pause', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); _dsmSyncWakeLock(); });
     document.addEventListener('visibilitychange', () => {
@@ -9112,10 +9165,10 @@ function _dsmUpdateMediaSession(title, album, coverUrl) {
       };
       safeHandle('play', () => { const a = _dsmAudioEl(); if (a) a.play().catch(() => {}); });
       safeHandle('pause', () => { const a = _dsmAudioEl(); if (a) a.pause(); });
-      safeHandle('previoustrack', () => dsmMusicStep(-1, true));
-      safeHandle('nexttrack', () => dsmMusicStep(1, true));
-      safeHandle('seekbackward', () => dsmMusicSkip(-10));
-      safeHandle('seekforward', () => dsmMusicSkip(10));
+      safeHandle('previoustrack', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineStep(-1, true) : dsmMusicStep(-1, true)));
+      safeHandle('nexttrack', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineStep(1, true) : dsmMusicStep(1, true)));
+      safeHandle('seekbackward', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineSkip(-10) : dsmMusicSkip(-10)));
+      safeHandle('seekforward', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineSkip(10) : dsmMusicSkip(10)));
     }
   } catch (_) {}
 }
@@ -9617,10 +9670,11 @@ function _dsmSyncMusicUi() {
     ? _dsmMusic.dlnaPos
     : (Number.isFinite(el.currentTime) ? el.currentTime : 0);
   const seek = document.getElementById('dsm-mp-seek');
-  if (seek && dur > 0) seek.value = Math.round((cur / dur) * 1000);
+  const isSeekingNow = Boolean(_dsmMusic.seeking) || (Number(_dsmMusic.seekHoldUntil || 0) > Date.now());
+  if (seek && dur > 0 && !isSeekingNow) seek.value = Math.round((cur / dur) * 1000);
   const cEl = document.getElementById('dsm-mp-cur');
   const dEl = document.getElementById('dsm-mp-dur');
-  if (cEl) cEl.textContent = _dsmFmtSec(cur);
+  if (cEl && !isSeekingNow) cEl.textContent = _dsmFmtSec(cur);
   if (dEl) dEl.textContent = dur > 0 ? _dsmFmtSec(dur) : '--:--';
   const volEl = document.getElementById('dsm-mp-vol');
   if (volEl && dlnaOn && typeof _dsmMusic.dlnaVol === 'number' && document.activeElement !== volEl) {
@@ -9721,7 +9775,10 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
         </div>
       </div>
       <div class="dsm-mp-progress">
-        <input id="dsm-mp-seek" class="dsm-mp-seek" type="range" min="0" max="1000" value="0" oninput="dsmMusicSeek(this.value)">
+        <input id="dsm-mp-seek" class="dsm-mp-seek" type="range" min="0" max="1000" value="0"
+          onpointerdown="dsmMusicSeekStart(event, this)" ontouchstart="dsmMusicSeekStart(event, this)" onmousedown="dsmMusicSeekStart(event, this)"
+          oninput="dsmMusicSeekPreview(this.value)"
+          onchange="dsmMusicSeekCommit(this.value)">
         <div class="dsm-mp-times">
           <span id="dsm-mp-cur">0:00</span>
           <span id="dsm-mp-dur">--:--</span>
@@ -9729,34 +9786,33 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
       </div>
       <div class="dsm-mp-controls">
         <button id="dsm-mp-shuffle" type="button" class="dsm-mp-btn ${_dsmMusic.shuffle ? 'on' : ''}" onclick="dsmMusicToggleShuffle()" title="Zufallswiedergabe"><i class="fa-solid fa-shuffle text-xs"></i></button>
+        <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺10</button>
         <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel / Neustart"><i class="fa-solid fa-backward-step text-sm"></i></button>
         <button id="dsm-mp-play" type="button" class="dsm-mp-play" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause (Leertaste)"></button>
         <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step text-sm"></i></button>
+        <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10↻</button>
         <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
       </div>
       <div class="dsm-mp-extras">
         <div class="dsm-mp-extras-row">
-          <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺ 10s</button>
-          <button type="button" class="dsm-mp-mini" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10s ↻</button>
           ${airplayBtnHtml}
+          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
+          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
           ${dlnaBtnHtml}
+          ${(isRemoteClient() && 'wakeLock' in navigator)
+            ? `<button id="dsm-mp-wakelock" type="button" class="dsm-mp-mini ${_dsmMusic.keepAwake ? 'on' : ''}" onclick="dsmMusicToggleKeepAwake()" title="Hält das Display während der Musikwiedergabe wach">☀️ Wach: ${_dsmMusic.keepAwake ? 'An' : 'Aus'}</button>`
+            : ''}
           ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
             <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
             <input id="dsm-mp-vol" type="range" min="0" max="100" value="${(_dsmIsDlnaActive() && typeof _dsmMusic.dlnaVol === 'number') ? _dsmMusic.dlnaVol : volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
           </div>`}
-        </div>
-        <div class="dsm-mp-extras-toggles">
-          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
-          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
-          ${(isRemoteClient() && 'wakeLock' in navigator)
-            ? `<button id="dsm-mp-wakelock" type="button" class="dsm-mp-mini ${_dsmMusic.keepAwake ? 'on' : ''}" onclick="dsmMusicToggleKeepAwake()" title="Hält das Display während der Musikwiedergabe wach">☀️ Wach: ${_dsmMusic.keepAwake ? 'An' : 'Aus'}</button>`
-            : ''}
         </div>
       </div>
     </div>`;
 
   _dsmRefreshOverlayIcons();
   _dsmSyncMusicUi();
+  _dsmRenderAudioPlaylist(audioList, path);
   _dsmSyncAirplayUi();
   _dsmSyncDlnaUi();
   _dsmSyncWakeLock();
@@ -9815,6 +9871,91 @@ function dsmMusicTogglePlay() {
   if (!el) return;
   if (el.paused) el.play().catch(() => {});
   else el.pause();
+}
+
+function _dsmRenderAudioPlaylist(audioList, activePath) {
+  const wrap = document.getElementById('dsm-mp-playlist');
+  const titleEl = document.getElementById('dsm-mp-playlist-title');
+  const scrollEl = document.getElementById('dsm-mp-playlist-scroll');
+  if (!wrap || !scrollEl) return;
+  const list = Array.isArray(audioList) ? audioList : [];
+  if (!list.length) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  _dsmMusic._renderedPlaylist = list;
+  const activeIdx = list.findIndex(f => f && f.path === activePath);
+  if (titleEl) {
+    titleEl.textContent = activeIdx >= 0
+      ? `Songliste (${activeIdx + 1} / ${list.length})`
+      : `Songliste (${list.length} Titel)`;
+  }
+  wrap.classList.remove('hidden');
+
+  // Nur neu aufbauen, wenn sich die Liste geändert hat -> flüssig auch bei 998 Songs!
+  const sig = list.length + ':' + (list[0]?.path || '') + ':' + (list[list.length - 1]?.path || '');
+  if (scrollEl.dataset.listSig !== sig) {
+    scrollEl.dataset.listSig = sig;
+    const htmlParts = [];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const rawN = (f && f.name) || (f && f.path ? f.path.split('\\').pop() : ('Titel ' + (i + 1)));
+      const cleanT = _dsmCleanTrackTitle(rawN);
+      const isCur = i === activeIdx;
+      htmlParts.push(
+        `<div class="dsm-mp-pl-row${isCur ? ' is-playing' : ''}" data-pl-idx="${i}" onclick="dsmMusicPlayFromPlaylist(${i})">` +
+          `<span class="dsm-mp-pl-num">${isCur ? '♪' : (i + 1)}</span>` +
+          `<span class="dsm-mp-pl-name">${escapeHtml(cleanT)}</span>` +
+        `</div>`
+      );
+    }
+    scrollEl.innerHTML = htmlParts.join('');
+  } else {
+    const rows = scrollEl.children;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const isCur = i === activeIdx;
+      row.classList.toggle('is-playing', isCur);
+      const numEl = row.firstElementChild;
+      if (numEl) numEl.textContent = isCur ? '♪' : String(i + 1);
+    }
+  }
+  requestAnimationFrame(() => {
+    dsmScrollActivePlaylistRow(false);
+    setTimeout(() => dsmScrollActivePlaylistRow(false), 90);
+  });
+}
+
+function _dsmScrollRowToTopSlot(scrollEl, activeRow, smooth = true) {
+  if (!scrollEl || !activeRow) return;
+  // Natürliche Flow-Position messen (unabhängig von position:sticky -> funktioniert auch nach Scrollen!)
+  const prevPos = activeRow.style.position;
+  activeRow.style.position = 'static';
+  const naturalTop = activeRow.offsetTop;
+  activeRow.style.position = prevPos;
+  const targetTop = Math.max(0, Math.round(naturalTop - 4));
+  try {
+    scrollEl.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' });
+  } catch (_) {
+    scrollEl.scrollTop = targetTop;
+  }
+}
+
+function dsmScrollActivePlaylistRow(smooth = true) {
+  const scrollEl = document.getElementById('dsm-mp-playlist-scroll');
+  if (!scrollEl) return;
+  const activeRow = scrollEl.querySelector('.dsm-mp-pl-row.is-playing');
+  if (!activeRow) return;
+  _dsmScrollRowToTopSlot(scrollEl, activeRow, smooth);
+}
+
+function dsmMusicPlayFromPlaylist(idx) {
+  const list = (_dsmMusic._renderedPlaylist && _dsmMusic._renderedPlaylist.length)
+    ? _dsmMusic._renderedPlaylist
+    : _dsmGetActiveMusicPlaylist(_dsmMusic.currentPath);
+  if (!list || idx < 0 || idx >= list.length) return;
+  _dsmMusic.autoPlayPending = true;
+  selectPreviewRow(list[idx]);
 }
 
 function dsmMusicStep(delta, manual) {
@@ -9891,13 +10032,103 @@ function dsmMusicSkip(sec) {
   _dsmSyncMusicUi();
 }
 
+function _dsmCalcRangeTapValue(ev, inputEl) {
+  if (!ev || !inputEl) return null;
+  const rect = inputEl.getBoundingClientRect();
+  if (!rect || rect.width <= 0) return null;
+  const pt = (ev.changedTouches && ev.changedTouches[0])
+    || (ev.touches && ev.touches[0])
+    || ev;
+  if (typeof pt.clientX !== 'number') return null;
+  const ratio = Math.max(0, Math.min(1, (pt.clientX - rect.left) / rect.width));
+  return Math.round(ratio * 1000);
+}
+
+function _dsmBindGlobalSeekRelease(stateObj, inputEl, commitFn) {
+  if (stateObj._seekCleanup) {
+    try { stateObj._seekCleanup(); } catch (_) {}
+    stateObj._seekCleanup = null;
+  }
+  const onRelease = (upEv) => {
+    if (stateObj._seekCleanup) {
+      const fn = stateObj._seekCleanup;
+      stateObj._seekCleanup = null;
+      fn();
+    }
+    if (!stateObj.seeking) return;
+    let finalVal = inputEl ? Number(inputEl.value) : NaN;
+    if (!stateObj._seekMoved && inputEl && upEv) {
+      const tapVal = _dsmCalcRangeTapValue(upEv, inputEl);
+      if (tapVal !== null) {
+        finalVal = tapVal;
+        inputEl.value = String(tapVal);
+      }
+    }
+    if (Number.isFinite(finalVal)) commitFn(finalVal);
+    else stateObj.seeking = false;
+  };
+  const evs = ['pointerup', 'touchend', 'mouseup', 'pointercancel', 'touchcancel'];
+  evs.forEach((n) => window.addEventListener(n, onRelease, { passive: true, capture: true }));
+  stateObj._seekCleanup = () => {
+    evs.forEach((n) => window.removeEventListener(n, onRelease, { capture: true }));
+  };
+}
+
+function dsmMusicSeekStart(ev, inputEl) {
+  _dsmMusic.seeking = true;
+  _dsmMusic._seekMoved = false;
+  clearTimeout(_dsmMusic._seekSafetyTimer);
+  _dsmMusic._seekSafetyTimer = setTimeout(() => { _dsmMusic.seeking = false; }, 4500);
+  const elIn = inputEl || document.getElementById('dsm-mp-seek');
+  _dsmBindGlobalSeekRelease(_dsmMusic, elIn, dsmMusicSeekCommit);
+}
+
+function dsmMusicSeekPreview(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return;
+  _dsmMusic._seekMoved = true;
+  const el = _dsmAudioEl();
+  const dlnaOn = _dsmIsDlnaActive();
+  const dur = dlnaOn
+    ? (_dsmMusic.dlnaDur || (el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0))
+    : (el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0);
+  if (dur <= 0) return;
+  const targetSec = Math.max(0, Math.min(dur, (num / 1000) * dur));
+  const cEl = document.getElementById('dsm-mp-cur');
+  if (cEl) cEl.textContent = _dsmFmtSec(targetSec);
+}
+
+function dsmMusicSeekCommit(val) {
+  clearTimeout(_dsmMusic._seekSafetyTimer);
+  if (_dsmMusic._seekCleanup) {
+    try { _dsmMusic._seekCleanup(); } catch (_) {}
+    _dsmMusic._seekCleanup = null;
+  }
+  _dsmMusic.seeking = false;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return;
+  const now = Date.now();
+  if (_dsmMusic._lastCommitVal === num && (now - (_dsmMusic._lastCommitTs || 0)) < 220) {
+    return;
+  }
+  _dsmMusic._lastCommitVal = num;
+  _dsmMusic._lastCommitTs = now;
+  dsmMusicSeek(num);
+}
+
 function dsmMusicSeek(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return;
   if (_dsmIsDlnaActive()) {
     const dur = _dsmMusic.dlnaDur || 0;
     if (dur <= 0) return;
-    const nextSec = (Number(val) / 1000) * dur;
+    const nextSec = Math.max(0, Math.min(dur, (num / 1000) * dur));
     _dsmMusic.dlnaPos = nextSec;
-    _dsmSyncMusicUi();
+    _dsmMusic.seekHoldUntil = Date.now() + 1200;
+    const seek = document.getElementById('dsm-mp-seek');
+    if (seek) seek.value = String(Math.round((nextSec / dur) * 1000));
+    const cEl = document.getElementById('dsm-mp-cur');
+    if (cEl) cEl.textContent = _dsmFmtSec(nextSec);
     fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -9907,8 +10138,20 @@ function dsmMusicSeek(val) {
   }
   const el = _dsmAudioEl();
   if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
-  el.currentTime = (Number(val) / 1000) * el.duration;
-  _dsmSyncMusicUi();
+  const wasPlaying = !el.paused && !el.ended;
+  const targetSec = Math.max(0, Math.min(el.duration - 0.25, (num / 1000) * el.duration));
+  _dsmMusic.seekHoldUntil = Date.now() + 900;
+  const seek = document.getElementById('dsm-mp-seek');
+  if (seek) seek.value = String(Math.round((targetSec / el.duration) * 1000));
+  const cEl = document.getElementById('dsm-mp-cur');
+  if (cEl) cEl.textContent = _dsmFmtSec(targetSec);
+  // Immer direkt el.currentTime setzen (NIEMALS fastSeek -> bricht auf iOS AirPlay nach dem 1. Spulen ab!)
+  try {
+    el.currentTime = targetSec;
+  } catch (_) {}
+  if (wasPlaying && el.paused) {
+    el.play().catch(() => {});
+  }
 }
 
 function dsmMusicSetVol(val) {
@@ -10039,6 +10282,9 @@ function dsmShowTileContextMenu(ev, file, isFolder, isAudio) {
   const appleCtxHtml = (!isRemoteClient() && (isAudio || (isFolder && !_dsmLooksLikeVideoMedia(file.name || '', file.path || ''))))
     ? `<button type="button" class="dsm-ctx-item" onclick="dsmCloseTileContextMenu(); dsmOpenAppleMusicExportModal({ ${isFolder ? `folder: '${escP}'` : `paths: ['${escP}']`}, label: '${escName}' })"><i class="fa-brands fa-apple text-blue-500"></i><span>An iTunes / Apple Music senden…</span></button>`
     : '';
+  const offlineCtxHtml = (isRemoteClient() && isFolder && !_dsmLooksLikeVideoMedia(file.name || '', file.path || ''))
+    ? `<button type="button" class="dsm-ctx-item" onclick="dsmCloseTileContextMenu(); dsmSaveAlbumOffline('${escP}', '${escName}')"><i class="fa-solid fa-cloud-arrow-down text-blue-500"></i><span>Offline speichern (Album)</span></button>`
+    : '';
 
   menu.innerHTML = `
     <button type="button" class="dsm-ctx-item is-primary" onclick="dsmCloseTileContextMenu(); dsmOpenCoverSearchModal('${escP}', ${isFolder ? 'true' : 'false'}, '${escName}')">
@@ -10049,6 +10295,7 @@ function dsmShowTileContextMenu(ev, file, isFolder, isAudio) {
       <i class="fa-solid fa-file-image text-emerald-500"></i>
       <span>Lokales Bild zuweisen…</span>
     </button>
+    ${offlineCtxHtml}
     ${appleCtxHtml}
     ${playHtml}
     ${expHtml}
@@ -10388,6 +10635,46 @@ async function dsmRefreshAppleMusicInspect() {
         convChk.checked = Boolean(d.has_ffmpeg && showConv);
       }
     }
+
+    // Album-Gruppierung & Cover-Vorschau befüllen
+    const albumCard = document.getElementById('apple-export-album-card');
+    const albumBadge = document.getElementById('apple-export-album-badge');
+    const singleBox = document.getElementById('apple-export-single-album-box');
+    const multiNote = document.getElementById('apple-export-multi-album-note');
+    const covImg = document.getElementById('apple-export-cover-preview');
+    const albInp = document.getElementById('apple-export-album-input');
+    const artInp = document.getElementById('apple-export-artist-input');
+    const compChk = document.getElementById('apple-export-comp-chk');
+    const totalExportable = (d.native_count || 0) + (d.convert_count || 0);
+
+    if (albumCard) {
+      albumCard.classList.toggle('hidden', totalExportable <= 0);
+      if (totalExportable > 0) {
+        const sa = d.single_album || null;
+        if (sa) {
+          if (albumBadge) albumBadge.textContent = sa.is_compilation ? 'Sampler / Compilation' : '1 Album';
+          if (singleBox) singleBox.classList.remove('hidden');
+          if (multiNote) multiNote.classList.add('hidden');
+          if (albInp) albInp.value = sa.album_title || '';
+          if (artInp) artInp.value = sa.album_artist || '';
+          if (compChk) compChk.checked = Boolean(sa.is_compilation);
+          if (covImg) {
+            covImg.src = sa.cover_dir
+              ? `/api/folder-cover?path=${encodeURIComponent(sa.cover_dir)}&_t=${Date.now()}`
+              : '/static/default-cover.gif';
+            covImg.onerror = () => { covImg.onerror = null; covImg.src = '/static/default-cover.gif'; };
+          }
+        } else {
+          const ac = Number(d.album_count || 0);
+          if (albumBadge) albumBadge.textContent = `${ac} Alben`;
+          if (singleBox) singleBox.classList.add('hidden');
+          if (multiNote) {
+            multiNote.textContent = `Es wurden ${ac} Album-Ordner erkannt – jeder Ordner wird automatisch mit eigenem Albumnamen, Album-Künstler/Compilation und Ordner-Cover zusammengefasst.`;
+            multiNote.classList.remove('hidden');
+          }
+        }
+      }
+    }
     dsmUpdateAppleExportButtonState();
   } catch (e) {
     if (box) box.innerHTML = `<span class="text-rose-500">Fehler bei der Formatprüfung: ${escapeHtml(e.message || e)}</span>`;
@@ -10420,31 +10707,44 @@ async function dsmRunAppleMusicExport() {
   if (!d0 || !d0.found) return;
   const convChk = document.getElementById('apple-export-convert-chk');
   const openChk = document.getElementById('apple-export-open-app-chk');
+  const unifyChk = document.getElementById('apple-export-unify-chk');
+  const coverModeSel = document.getElementById('apple-export-cover-mode');
+  const albInp = document.getElementById('apple-export-album-input');
+  const artInp = document.getElementById('apple-export-artist-input');
+  const compChk = document.getElementById('apple-export-comp-chk');
   const btn = document.getElementById('btn-apple-export-run');
   const resBox = document.getElementById('apple-export-result-box');
 
   _dsmAppleExport.busy = true;
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Kopiere &amp; prüfe…</span>';
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Kopiere &amp; tagge…</span>';
   }
   if (resBox) {
     resBox.classList.remove('hidden');
     resBox.className = 'rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-300 p-3 text-xs';
-    resBox.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Dateien werden sicher kopiert (bei FLAC/OGG inkl. M4A-Konvertierung)…';
+    resBox.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Dateien werden sicher kopiert, Album-Tags &amp; Cover eingebettet…';
   }
 
   try {
+    const payload = {
+      folder: _dsmAppleExport.folder,
+      paths: _dsmAppleExport.paths,
+      target_dir: d0.target_dir,
+      convert_incompatible: Boolean(convChk && convChk.checked),
+      open_app: Boolean(openChk && openChk.checked),
+      unify_album: Boolean(!unifyChk || unifyChk.checked),
+      cover_mode: (coverModeSel && coverModeSel.value) ? coverModeSel.value : 'album',
+    };
+    if (d0.single_album) {
+      if (albInp && albInp.value.trim()) payload.override_album = albInp.value.trim();
+      if (artInp && artInp.value.trim()) payload.override_album_artist = artInp.value.trim();
+      if (compChk) payload.override_compilation = Boolean(compChk.checked);
+    }
     const r = await fetch('/api/apple-music/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        folder: _dsmAppleExport.folder,
-        paths: _dsmAppleExport.paths,
-        target_dir: d0.target_dir,
-        convert_incompatible: Boolean(convChk && convChk.checked),
-        open_app: Boolean(openChk && openChk.checked),
-      }),
+      body: JSON.stringify(payload),
     });
     const d = await r.json();
     if (!r.ok || !d.ok) {
@@ -10457,8 +10757,10 @@ async function dsmRunAppleMusicExport() {
       return;
     }
     const parts = [];
-    if (d.copied > 0) parts.push(`${d.copied} direkt kopiert`);
+    if (d.copied > 0) parts.push(`${d.copied} kopiert`);
     if (d.converted > 0) parts.push(`${d.converted} nach M4A konvertiert`);
+    if (d.tagged > 0) parts.push(`${d.tagged} als Album getaggt`);
+    if (d.covers_embedded > 0) parts.push(`${d.covers_embedded} Cover eingebettet`);
     if (d.skipped_unsupported > 0) parts.push(`${d.skipped_unsupported} nicht abspielbar übersprungen`);
     if (d.skipped_cloud > 0) parts.push(`${d.skipped_cloud} Cloud-Dateien übersprungen`);
     const appNote = d.launched_app
@@ -10494,6 +10796,1257 @@ async function dsmLaunchAppleMusicApp() {
       showToast((d && d.app) || 'Konnte iTunes / Apple Music nicht starten.', 'info');
     }
   } catch (_) {}
+}
+
+// ============================================================================
+// V1.9.78: OFFLINE-MUSIK-MODUS FÜR IPHONE / IPAD (INDEXEDDB + PWA, MAX 10 ALBEN)
+// ============================================================================
+const _dsmOffline = {
+  dbName: 'dsm_offline_music_v1',
+  dbVer: 1,
+  maxAlbums: 10,
+  db: null,
+  savedIds: new Set(),
+  limitGb: (() => {
+    try {
+      const v = Number(localStorage.getItem('dsm_offline_limit_gb'));
+      return [1, 2, 3, 5].includes(v) ? v : 2;
+    } catch (_) { return 2; }
+  })(),
+  dlAbort: null,
+  dlActive: false,
+  coverUrls: new Map(),
+};
+
+function _dsmOfflineAlbumId(folderPath) {
+  return String(folderPath || '').trim().replace(/[\\/]+$/, '').toLowerCase();
+}
+
+function _dsmIsAlbumSavedOffline(folderPath) {
+  return _dsmOffline.savedIds.has(_dsmOfflineAlbumId(folderPath));
+}
+
+function _dsmOfflineAudioMime(name) {
+  const ext = String(name || '').split('.').pop().toLowerCase();
+  const map = {
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    wav: 'audio/wav',
+    flac: 'audio/flac',
+    ogg: 'audio/ogg',
+    opus: 'audio/ogg',
+    wma: 'audio/x-ms-wma',
+  };
+  return map[ext] || 'audio/mpeg';
+}
+
+function _dsmOfflineOpenDb() {
+  if (_dsmOffline.db) return Promise.resolve(_dsmOffline.db);
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('IndexedDB wird von diesem Browser nicht unterstützt.'));
+      return;
+    }
+    const req = indexedDB.open(_dsmOffline.dbName, _dsmOffline.dbVer);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('albums')) db.createObjectStore('albums', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('tracks')) {
+        const ts = db.createObjectStore('tracks', { keyPath: 'key' });
+        ts.createIndex('albumId', 'albumId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    req.onsuccess = () => {
+      _dsmOffline.db = req.result;
+      resolve(req.result);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function _dsmOfflineGetAllAlbums() {
+  const db = await _dsmOfflineOpenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('albums', 'readonly');
+    const req = tx.objectStore('albums').getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function _dsmOfflinePut(store, value) {
+  const db = await _dsmOfflineOpenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function _dsmOfflineDeleteAlbumDb(albumId) {
+  const db = await _dsmOfflineOpenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['albums', 'tracks'], 'readwrite');
+    tx.objectStore('albums').delete(albumId);
+    const ts = tx.objectStore('tracks');
+    const idx = ts.index('albumId');
+    const curReq = idx.openKeyCursor(IDBKeyRange.only(albumId));
+    curReq.onsuccess = () => {
+      const cur = curReq.result;
+      if (cur) { ts.delete(cur.primaryKey); cur.continue(); }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function dsmRefreshRemoteOfflineBadge() {
+  if (!isRemoteClient()) return;
+  try {
+    const albums = await _dsmOfflineGetAllAlbums();
+    _dsmOffline.savedIds = new Set(albums.map(a => a.id));
+    const lbl = document.getElementById('remote-offline-label');
+    if (lbl) lbl.textContent = albums.length > 0 ? `Offline (${albums.length})` : 'Offline';
+    const bBtn = document.getElementById('dsm-banner-offline-btn');
+    if (bBtn && _dsmNav && _dsmNav.curDir) {
+      const saved = _dsmIsAlbumSavedOffline(_dsmNav.curDir);
+      bBtn.classList.toggle('dsm-offline-saved-btn', saved);
+      bBtn.innerHTML = `<i class="fa-solid ${saved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} ${saved ? '' : 'text-blue-400'}"></i><span>${saved ? 'Offline bereit' : 'Offline speichern'}</span>`;
+    }
+  } catch (_) {}
+}
+
+function dsmHandleBannerOfflineBtn(folderPath, albumTitle) {
+  if (_dsmIsAlbumSavedOffline(folderPath)) {
+    dsmOpenOfflineMusicModal();
+  } else {
+    dsmSaveAlbumOffline(folderPath, albumTitle);
+  }
+}
+
+async function dsmSetOfflineLimitGb(val) {
+  const num = Number(val);
+  if (![1, 2, 3, 5].includes(num)) return;
+  _dsmOffline.limitGb = num;
+  try { localStorage.setItem('dsm_offline_limit_gb', String(num)); } catch (_) {}
+  try { await _dsmOfflinePut('meta', { key: 'limitGb', value: num }); } catch (_) {}
+  dsmRenderOfflineModal();
+}
+
+async function dsmOpenOfflineMusicModal() {
+  const modal = document.getElementById('modal-offline-music');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  const warn = document.getElementById('offline-https-warning');
+  if (warn) warn.classList.toggle('hidden', Boolean(window.isSecureContext));
+  await dsmRenderOfflineModal();
+}
+
+function dsmCloseOfflineMusicModal() {
+  const modal = document.getElementById('modal-offline-music');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function dsmRenderOfflineModal() {
+  const listEl = document.getElementById('offline-albums-list');
+  const albLbl = document.getElementById('offline-quota-albums');
+  const byteLbl = document.getElementById('offline-quota-bytes');
+  const fillEl = document.getElementById('offline-quota-fill');
+  const selEl = document.getElementById('offline-limit-select');
+  if (!listEl) return;
+
+  _dsmOffline.coverUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
+  _dsmOffline.coverUrls.clear();
+
+  try {
+    const db = await _dsmOfflineOpenDb();
+    const savedLim = await new Promise(resolve => {
+      try {
+        const tx = db.transaction('meta', 'readonly');
+        const req = tx.objectStore('meta').get('limitGb');
+        req.onsuccess = () => resolve(req.result ? req.result.value : null);
+        req.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+    if ([1, 2, 3, 5].includes(Number(savedLim))) _dsmOffline.limitGb = Number(savedLim);
+    if (selEl) selEl.value = String(_dsmOffline.limitGb);
+
+    const albums = await _dsmOfflineGetAllAlbums();
+    _dsmOffline.savedIds = new Set(albums.map(a => a.id));
+    const totalBytes = albums.reduce((s, a) => s + Number(a.totalBytes || 0), 0);
+    const maxBytes = _dsmOffline.limitGb * 1024 * 1024 * 1024;
+    if (albLbl) albLbl.textContent = `${albums.length} / ${_dsmOffline.maxAlbums} Alben`;
+    if (byteLbl) byteLbl.textContent = `${formatBytes(totalBytes)} von ${_dsmOffline.limitGb} GB belegt`;
+    if (fillEl) {
+      const pct = Math.min(100, (totalBytes / maxBytes) * 100);
+      fillEl.style.width = pct.toFixed(1) + '%';
+      fillEl.classList.toggle('bg-amber-500', pct >= 75 && pct < 95);
+      fillEl.classList.toggle('bg-rose-500', pct >= 95 || albums.length >= _dsmOffline.maxAlbums);
+      fillEl.classList.toggle('bg-blue-600', pct < 75 && albums.length < _dsmOffline.maxAlbums);
+    }
+
+    if (!albums.length) {
+      listEl.innerHTML = `<div class="text-center py-6 px-3 rounded-xl border border-dashed border-slate-700 text-xs text-slate-400">
+        Noch keine Alben offline gespeichert.<br>Öffne ein Musik-Album und tippe auf <strong>„Offline speichern“</strong>.
+      </div>`;
+      return;
+    }
+
+    albums.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    listEl.innerHTML = albums.map(alb => {
+      let cov = '/static/default-cover.gif';
+      if (alb.coverBlob && alb.coverBlob.size > 0) {
+        cov = URL.createObjectURL(alb.coverBlob);
+        _dsmOffline.coverUrls.set(alb.id, cov);
+      }
+      const escId = escapeJs(alb.id);
+      const escTitle = escapeJs(alb.title || 'Album');
+      return `<div class="dsm-offline-album-row flex items-center gap-3 p-2.5 rounded-xl border border-slate-700 bg-slate-950/40">
+        <img src="${cov}" alt="" class="w-12 h-12 rounded-lg object-contain bg-slate-900 border border-slate-700 shrink-0 cursor-pointer" onclick="dsmOpenInPageOfflinePlayer('${escId}')" onerror="this.onerror=null;this.src='/static/default-cover.gif'">
+        <div class="flex-1 min-w-0 cursor-pointer" onclick="dsmOpenInPageOfflinePlayer('${escId}')">
+          <div class="dsm-off-title text-xs font-bold text-slate-100 truncate">${escapeHtml(alb.title || 'Album')}</div>
+          <div class="dsm-off-sub text-[11px] text-slate-400">${alb.trackCount || 0} Titel · ${formatBytes(alb.totalBytes || 0)}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="dsmOpenInPageOfflinePlayer('${escId}')" class="h-8 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1" title="Sofort offline abspielen (ohne WLAN/Netzwerk)">
+            <i class="fa-solid fa-play text-[10px]"></i><span>Play</span>
+          </button>
+          <button type="button" onclick="dsmDeleteOfflineAlbum('${escId}', '${escTitle}')" class="h-8 w-8 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/25 text-rose-400 inline-flex items-center justify-center" title="Vom Offline-Speicher entfernen">
+            <i class="fa-solid fa-trash text-[11px]"></i>
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    listEl.innerHTML = `<div class="text-xs text-rose-400 p-3">Offline-Speicher konnte nicht gelesen werden: ${escapeHtml(e.message || e)}</div>`;
+  }
+}
+
+async function dsmDeleteOfflineAlbum(albumId, title) {
+  if (!confirm(`„${title}“ wirklich vom Offline-Speicher entfernen?`)) return;
+  await _dsmOfflineDeleteAlbumDb(albumId);
+  showToast(`„${title}“ vom Offline-Speicher entfernt.`, 'info');
+  await dsmRefreshRemoteOfflineBadge();
+  await dsmRenderOfflineModal();
+}
+
+function dsmCancelOfflineDownload() {
+  if (_dsmOffline.dlAbort) {
+    try { _dsmOffline.dlAbort.abort(); } catch (_) {}
+  }
+}
+
+async function dsmSaveAlbumOffline(folderPath, rawAlbumTitle = '') {
+  if (!folderPath) return;
+  if (_dsmOffline.dlActive) {
+    showToast('Es läuft bereits ein Offline-Download.', 'info');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+
+  const albumId = _dsmOfflineAlbumId(folderPath);
+  const albumTitle = (typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawAlbumTitle || folderPath.split(/[\\/]/).pop() || 'Album') : (rawAlbumTitle || 'Album'));
+
+  // 1) Titel-Liste lokal ermitteln (oder via API nachladen), Cloud-Platzhalter strikt überspringen
+  let tracks = _dsmGetScopeAudioFiles(folderPath);
+  if (!tracks.length) {
+    try {
+      const r = await fetch('/api/folder-audio?path=' + encodeURIComponent(folderPath));
+      if (r && r.ok) {
+        const d = await r.json();
+        if (d && Array.isArray(d.tracks)) tracks = _dsmSortMediaTracks(d.tracks);
+      }
+    } catch (_) {}
+  }
+  const localTracks = tracks.filter(t => t && !t.is_cloud_placeholder);
+  if (!localTracks.length) {
+    showToast('Keine lokal verfügbaren Audiodateien in diesem Album gefunden.', 'info');
+    return;
+  }
+
+  const albumBytes = localTracks.reduce((s, t) => s + Number(t.size || 0), 0);
+  const hasLossless = localTracks.some(t => /\.(flac|wav)$/i.test(t.name || ''));
+
+  let existingAlbums = [];
+  try { existingAlbums = await _dsmOfflineGetAllAlbums(); } catch (e) {
+    showToast('Offline-Speicher nicht verfügbar (auf iOS bitte über HTTPS öffnen).', 'error');
+    return;
+  }
+  const others = existingAlbums.filter(a => a.id !== albumId);
+  const usedBytes = others.reduce((s, a) => s + Number(a.totalBytes || 0), 0);
+  const maxBytes = _dsmOffline.limitGb * 1024 * 1024 * 1024;
+
+  if (others.length >= _dsmOffline.maxAlbums) {
+    showToast(`Limit erreicht: Maximal ${_dsmOffline.maxAlbums} Alben offline – bitte zuerst eines entfernen.`, 'error');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+  if (usedBytes + albumBytes > maxBytes) {
+    showToast(`Nicht genug Offline-Platz (${formatBytes(albumBytes)} nötig, Limit ${_dsmOffline.limitGb} GB). Limit erhöhen oder Album entfernen.`, 'error');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+  if (hasLossless && albumBytes > 350 * 1024 * 1024) {
+    if (!confirm(`Dieses Album enthält verlustfreie FLAC/WAV-Dateien (${formatBytes(albumBytes)}). Trotzdem offline aufs Gerät speichern?`)) {
+      return;
+    }
+  }
+
+  // Persistenter Speicher auf iOS/Android anfragen
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch (_) {}
+
+  await dsmOpenOfflineMusicModal();
+  const dlCard = document.getElementById('offline-dl-card');
+  const dlTitle = document.getElementById('offline-dl-title');
+  const dlSub = document.getElementById('offline-dl-sub');
+  const dlFill = document.getElementById('offline-dl-fill');
+
+  _dsmOffline.dlActive = true;
+  _dsmOffline.dlAbort = new AbortController();
+  const sig = _dsmOffline.dlAbort.signal;
+
+  if (dlCard) dlCard.classList.remove('hidden');
+  if (dlTitle) dlTitle.textContent = `Speichere „${albumTitle}“…`;
+  if (dlSub) dlSub.textContent = `0 / ${localTracks.length} Titel · 0 MB / ${formatBytes(albumBytes)}`;
+  if (dlFill) dlFill.style.width = '2%';
+
+  let savedBytes = 0;
+  try {
+    await _dsmOfflineDeleteAlbumDb(albumId);
+    // Cover laden (optional)
+    let coverBlob = null;
+    try {
+      const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(folderPath), { signal: sig });
+      if (cr && cr.ok && cr.status === 200) {
+        const cb = await cr.blob();
+        if (cb && cb.size > 512) coverBlob = cb;
+      }
+    } catch (_) {}
+
+    for (let i = 0; i < localTracks.length; i++) {
+      if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+      const tr = localTracks[i];
+      const rawName = tr.name || tr.path.split(/[\\/]/).pop() || `track_${i + 1}.mp3`;
+      const mime = _dsmOfflineAudioMime(rawName);
+      if (dlSub) {
+        dlSub.textContent = `Lied ${i + 1} / ${localTracks.length} · ${formatBytes(savedBytes)} / ${formatBytes(albumBytes)}`;
+      }
+      const trUrl = '/api/media/' + encodeURIComponent(rawName) + '?path=' + encodeURIComponent(tr.path);
+      const res = await fetch(trUrl, { signal: sig });
+      if (!res || !res.ok) throw new Error(`Titel fehlgeschlagen: ${rawName}`);
+      const rawBlob = await res.blob();
+      const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: mime });
+      savedBytes += typedBlob.size;
+
+      await _dsmOfflinePut('tracks', {
+        key: `${albumId}::${String(i).padStart(4, '0')}`,
+        albumId,
+        order: i,
+        name: rawName,
+        title: typeof _dsmCleanTrackTitle === 'function' ? _dsmCleanTrackTitle(rawName) : rawName.replace(/\.[^.]+$/, ''),
+        ext: (rawName.split('.').pop() || 'mp3').toLowerCase(),
+        size: typedBlob.size,
+        mime,
+        blob: typedBlob,
+      });
+
+      if (dlFill) {
+        const pct = Math.min(100, Math.round(((i + 1) / localTracks.length) * 100));
+        dlFill.style.width = pct + '%';
+      }
+    }
+
+    await _dsmOfflinePut('albums', {
+      id: albumId,
+      folderPath,
+      title: albumTitle,
+      trackCount: localTracks.length,
+      totalBytes: savedBytes,
+      coverBlob,
+      savedAt: Date.now(),
+    });
+
+    showToast(`✓ „${albumTitle}“ (${localTracks.length} Titel · ${formatBytes(savedBytes)}) offline gespeichert!`, 'success');
+  } catch (err) {
+    // Halb heruntergeladenes Album sauber aufräumen
+    try { await _dsmOfflineDeleteAlbumDb(albumId); } catch (_) {}
+    if (err && err.name === 'AbortError') {
+      showToast('Offline-Download abgebrochen.', 'info');
+    } else {
+      showToast('Offline-Download fehlgeschlagen: ' + ((err && err.message) || err), 'error');
+    }
+  } finally {
+    _dsmOffline.dlActive = false;
+    _dsmOffline.dlAbort = null;
+    if (dlCard) dlCard.classList.add('hidden');
+    await dsmRefreshRemoteOfflineBadge();
+    await dsmRenderOfflineModal();
+    if (typeof renderResults === 'function') renderResults();
+  }
+}
+
+async function dsmSaveSelectedAlbumsOffline() {
+  if (_dsmOffline.dlActive) {
+    showToast('Es läuft bereits ein Offline-Download.', 'info');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+  const curDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir : '';
+  const scopeAudio = curDir ? _dsmGetScopeAudioFiles(curDir) : (state.currentFiles || []).filter(f => f && !f.is_dir && !f._isVirtualFolder && _dsmIsAudioFile(f));
+  const selAudio = scopeAudio.filter(f => state.selectedFilePaths && state.selectedFilePaths.has(f.path) && !f.is_cloud_placeholder);
+  if (!selAudio.length) {
+    showToast('Bitte zuerst ein oder mehrere Alben links anhaken.', 'info');
+    return;
+  }
+
+  // Ausgewählte Titel sauber nach Album-Ordner gruppieren
+  const groupMap = new Map();
+  selAudio.forEach(tr => {
+    const dir = _dsmDirOf(tr);
+    if (!dir) return;
+    const id = _dsmOfflineAlbumId(dir);
+    if (!groupMap.has(id)) {
+      const rawDirName = dir.split(/[\\/]/).filter(Boolean).pop() || 'Album';
+      const title = typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawDirName) : rawDirName;
+      groupMap.set(id, { id, folderPath: dir, title, tracks: [] });
+    }
+    groupMap.get(id).tracks.push(tr);
+  });
+
+  const groups = Array.from(groupMap.values()).map(g => ({
+    ...g,
+    tracks: typeof _dsmSortMediaTracks === 'function' ? _dsmSortMediaTracks(g.tracks) : g.tracks,
+  }));
+  if (!groups.length) return;
+  if (groups.length === 1) {
+    await dsmSaveAlbumOffline(groups[0].folderPath, groups[0].title);
+    return;
+  }
+
+  let existingAlbums = [];
+  try { existingAlbums = await _dsmOfflineGetAllAlbums(); } catch (_) {
+    showToast('Offline-Speicher nicht verfügbar (auf iOS bitte über HTTPS öffnen).', 'error');
+    return;
+  }
+  const batchIds = new Set(groups.map(g => g.id));
+  const keptExisting = existingAlbums.filter(a => !batchIds.has(a.id));
+  const totalAlbumCount = keptExisting.length + groups.length;
+  if (totalAlbumCount > _dsmOffline.maxAlbums) {
+    showToast(`Limit überschritten: ${keptExisting.length} bereits gespeichert + ${groups.length} gewählt > max. ${_dsmOffline.maxAlbums} Alben.`, 'error');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+
+  const batchBytes = groups.reduce((s, g) => s + g.tracks.reduce((ts, t) => ts + Number(t.size || 0), 0), 0);
+  const keptBytes = keptExisting.reduce((s, a) => s + Number(a.totalBytes || 0), 0);
+  const maxBytes = _dsmOffline.limitGb * 1024 * 1024 * 1024;
+  if (keptBytes + batchBytes > maxBytes) {
+    showToast(`Nicht genug Offline-Platz (${formatBytes(batchBytes)} nötig, Limit ${_dsmOffline.limitGb} GB). Limit erhöhen oder weniger Alben wählen.`, 'error');
+    dsmOpenOfflineMusicModal();
+    return;
+  }
+
+  const hasLossless = groups.some(g => g.tracks.some(t => /\.(flac|wav)$/i.test(t.name || '')));
+  if (hasLossless && batchBytes > 500 * 1024 * 1024) {
+    if (!confirm(`Die ${groups.length} gewählten Alben enthalten FLAC/WAV (${formatBytes(batchBytes)}). Trotzdem offline speichern?`)) {
+      return;
+    }
+  }
+
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch (_) {}
+
+  await dsmOpenOfflineMusicModal();
+  const dlCard = document.getElementById('offline-dl-card');
+  const dlTitle = document.getElementById('offline-dl-title');
+  const dlSub = document.getElementById('offline-dl-sub');
+  const dlFill = document.getElementById('offline-dl-fill');
+
+  _dsmOffline.dlActive = true;
+  _dsmOffline.dlAbort = new AbortController();
+  const sig = _dsmOffline.dlAbort.signal;
+
+  const totalTracksAll = groups.reduce((s, g) => s + g.tracks.length, 0);
+  let doneTracksAll = 0;
+  let savedBytesAll = 0;
+  let completedAlbums = 0;
+  let activeAlbumId = '';
+
+  if (dlCard) dlCard.classList.remove('hidden');
+
+  try {
+    for (let gi = 0; gi < groups.length; gi++) {
+      if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+      const grp = groups[gi];
+      activeAlbumId = grp.id;
+      if (dlTitle) dlTitle.textContent = `Album ${gi + 1} / ${groups.length}: ${grp.title}`;
+
+      await _dsmOfflineDeleteAlbumDb(grp.id);
+      let coverBlob = null;
+      try {
+        const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(grp.folderPath), { signal: sig });
+        if (cr && cr.ok && cr.status === 200) {
+          const cb = await cr.blob();
+          if (cb && cb.size > 512) coverBlob = cb;
+        }
+      } catch (_) {}
+
+      let grpSavedBytes = 0;
+      for (let ti = 0; ti < grp.tracks.length; ti++) {
+        if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
+        const tr = grp.tracks[ti];
+        const rawName = tr.name || tr.path.split(/[\\/]/).pop() || `track_${ti + 1}.mp3`;
+        const mime = _dsmOfflineAudioMime(rawName);
+        if (dlSub) {
+          dlSub.textContent = `Lied ${ti + 1}/${grp.tracks.length} (Gesamt ${doneTracksAll + 1}/${totalTracksAll}) · ${formatBytes(savedBytesAll)} / ${formatBytes(batchBytes)}`;
+        }
+        const trUrl = '/api/media/' + encodeURIComponent(rawName) + '?path=' + encodeURIComponent(tr.path);
+        const res = await fetch(trUrl, { signal: sig });
+        if (!res || !res.ok) throw new Error(`Titel fehlgeschlagen: ${rawName}`);
+        const rawBlob = await res.blob();
+        const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: mime });
+        grpSavedBytes += typedBlob.size;
+        savedBytesAll += typedBlob.size;
+
+        await _dsmOfflinePut('tracks', {
+          key: `${grp.id}::${String(ti).padStart(4, '0')}`,
+          albumId: grp.id,
+          order: ti,
+          name: rawName,
+          title: typeof _dsmCleanTrackTitle === 'function' ? _dsmCleanTrackTitle(rawName) : rawName.replace(/\.[^.]+$/, ''),
+          ext: (rawName.split('.').pop() || 'mp3').toLowerCase(),
+          size: typedBlob.size,
+          mime,
+          blob: typedBlob,
+        });
+        doneTracksAll++;
+        if (dlFill) {
+          const pct = Math.min(100, Math.round((doneTracksAll / Math.max(1, totalTracksAll)) * 100));
+          dlFill.style.width = pct + '%';
+        }
+      }
+
+      await _dsmOfflinePut('albums', {
+        id: grp.id,
+        folderPath: grp.folderPath,
+        title: grp.title,
+        trackCount: grp.tracks.length,
+        totalBytes: grpSavedBytes,
+        coverBlob,
+        savedAt: Date.now(),
+      });
+      completedAlbums++;
+      activeAlbumId = '';
+      await dsmRenderOfflineModal();
+    }
+
+    showToast(`✓ ${completedAlbums} Alben (${doneTracksAll} Titel · ${formatBytes(savedBytesAll)}) offline gespeichert!`, 'success');
+  } catch (err) {
+    if (activeAlbumId) {
+      try { await _dsmOfflineDeleteAlbumDb(activeAlbumId); } catch (_) {}
+    }
+    if (err && err.name === 'AbortError') {
+      showToast(completedAlbums > 0 ? `Abgebrochen (${completedAlbums} fertige Alben bleiben gespeichert).` : 'Offline-Download abgebrochen.', 'info');
+    } else {
+      showToast('Offline-Download fehlgeschlagen: ' + ((err && err.message) || err), 'error');
+    }
+  } finally {
+    _dsmOffline.dlActive = false;
+    _dsmOffline.dlAbort = null;
+    if (dlCard) dlCard.classList.add('hidden');
+    await dsmRefreshRemoteOfflineBadge();
+    await dsmRenderOfflineModal();
+    if (typeof renderResults === 'function') renderResults();
+  }
+}
+
+// ============================================================================
+// V1.9.83: IN-PAGE OFFLINE-PLAYER (FUNKTIONIERT OHNE NETZWERK AUCH AUF HTTP & 5G!)
+// ============================================================================
+const _dsmIpo = {
+  open: false,
+  album: null,
+  tracks: [],
+  idx: -1,
+  shuffle: false,
+  repeat: 'off',
+  autoNext: true,
+  audioUrl: '',
+  coverUrl: '',
+  bound: false,
+};
+
+function _dsmSyncAppNotchClass() {
+  const isLand = window.innerWidth > window.innerHeight;
+  let right = false;
+  if (isLand) {
+    const ang = (screen.orientation && typeof screen.orientation.angle === 'number')
+      ? screen.orientation.angle
+      : (typeof window.orientation === 'number' ? window.orientation : 90);
+    right = (ang === -90 || ang === 270);
+  }
+  document.documentElement.classList.toggle('dsm-notch-right', isLand && right);
+}
+window.addEventListener('orientationchange', () => {
+  if (_dsmIpo.open && window.innerWidth > window.innerHeight) {
+    const ov = document.getElementById('dsm-inpage-offline');
+    if (ov) ov.classList.remove('show-land-list');
+  }
+  setTimeout(() => {
+    _dsmSyncAppNotchClass();
+    if (_dsmIpo.open) {
+      if (window.innerWidth > window.innerHeight) {
+        try { window.scrollTo(0, 80); } catch (_) {}
+      } else if (typeof _dsmIpoScrollActiveRow === 'function') {
+        _dsmIpoScrollActiveRow(false);
+      }
+    }
+    const p = document.getElementById('preview-pane');
+    if (p && !p.classList.contains('hidden') && !p.classList.contains('dsm-fullscreen') && p.classList.contains('is-audio-preview')) {
+      dsmScrollActivePlaylistRow(false);
+    }
+  }, 120);
+});
+window.addEventListener('resize', _dsmSyncAppNotchClass);
+_dsmSyncAppNotchClass();
+
+async function _dsmOfflineGetAlbumTracksDb(albumId) {
+  const db = await _dsmOfflineOpenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('tracks', 'readonly');
+    const req = tx.objectStore('tracks').index('albumId').getAll(IDBKeyRange.only(albumId));
+    req.onsuccess = () => {
+      const list = req.result || [];
+      list.sort((a, b) => (a.order || 0) - (b.order || 0));
+      resolve(list);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+const _DSM_IPO_RESUME_KEY = 'dsm_offline_resume_v1';
+let _dsmIpoLastResumeSave = 0;
+
+function _dsmIpoLoadResumeMap() {
+  try {
+    const raw = localStorage.getItem(_DSM_IPO_RESUME_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return (obj && typeof obj === 'object') ? obj : {};
+  } catch (_) { return {}; }
+}
+
+function _dsmIpoSaveResume(albumId, idx, sec, force = false) {
+  if (!albumId || idx < 0) return;
+  const now = Date.now();
+  if (!force && (now - _dsmIpoLastResumeSave) < 2500) return;
+  _dsmIpoLastResumeSave = now;
+  try {
+    const map = _dsmIpoLoadResumeMap();
+    map[albumId] = {
+      idx: Number(idx) || 0,
+      time: Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0,
+      ts: now,
+    };
+    localStorage.setItem(_DSM_IPO_RESUME_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+function _dsmIpoClearResume(albumId) {
+  if (!albumId) return;
+  try {
+    const map = _dsmIpoLoadResumeMap();
+    if (albumId in map) {
+      delete map[albumId];
+      localStorage.setItem(_DSM_IPO_RESUME_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+}
+
+function _dsmIpoBindAudio() {
+  const el = _dsmAudioEl();
+  if (!el || _dsmIpo.bound) return el;
+  _dsmIpo.bound = true;
+  el.addEventListener('timeupdate', () => {
+    if (_dsmIpo.open) _dsmIpoSyncProgress();
+    if (_dsmIpo.album && _dsmIpo.idx >= 0 && !el.paused && _dsmIpo.tracks.length) {
+      _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, el.currentTime, false);
+    }
+  });
+  el.addEventListener('loadedmetadata', () => { if (_dsmIpo.open) _dsmIpoSyncProgress(); });
+  el.addEventListener('play', () => { if (_dsmIpo.open) { _dsmIpoSyncPlayBtn(); _dsmIpoSyncNowPlayingBanner(); } });
+  el.addEventListener('pause', () => {
+    if (_dsmIpo.open) { _dsmIpoSyncPlayBtn(); _dsmIpoSyncNowPlayingBanner(); }
+    if (_dsmIpo.album && _dsmIpo.idx >= 0) {
+      _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, el.currentTime, true);
+    }
+  });
+  el.addEventListener('ended', () => {
+    if (!_dsmIpo.album || !_dsmIpo.tracks.length) return;
+    if (_dsmIpo.repeat === 'one') {
+      el.currentTime = 0;
+      el.play().catch(() => {});
+      return;
+    }
+    if (_dsmIpo.autoNext || _dsmIpo.repeat === 'all') {
+      dsmInPageOfflineStep(1, false);
+    } else if (_dsmIpo.open) {
+      _dsmIpoSyncPlayBtn();
+    }
+  });
+  return el;
+}
+
+const _DSM_IPO_DEFAULT_COVER = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' fill='%231e293b'/%3E%3Cpath d='M100 158a18 18 0 1 1-12-17V82l64-12v62a18 18 0 1 1-12-17V85l-40 8v65z' fill='%233b82f6'/%3E%3C/svg%3E";
+const _dsmIpoCoverCache = new Map();
+
+function _dsmIpoGetCoverSrc(alb) {
+  if (!alb) return Promise.resolve(_DSM_IPO_DEFAULT_COVER);
+  if (_dsmIpoCoverCache.has(alb.id)) return Promise.resolve(_dsmIpoCoverCache.get(alb.id));
+  if (!(alb.coverBlob instanceof Blob) || alb.coverBlob.size === 0) return Promise.resolve(_DSM_IPO_DEFAULT_COVER);
+  return new Promise((resolve) => {
+    try {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const res = (typeof fr.result === 'string' && fr.result.startsWith('data:')) ? fr.result : _DSM_IPO_DEFAULT_COVER;
+        _dsmIpoCoverCache.set(alb.id, res);
+        resolve(res);
+      };
+      fr.onerror = () => resolve(_DSM_IPO_DEFAULT_COVER);
+      fr.readAsDataURL(alb.coverBlob);
+    } catch (_) { resolve(_DSM_IPO_DEFAULT_COVER); }
+  });
+}
+
+function _dsmIpoIsViewingPlaying() {
+  const el = _dsmAudioEl();
+  return Boolean(
+    _dsmIpo.viewAlbum &&
+    _dsmIpo.album &&
+    _dsmIpo.viewAlbum.id === _dsmIpo.album.id &&
+    _dsmIpo.tracks.length > 0 &&
+    _dsmIpo.idx >= 0 &&
+    el && el.src
+  );
+}
+
+function _dsmIpoSplitBandAndAlbum(rawAlbum) {
+  const s = String(rawAlbum || '').trim();
+  const m = s.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (m) return { band: m[1].trim(), album: m[2].trim() };
+  return { band: s || 'Album', album: '' };
+}
+
+function _dsmIpoRenderHeader(albumTitle, rawSongTitle, isActiveSong) {
+  const ba = _dsmIpoSplitBandAndAlbum(albumTitle);
+  const bEl = document.getElementById('dsm-ipo-band');
+  const aEl = document.getElementById('dsm-ipo-album');
+  const tEl = document.getElementById('dsm-ipo-title');
+  if (bEl) bEl.textContent = ba.band;
+  if (aEl) {
+    aEl.textContent = ba.album;
+    aEl.style.display = ba.album ? '' : 'none';
+  }
+  if (tEl) {
+    const cleanSong = _dsmFormatTwoLineOfflineTitle(rawSongTitle || 'Titel', albumTitle || '');
+    tEl.textContent = isActiveSong ? ('♪ ' + cleanSong) : cleanSong;
+    tEl.classList.toggle('is-playing-song', !!isActiveSong);
+  }
+}
+
+function _dsmIpoSyncNowPlayingBanner() {
+  const pill = document.getElementById('dsm-ipo-now-playing-pill');
+  const tEl = document.getElementById('dsm-ipo-title');
+  const el = _dsmAudioEl();
+  const viewingPlaying = _dsmIpoIsViewingPlaying();
+  const isActuallyPlaying = Boolean(viewingPlaying && el && !el.paused && !el.ended);
+  if (tEl && _dsmIpo.viewAlbum) {
+    if (viewingPlaying && _dsmIpo.tracks[_dsmIpo.idx]) {
+      const curTr = _dsmIpo.tracks[_dsmIpo.idx];
+      const cleanSong = _dsmFormatTwoLineOfflineTitle(curTr.title || curTr.name || 'Titel', (_dsmIpo.album && _dsmIpo.album.title) || '');
+      tEl.textContent = isActuallyPlaying ? ('♪ ' + cleanSong) : cleanSong;
+    }
+    tEl.classList.toggle('is-playing-song', isActuallyPlaying);
+  }
+  if (!pill) return;
+  if (_dsmIpo.album && _dsmIpo.tracks.length > 0 && _dsmIpo.idx >= 0 && el && el.src && !el.paused && !el.ended && !viewingPlaying) {
+    const curTr = _dsmIpo.tracks[_dsmIpo.idx];
+    const song = _dsmFormatTwoLineOfflineTitle((curTr && (curTr.title || curTr.name)) || 'Titel', _dsmIpo.album.title || '').replace(/\n/g, ' – ');
+    const ba = _dsmIpoSplitBandAndAlbum(_dsmIpo.album.title || '');
+    pill.textContent = `♪ Im Hintergrund: ${ba.band} – ${song}`;
+    pill.style.display = 'inline-flex';
+  } else {
+    pill.textContent = '';
+    pill.style.display = 'none';
+  }
+}
+
+function dsmIpoReturnToPlayingAlbum() {
+  if (_dsmIpo.album) dsmOpenInPageOfflinePlayer(_dsmIpo.album.id, false);
+}
+
+async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
+  try {
+    const albums = await _dsmOfflineGetAllAlbums();
+    if (!albums.length) {
+      showToast('Noch keine Offline-Alben gespeichert.', 'info');
+      return;
+    }
+    albums.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    _dsmIpo.albums = albums;
+    const alb = albumId ? (albums.find(a => a.id === albumId) || albums[0]) : albums[0];
+    const _curEl = _dsmAudioEl();
+
+    // 1) Selbes Album bereits aktiv -> einfach Player wieder öffnen OHNE Unterbrechung
+    if (!forceStart && _dsmIpo.album && _dsmIpo.album.id === alb.id && _dsmIpo.tracks.length > 0 && _dsmIpo.idx >= 0 && _curEl && _curEl.src) {
+      _dsmIpo.viewAlbum = _dsmIpo.album;
+      _dsmIpo.viewTracks = _dsmIpo.tracks;
+      _dsmIpo.open = true;
+      dsmCloseOfflineMusicModal();
+      document.body.classList.add('dsm-ipo-open');
+      const ov = document.getElementById('dsm-inpage-offline');
+      if (ov) ov.classList.remove('hidden', 'show-land-list');
+      const covImg = document.getElementById('dsm-ipo-cover-img');
+      if (covImg) _dsmIpoGetCoverSrc(alb).then((src) => { covImg.src = src; });
+      const tr = _dsmIpo.tracks[_dsmIpo.idx];
+      const c1 = document.getElementById('dsm-ipo-counter');
+      const c2 = document.getElementById('dsm-ipo-land-counter');
+      const cnt = `Titel ${_dsmIpo.idx + 1} / ${_dsmIpo.tracks.length}`;
+      _dsmIpoRenderHeader(alb.title || '', (tr && (tr.title || tr.name)) || 'Titel', !_curEl.paused && !_curEl.ended);
+      if (c1) c1.textContent = cnt;
+      if (c2) c2.textContent = cnt;
+      _dsmSyncAppNotchClass();
+      _dsmIpoRenderTrackList();
+      _dsmIpoSyncNowPlayingBanner();
+      _dsmIpoSyncPlayBtn();
+      _dsmIpoSyncProgress();
+      if (window.innerWidth > window.innerHeight) {
+        setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
+      }
+      return;
+    }
+
+    const tracks = await _dsmOfflineGetAlbumTracksDb(alb.id);
+    if (!tracks.length) {
+      showToast('In diesem Offline-Album sind keine Titel gespeichert.', 'error');
+      return;
+    }
+    _dsmIpo.viewAlbum = alb;
+    _dsmIpo.viewTracks = tracks;
+    _dsmIpo.open = true;
+
+    const covImg = document.getElementById('dsm-ipo-cover-img');
+    const covSrc = await _dsmIpoGetCoverSrc(alb);
+    if (covImg) {
+      covImg.onerror = () => { covImg.onerror = null; covImg.src = _DSM_IPO_DEFAULT_COVER; };
+      covImg.src = covSrc;
+    }
+
+    let targetIdx = 0;
+    let targetSec = 0;
+    if (!forceStart) {
+      const saved = _dsmIpoLoadResumeMap()[alb.id];
+      if (saved && Number.isInteger(saved.idx) && saved.idx >= 0 && saved.idx < tracks.length) {
+        targetIdx = saved.idx;
+        targetSec = Number(saved.time) || 0;
+      }
+    }
+
+    dsmCloseOfflineMusicModal();
+    document.body.classList.add('dsm-ipo-open');
+    const ov = document.getElementById('dsm-inpage-offline');
+    if (ov) ov.classList.remove('hidden', 'show-land-list');
+    _dsmSyncAppNotchClass();
+
+    // 2) Wenn bereits ein anderes Album läuft und nicht forceStart: laufenden Song NICHT abbrechen!
+    const somethingPlaying = Boolean(_dsmIpo.album && _dsmIpo.tracks.length > 0 && _curEl && _curEl.src && !_curEl.paused && !_curEl.ended);
+    if (!forceStart && somethingPlaying) {
+      const previewTr = tracks[targetIdx] || tracks[0];
+      const c1 = document.getElementById('dsm-ipo-counter');
+      const c2 = document.getElementById('dsm-ipo-land-counter');
+      const cnt = `Titel ${targetIdx + 1} / ${tracks.length}`;
+      _dsmIpoRenderHeader(alb.title || '', (previewTr && (previewTr.title || previewTr.name)) || 'Titel', false);
+      if (c1) c1.textContent = cnt;
+      if (c2) c2.textContent = cnt;
+      const curEl = document.getElementById('dsm-ipo-cur');
+      const durEl = document.getElementById('dsm-ipo-dur');
+      const seekEl = document.getElementById('dsm-ipo-seek');
+      if (curEl) curEl.textContent = _dsmFmtSec(targetSec);
+      if (durEl) durEl.textContent = '--:--';
+      if (seekEl) seekEl.value = '0';
+      _dsmIpoRenderTrackList();
+      _dsmIpoSyncNowPlayingBanner();
+      _dsmIpoSyncPlayBtn();
+      if (window.innerWidth > window.innerHeight) {
+        setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
+      }
+      return;
+    }
+
+    // 3) Kein anderes Album läuft oder expliziter Start -> Album direkt aktivieren
+    if (_dsmIpo.album && _dsmIpo.idx >= 0 && _dsmIpo.album.id !== alb.id && _curEl) {
+      _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, _curEl.currentTime, true);
+    }
+    _dsmIpo.album = alb;
+    _dsmIpo.tracks = tracks;
+    _dsmIpo.coverUrl = covSrc;
+    _dsmMusic.currentPath = '';
+    _dsmMusic.playlist = [];
+    _dsmSyncMiniPlayer();
+    _dsmIpoRenderTrackList();
+    _dsmIpoPlayIndex(targetIdx, true, targetSec);
+    if (window.innerWidth > window.innerHeight) {
+      setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
+    }
+  } catch (e) {
+    showToast('Offline-Album konnte nicht gestartet werden: ' + ((e && e.message) || e), 'error');
+  }
+}
+
+async function _dsmIpoStartViewingAlbum(explicitIdx = null) {
+  if (!_dsmIpo.viewAlbum || !_dsmIpo.viewTracks || !_dsmIpo.viewTracks.length) return;
+  const _curEl = _dsmAudioEl();
+  if (_dsmIpo.album && _dsmIpo.idx >= 0 && _dsmIpo.album.id !== _dsmIpo.viewAlbum.id && _curEl) {
+    _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, _curEl.currentTime, true);
+  }
+  _dsmIpo.album = _dsmIpo.viewAlbum;
+  _dsmIpo.tracks = _dsmIpo.viewTracks;
+  _dsmIpo.coverUrl = await _dsmIpoGetCoverSrc(_dsmIpo.album);
+  _dsmMusic.currentPath = '';
+  _dsmMusic.playlist = [];
+  _dsmSyncMiniPlayer();
+  let idx = 0;
+  let sec = 0;
+  if (typeof explicitIdx === 'number' && explicitIdx >= 0 && explicitIdx < _dsmIpo.tracks.length) {
+    idx = explicitIdx;
+    sec = 0;
+  } else {
+    const saved = _dsmIpoLoadResumeMap()[_dsmIpo.album.id];
+    if (saved && Number.isInteger(saved.idx) && saved.idx >= 0 && saved.idx < _dsmIpo.tracks.length) {
+      idx = saved.idx;
+      sec = Number(saved.time) || 0;
+    }
+  }
+  _dsmIpoRenderTrackList();
+  _dsmIpoPlayIndex(idx, true, sec);
+}
+
+function _dsmFormatTwoLineOfflineTitle(raw, alb) {
+  const s = String(raw || 'Titel').trim();
+  const albLow = String(alb || '').trim().toLowerCase();
+  const parts = s.split(/\s+[-–—]\s+/).map(p => p.trim()).filter(Boolean);
+  if (parts.length >= 3 && /^\d{1,3}$/.test(parts[0])) {
+    const artist = parts[1];
+    const song = parts.slice(2).join(' - ');
+    if (albLow && albLow.startsWith(artist.toLowerCase())) return song;
+    return artist + '\n' + song;
+  }
+  if (parts.length >= 2 && !/^\d{1,3}$/.test(parts[0])) {
+    const artist = parts[0];
+    const song = parts.slice(1).join(' - ');
+    if (albLow && albLow.startsWith(artist.toLowerCase())) return song;
+    return artist + '\n' + song;
+  }
+  return s;
+}
+
+function dsmCloseInPageOfflinePlayer() {
+  const _curEl = _dsmAudioEl();
+  if (_dsmIpo.album && _dsmIpo.idx >= 0 && _curEl) {
+    _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, _curEl.currentTime, true);
+  }
+  _dsmIpo.open = false;
+  document.body.classList.remove('dsm-ipo-open');
+  const ov = document.getElementById('dsm-inpage-offline');
+  if (ov) ov.classList.add('hidden');
+  if (ov) ov.classList.remove('show-land-list');
+  dsmOpenOfflineMusicModal();
+}
+
+function dsmToggleInPageOfflineList() {
+  const ov = document.getElementById('dsm-inpage-offline');
+  if (!ov) return;
+  ov.classList.toggle('show-land-list');
+  const isOpen = ov.classList.contains('show-land-list');
+  const txt = isOpen ? '✕ Liste' : 'Liste';
+  const b1 = document.getElementById('dsm-ipo-list-btn');
+  const b2 = document.getElementById('dsm-ipo-land-list-btn');
+  if (b1) b1.textContent = txt;
+  if (b2) b2.textContent = txt;
+  if (isOpen) {
+    requestAnimationFrame(() => _dsmIpoScrollActiveRow(false));
+  }
+}
+
+function _dsmIpoScrollActiveRow(smooth = true) {
+  const scrollEl = document.querySelector('#dsm-ipo-tracklist .dsm-ipo-list-scroll');
+  if (!scrollEl) return;
+  const activeRow = scrollEl.querySelector('.dsm-ipo-row.is-cur');
+  if (!activeRow) return;
+  _dsmScrollRowToTopSlot(scrollEl, activeRow, smooth);
+}
+
+function _dsmIpoRenderTrackList() {
+  const box = document.getElementById('dsm-ipo-tracklist');
+  if (!box) return;
+  const listTracks = (_dsmIpo.viewTracks && _dsmIpo.viewTracks.length) ? _dsmIpo.viewTracks : _dsmIpo.tracks;
+  const activeAlb = _dsmIpo.viewAlbum || _dsmIpo.album;
+  const ba = _dsmIpoSplitBandAndAlbum((activeAlb && activeAlb.title) || '');
+  const isPlayingThis = _dsmIpoIsViewingPlaying();
+  const hdrHtml = `
+    <div class="dsm-ipo-list-hdr">
+      <div class="min-w-0">
+        <div class="dsm-ipo-list-band">${escapeHtml(ba.band)}</div>
+        ${ba.album ? `<div class="dsm-ipo-list-alb">${escapeHtml(ba.album)}</div>` : ''}
+      </div>
+      <button type="button" class="dsm-ipo-list-close" onclick="dsmToggleInPageOfflineList()" aria-label="Liste schließen">✕</button>
+    </div>
+  `;
+  const rowsHtml = listTracks.map((tr, i) => `
+    <div class="dsm-ipo-row ${isPlayingThis && i === _dsmIpo.idx ? 'is-cur' : ''}" onclick="${isPlayingThis ? `_dsmIpoPlayIndex(${i}, true, 0)` : `_dsmIpoStartViewingAlbum(${i})`}">
+      <span class="dsm-ipo-rn">${isPlayingThis && i === _dsmIpo.idx ? '♪' : (i + 1)}</span>
+      <span class="dsm-ipo-rname">${escapeHtml(tr.title || tr.name || ('Titel ' + (i + 1)))}</span>
+      <span class="dsm-ipo-rsz">${formatBytes(tr.size || 0)}</span>
+    </div>
+  `).join('');
+  box.innerHTML = hdrHtml + `<div class="dsm-ipo-list-scroll">${rowsHtml}</div>`;
+  requestAnimationFrame(() => {
+    _dsmIpoScrollActiveRow(false);
+    setTimeout(() => _dsmIpoScrollActiveRow(false), 90);
+  });
+}
+
+function _dsmIpoPlayIndex(idx, autoPlay = true, seekSec = 0) {
+  if (!_dsmIpo.tracks.length || idx < 0 || idx >= _dsmIpo.tracks.length) return;
+  const el = _dsmIpoBindAudio();
+  if (!el) return;
+  _dsmIpo.idx = idx;
+  const tr = _dsmIpo.tracks[idx];
+  const prevUrl = _dsmIpo.audioUrl;
+  const mime = tr.mime || _dsmOfflineAudioMime(tr.name || '');
+  const blob = tr.blob instanceof Blob ? (tr.blob.type ? tr.blob : new Blob([tr.blob], { type: mime })) : null;
+  if (!blob) return;
+  _dsmIpo.audioUrl = URL.createObjectURL(blob);
+  el.src = _dsmIpo.audioUrl;
+  el.load();
+  if (seekSec > 1) {
+    const applySeek = () => {
+      try {
+        if (Number.isFinite(el.duration) && el.duration > 3) {
+          el.currentTime = Math.min(seekSec, Math.max(0, el.duration - 2));
+        }
+      } catch (_) {}
+      if (_dsmIpo.open) _dsmIpoSyncProgress();
+    };
+    if (el.readyState >= 1) applySeek();
+    else el.addEventListener('loadedmetadata', applySeek, { once: true });
+  }
+  if (prevUrl) setTimeout(() => { try { URL.revokeObjectURL(prevUrl); } catch (_) {} }, 1500);
+  if (autoPlay) el.play().catch(() => {});
+  if (_dsmIpo.album) _dsmIpoSaveResume(_dsmIpo.album.id, idx, seekSec > 1 ? seekSec : 0, true);
+
+  const albTitle = (_dsmIpo.album && _dsmIpo.album.title) || '';
+  if (_dsmIpoIsViewingPlaying()) {
+    const c1 = document.getElementById('dsm-ipo-counter');
+    const c2 = document.getElementById('dsm-ipo-land-counter');
+    const cnt = `Titel ${idx + 1} / ${_dsmIpo.tracks.length}`;
+    _dsmIpoRenderHeader(albTitle, tr.title || tr.name || 'Titel', autoPlay || (!el.paused && !el.ended));
+    if (c1) c1.textContent = cnt;
+    if (c2) c2.textContent = cnt;
+
+    const ov = document.getElementById('dsm-inpage-offline');
+    if (ov) ov.classList.remove('show-land-list');
+    const b1 = document.getElementById('dsm-ipo-list-btn');
+    const b2 = document.getElementById('dsm-ipo-land-list-btn');
+    if (b1) b1.textContent = 'Liste';
+    if (b2) b2.textContent = 'Liste';
+
+    document.querySelectorAll('#dsm-ipo-tracklist .dsm-ipo-row').forEach((r, i) => {
+      const isCur = i === idx;
+      r.classList.toggle('is-cur', isCur);
+      const rn = r.querySelector('.dsm-ipo-rn');
+      if (rn) rn.textContent = isCur ? '♪' : String(i + 1);
+    });
+    requestAnimationFrame(() => {
+      _dsmIpoScrollActiveRow(false);
+      setTimeout(() => _dsmIpoScrollActiveRow(false), 90);
+    });
+  }
+  _dsmIpoSyncNowPlayingBanner();
+  _dsmUpdateMediaSession(tr.title || tr.name || 'Titel', (_dsmIpo.album && _dsmIpo.album.title) || 'Musik Offline', _dsmIpo.coverUrl || '');
+  _dsmIpoSyncPlayBtn();
+  _dsmIpoSyncProgress();
+}
+
+function _dsmIpoSyncPlayBtn() {
+  const el = document.getElementById('dsm-global-audio');
+  const btn = document.getElementById('dsm-ipo-play');
+  if (!el || !btn) return;
+  const playing = _dsmIpoIsViewingPlaying() && !el.paused && !el.ended;
+  btn.innerHTML = playing
+    ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
+    : '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg>';
+}
+
+function _dsmIpoSyncProgress() {
+  if (!_dsmIpoIsViewingPlaying()) return;
+  const el = document.getElementById('dsm-global-audio');
+  if (!el) return;
+  const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+  const cur = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+  const curEl = document.getElementById('dsm-ipo-cur');
+  const durEl = document.getElementById('dsm-ipo-dur');
+  const seekEl = document.getElementById('dsm-ipo-seek');
+  const busy = Boolean(_dsmIpo.seeking) || (Number(_dsmIpo.seekHoldUntil || 0) > Date.now());
+  if (durEl) durEl.textContent = dur > 0 ? _dsmFmtSec(dur) : '--:--';
+  if (!busy) {
+    if (curEl) curEl.textContent = _dsmFmtSec(cur);
+    if (seekEl && dur > 0) seekEl.value = String(Math.round((cur / dur) * 1000));
+  }
+}
+
+function dsmInPageOfflineTogglePlay() {
+  if (!_dsmIpoIsViewingPlaying()) { _dsmIpoStartViewingAlbum(null); return; }
+  const el = _dsmAudioEl();
+  if (!el) return;
+  if (el.paused) el.play().catch(() => {});
+  else el.pause();
+}
+
+function dsmInPageOfflineStep(delta, manual) {
+  if (manual && !_dsmIpoIsViewingPlaying()) { _dsmIpoStartViewingAlbum(0); return; }
+  if (!_dsmIpo.tracks.length) return;
+  const el = _dsmAudioEl();
+  if (manual && delta < 0 && el && el.currentTime > 3) {
+    el.currentTime = 0;
+    _dsmIpoSyncProgress();
+    return;
+  }
+  let nextIdx = _dsmIpo.idx + delta;
+  if (_dsmIpo.shuffle && _dsmIpo.tracks.length > 1) {
+    do { nextIdx = Math.floor(Math.random() * _dsmIpo.tracks.length); } while (nextIdx === _dsmIpo.idx);
+  } else if (nextIdx >= _dsmIpo.tracks.length) {
+    if (_dsmIpo.repeat === 'all') {
+      nextIdx = 0;
+    } else if ((_dsmIpo.autoNext || manual) && Array.isArray(_dsmIpo.albums) && _dsmIpo.albums.length > 1 && _dsmIpo.album) {
+      // Albumübergreifend zum nächsten gespeicherten Offline-Album weiter!
+      _dsmIpoClearResume(_dsmIpo.album.id);
+      const curPos = _dsmIpo.albums.findIndex((a) => a.id === _dsmIpo.album.id);
+      const nextAlb = _dsmIpo.albums[(curPos + 1) % _dsmIpo.albums.length];
+      if (nextAlb && nextAlb.id !== _dsmIpo.album.id) {
+        dsmOpenInPageOfflinePlayer(nextAlb.id, true);
+        return;
+      }
+      nextIdx = 0;
+    } else if (manual) {
+      nextIdx = 0;
+    } else {
+      if (_dsmIpo.album) _dsmIpoClearResume(_dsmIpo.album.id);
+      return;
+    }
+  } else if (nextIdx < 0) {
+    nextIdx = _dsmIpo.tracks.length - 1;
+  }
+  _dsmIpoPlayIndex(nextIdx, true, 0);
+}
+
+function dsmIpoSeekStart(ev, inputEl) {
+  _dsmIpo.seeking = true;
+  _dsmIpo._seekMoved = false;
+  clearTimeout(_dsmIpo._seekSafetyTimer);
+  _dsmIpo._seekSafetyTimer = setTimeout(() => { _dsmIpo.seeking = false; }, 4500);
+  const elIn = inputEl || document.getElementById('dsm-ipo-seek');
+  _dsmBindGlobalSeekRelease(_dsmIpo, elIn, dsmIpoSeekCommit);
+}
+
+function dsmIpoSeekPreview(v) {
+  if (!_dsmIpoIsViewingPlaying()) return;
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  _dsmIpo._seekMoved = true;
+  const el = _dsmAudioEl();
+  if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+  const sec = Math.max(0, Math.min(el.duration, (num / 1000) * el.duration));
+  const curEl = document.getElementById('dsm-ipo-cur');
+  if (curEl) curEl.textContent = _dsmFmtSec(sec);
+}
+
+function dsmIpoSeekCommit(v) {
+  clearTimeout(_dsmIpo._seekSafetyTimer);
+  if (_dsmIpo._seekCleanup) {
+    try { _dsmIpo._seekCleanup(); } catch (_) {}
+    _dsmIpo._seekCleanup = null;
+  }
+  _dsmIpo.seeking = false;
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  const now = Date.now();
+  if (_dsmIpo._lastCommitVal === num && (now - (_dsmIpo._lastCommitTs || 0)) < 220) {
+    return;
+  }
+  _dsmIpo._lastCommitVal = num;
+  _dsmIpo._lastCommitTs = now;
+  dsmInPageOfflineSeek(num);
+}
+
+function dsmInPageOfflineSeek(v) {
+  if (!_dsmIpoIsViewingPlaying()) return;
+  const el = _dsmAudioEl();
+  if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  const wasPlaying = !el.paused && !el.ended;
+  const targetSec = Math.max(0, Math.min(el.duration - 0.25, (num / 1000) * el.duration));
+  _dsmIpo.seekHoldUntil = Date.now() + 900;
+  const seekEl = document.getElementById('dsm-ipo-seek');
+  if (seekEl) seekEl.value = String(Math.round((targetSec / el.duration) * 1000));
+  const curEl = document.getElementById('dsm-ipo-cur');
+  if (curEl) curEl.textContent = _dsmFmtSec(targetSec);
+  try { el.currentTime = targetSec; } catch (_) {}
+  if (wasPlaying && el.paused) el.play().catch(() => {});
+}
+
+function dsmInPageOfflineSkip(sec) {
+  const el = _dsmAudioEl();
+  if (!el || !Number.isFinite(el.duration)) return;
+  el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + sec));
+  _dsmIpoSyncProgress();
+}
+
+function dsmInPageOfflineToggleShuffle() {
+  _dsmIpo.shuffle = !_dsmIpo.shuffle;
+  const b = document.getElementById('dsm-ipo-shuffle');
+  if (b) b.classList.toggle('is-on', _dsmIpo.shuffle);
+}
+
+function dsmInPageOfflineCycleRepeat() {
+  const m = ['off', 'all', 'one'];
+  _dsmIpo.repeat = m[(m.indexOf(_dsmIpo.repeat) + 1) % m.length];
+  const b = document.getElementById('dsm-ipo-repeat');
+  if (b) {
+    b.classList.toggle('is-on', _dsmIpo.repeat !== 'off');
+    b.innerHTML = _dsmIpo.repeat === 'one'
+      ? '<span style="font-size:12px;font-weight:800">1</span>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+  }
+}
+
+function dsmInPageOfflineToggleAutoNext() {
+  _dsmIpo.autoNext = !_dsmIpo.autoNext;
+  const b = document.getElementById('dsm-ipo-autonext');
+  if (b) {
+    b.classList.toggle('is-on', _dsmIpo.autoNext);
+    b.textContent = 'Auto-Weiter: ' + (_dsmIpo.autoNext ? 'An' : 'Aus');
+  }
 }
 
 function _dsmSyncCoverSearchSelectionUi() {

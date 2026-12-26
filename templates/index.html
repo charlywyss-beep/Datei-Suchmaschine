@@ -57,7 +57,7 @@
 
   <!-- Top App Navigation / Header -->
   <header class="sticky top-0 z-40 backdrop-blur-md bg-slate-900/80 border-b border-slate-800/80 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-    <div class="flex items-center space-x-3 shrink-0">
+    <div id="header-brand" class="flex items-center space-x-3 shrink-0">
       <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-sky-400 flex items-center justify-center shadow-lg shadow-indigo-500/25 shrink-0">
         <i class="fa-solid fa-magnifying-glass-chart text-white text-base"></i>
       </div>
@@ -106,6 +106,12 @@
       <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
         <i class="fa-brands fa-github text-sm"></i>
         <span id="header-version-tag">{{ version or 'v1.9.35' }}</span>
+      </button>
+
+      <!-- Offline-Musik Button (NUR auf iPhone / iPad / Remote-Clients sichtbar!) -->
+      <button id="btn-remote-offline" type="button" onclick="dsmOpenOfflineMusicModal()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Gespeicherte Offline-Alben verwalten &amp; ohne WLAN abspielen">
+        <i class="fa-solid fa-cloud-arrow-down text-blue-400"></i>
+        <span id="remote-offline-label">Offline</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
@@ -161,7 +167,10 @@
       <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="App komplett neu starten, lokale Version aktualisieren &amp; Filter/Spalten/Cache zurücksetzen">
         <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
       </button>
+    </div>
 
+    <!-- Dark Modus & Einstellungen: auf iPhone/Handy direkt oben rechts auf der Header-Zeile! -->
+    <div id="header-top-icons" class="flex items-center gap-1.5 shrink-0">
       <!-- Theme Switcher (Dunkel / Hell) -->
       <button id="theme-toggle-btn" onclick="toggleTheme()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center transition shadow-sm shrink-0" title="Design wechseln (Dunkel / Hell)">
         <i id="theme-icon" class="fa-solid fa-moon text-indigo-400"></i>
@@ -750,6 +759,14 @@
                   <span>Kategorie:</span><span id="preview-pane-cat" class="text-slate-200 truncate">—</span>
                   <span>Zielordner:</span><span id="preview-pane-target" class="text-blue-400 font-medium truncate">—</span>
                   <span>Quellpfad:</span><span id="preview-pane-folder" class="text-slate-300 font-mono truncate">—</span>
+                </div>
+                <!-- Scrollbare Songliste im Musik-Vorschau-Player (iPhone Hoch- & Querformat) -->
+                <div id="dsm-mp-playlist" class="hidden dsm-mp-playlist">
+                  <div class="dsm-mp-playlist-hdr">
+                    <span id="dsm-mp-playlist-title" class="truncate">Titelliste</span>
+                    <button type="button" onclick="dsmScrollActivePlaylistRow(true)" class="dsm-mp-playlist-jump" title="Zum laufenden Song springen">♪ Aktiv</button>
+                  </div>
+                  <div id="dsm-mp-playlist-scroll" class="dsm-mp-playlist-scroll"></div>
                 </div>
                 <div class="pt-1 flex flex-wrap items-center gap-2">
                   <button type="button" id="btn-preview-open-app" onclick="previewPaneOpenApp()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-40 text-blue-300 border border-blue-500/30 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
@@ -2266,6 +2283,48 @@
           </div>
         </div>
 
+        <!-- Album-Zusammenhalt & Cover für iTunes / iPhone -->
+        <div id="apple-export-album-card" class="dsm-apple-card hidden rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wide text-slate-400">Album-Gruppierung &amp; Cover (auf iTunes-Kopie)</span>
+            <span id="apple-export-album-badge" class="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">1 Album</span>
+          </div>
+          <div id="apple-export-single-album-box" class="hidden flex items-start gap-3">
+            <img id="apple-export-cover-preview" src="/static/default-cover.gif" alt="Cover" class="w-16 h-16 rounded-lg object-contain bg-slate-900 border border-slate-700 shrink-0">
+            <div class="flex-1 min-w-0 space-y-1.5">
+              <div>
+                <label for="apple-export-album-input" class="block text-[10.5px] font-semibold text-slate-400 mb-0.5">Albumname in iTunes / iPhone</label>
+                <input id="apple-export-album-input" type="text" class="dsm-apple-input w-full h-8 px-2.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-white focus:outline-none focus:border-blue-500" placeholder="Albumname">
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex-1 min-w-[140px]">
+                  <label for="apple-export-artist-input" class="block text-[10.5px] font-semibold text-slate-400 mb-0.5">Album-Künstler</label>
+                  <input id="apple-export-artist-input" type="text" class="dsm-apple-input w-full h-8 px-2.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-white focus:outline-none focus:border-blue-500" placeholder="Various Artists">
+                </div>
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none pt-4">
+                  <input id="apple-export-comp-chk" type="checkbox" class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+                  <span>Sampler / Compilation</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div id="apple-export-multi-album-note" class="hidden text-[11.5px] text-slate-300"></div>
+          <div class="pt-1 space-y-2 border-t border-slate-800/70">
+            <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none">
+              <input id="apple-export-unify-chk" type="checkbox" checked class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+              <span><strong>Als einheitliches Album zusammenfassen</strong> <span class="text-[11px] text-slate-400">(verhindert 1-Lied-Alben auf dem iPhone)</span></span>
+            </label>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <label for="apple-export-cover-mode" class="text-slate-300 font-semibold shrink-0">Album-Cover:</label>
+              <select id="apple-export-cover-mode" class="dsm-apple-input flex-1 min-w-[200px] h-8 px-2.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-white focus:outline-none focus:border-blue-500">
+                <option value="album" selected>Einheitliches Album-/Ordner-Cover in alle Titel einbetten (empfohlen)</option>
+                <option value="missing_only">Vorhandene Einzel-Cover behalten, fehlende mit Ordner-Cover ergänzen</option>
+                <option value="keep">Cover unverändert lassen</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <!-- Optionen -->
         <div id="apple-export-options" class="space-y-2">
           <label id="apple-export-convert-wrap" class="hidden flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
@@ -2294,6 +2353,134 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Modal: Offline-Musik-Speicher (iPhone / iPad — max. 10 Alben / einstellbares GB-Limit) -->
+  <div id="modal-offline-music" class="hidden fixed inset-0 z-[9996] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="if (event.target === this) dsmCloseOfflineMusicModal()">
+    <div class="dsm-offline-modal w-full max-w-xl max-h-[90dvh] rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+      <div class="dsm-offline-modal-hdr flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-cloud-arrow-down text-blue-500"></i>
+            <span>Offline-Musik (ohne WLAN &amp; PC)</span>
+          </h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">Ganze Alben auf dem iPhone/iPad speichern – perfekt für die Autofahrt</p>
+        </div>
+        <button type="button" onclick="dsmCloseOfflineMusicModal()" class="w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0" title="Schließen">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
+        <!-- HTTP-Hinweis für iOS PWA / Service Worker -->
+        <div id="offline-https-warning" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-center justify-between gap-3">
+          <span><strong>Hinweis:</strong> Für dauerhaftes Offline-Starten ohne WLAN auf iPhone/iPad bitte über <strong>HTTPS</strong> öffnen.</span>
+          <a href="/api/mobile-setup" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold whitespace-nowrap shrink-0">HTTPS öffnen</a>
+        </div>
+
+        <!-- Speicher-Kontingent -->
+        <div class="dsm-offline-card rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-100 dsm-offline-stats">
+              <span id="offline-quota-albums">0 / 10 Alben</span>
+              <span class="text-slate-400 font-normal ml-1.5" id="offline-quota-bytes">0 MB von 2 GB belegt</span>
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400 font-semibold">
+              <span>Limit:</span>
+              <select id="offline-limit-select" onchange="dsmSetOfflineLimitGb(this.value)" class="dsm-offline-select h-7 px-2 rounded-lg border border-slate-700 bg-slate-900 text-xs text-white">
+                <option value="1">1 GB</option>
+                <option value="2" selected>2 GB</option>
+                <option value="3">3 GB</option>
+                <option value="5">5 GB</option>
+              </select>
+            </label>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-800 dsm-offline-prog-bg overflow-hidden">
+            <div id="offline-quota-fill" class="h-full bg-blue-600 rounded-full transition-all" style="width:0%"></div>
+          </div>
+        </div>
+
+        <!-- Aktiver Download-Fortschritt -->
+        <div id="offline-dl-card" class="hidden dsm-offline-card rounded-xl border border-blue-500/40 bg-blue-500/10 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div id="offline-dl-title" class="text-xs font-bold text-blue-300 truncate">Lade Album…</div>
+              <div id="offline-dl-sub" class="text-[11px] text-slate-400 mt-0.5">0 / 0 Titel</div>
+            </div>
+            <button type="button" onclick="dsmCancelOfflineDownload()" class="h-7 px-2.5 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-400 text-[11px] font-bold shrink-0">Abbrechen</button>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-800/70 dsm-offline-prog-bg overflow-hidden">
+            <div id="offline-dl-fill" class="h-full bg-blue-500 rounded-full transition-all" style="width:0%"></div>
+          </div>
+        </div>
+
+        <!-- Gespeicherte Alben -->
+        <div id="offline-albums-list" class="space-y-2"></div>
+      </div>
+
+      <div class="dsm-offline-modal-ftr px-4 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <a id="btn-offline-standalone-link" href="/offline" class="h-8 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm" title="Kachel-Übersicht „Musik Offline“ öffnen">
+          <i class="fa-solid fa-headphones"></i><span>Musik Offline</span>
+        </a>
+        <button type="button" onclick="dsmCloseOfflineMusicModal()" class="dsm-offline-btn-sec h-8 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Page Offline-Player Overlay (spielt direkt aus IndexedDB — funktioniert auch auf 5G / HTTP / ohne WLAN!) -->
+  <div id="dsm-inpage-offline" class="dsm-ipo hidden" role="dialog" aria-label="Offline Musik Player">
+    <div class="dsm-ipo-hdr">
+      <button type="button" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmCloseInPageOfflinePlayer()">← Alben</button>
+      <span id="dsm-ipo-counter" class="dsm-ipo-counter">Titel 1 / 1</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="dsm-ipo-list-btn" class="dsm-ipo-btn dsm-ipo-btn-primary dsm-ipo-land-only" onclick="dsmToggleInPageOfflineList()">Liste</button>
+        <button type="button" class="dsm-ipo-btn" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+      </div>
+    </div>
+    <div class="dsm-ipo-body">
+      <div class="dsm-ipo-cover">
+        <img id="dsm-ipo-cover-img" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' fill='%231e293b'/%3E%3Cpath d='M100 158a18 18 0 1 1-12-17V82l64-12v62a18 18 0 1 1-12-17V85l-40 8v65z' fill='%233b82f6'/%3E%3C/svg%3E" alt="Cover">
+      </div>
+      <div class="dsm-ipo-right">
+        <div class="dsm-ipo-land-bar">
+          <button type="button" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmCloseInPageOfflinePlayer()">← Alben</button>
+          <span id="dsm-ipo-land-counter" class="dsm-ipo-counter">Titel 1 / 1</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="dsm-ipo-land-list-btn" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmToggleInPageOfflineList()">Liste</button>
+            <button type="button" class="dsm-ipo-btn dsm-ipo-btn-icon" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+          </div>
+        </div>
+        <div class="dsm-ipo-head-block min-w-0">
+          <div id="dsm-ipo-band" class="dsm-ipo-band">—</div>
+          <div id="dsm-ipo-album" class="dsm-ipo-album"></div>
+          <div id="dsm-ipo-title" class="dsm-ipo-song-pill">—</div>
+          <button type="button" id="dsm-ipo-now-playing-pill" class="dsm-ipo-bg-pill" style="display:none" onclick="dsmIpoReturnToPlayingAlbum()"></button>
+        </div>
+        <div class="dsm-ipo-seek-wrap">
+          <input id="dsm-ipo-seek" type="range" min="0" max="1000" value="0"
+            onpointerdown="dsmIpoSeekStart(event, this)" ontouchstart="dsmIpoSeekStart(event, this)" onmousedown="dsmIpoSeekStart(event, this)"
+            oninput="dsmIpoSeekPreview(this.value)"
+            onchange="dsmIpoSeekCommit(this.value)" class="dsm-ipo-seek">
+          <div class="dsm-ipo-times">
+            <span id="dsm-ipo-cur">0:00</span>
+            <span id="dsm-ipo-dur">--:--</span>
+          </div>
+        </div>
+        <div class="dsm-ipo-ctrls">
+          <button type="button" id="dsm-ipo-shuffle" class="dsm-ipo-cbtn" onclick="dsmInPageOfflineToggleShuffle()" title="Zufall" aria-label="Zufall"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg></button>
+          <button type="button" class="dsm-ipo-cbtn is-sec" onclick="dsmInPageOfflineSkip(-10)" title="10 Sek. zurück">↺10</button>
+          <button type="button" class="dsm-ipo-cbtn" onclick="dsmInPageOfflineStep(-1, true)" title="Zurück" aria-label="Zurück"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+          <button type="button" id="dsm-ipo-play" class="dsm-ipo-cbtn is-play" onclick="dsmInPageOfflineTogglePlay()" title="Play / Pause" aria-label="Play / Pause"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px"><path d="M8 5v14l11-7z"/></svg></button>
+          <button type="button" class="dsm-ipo-cbtn" onclick="dsmInPageOfflineStep(1, true)" title="Weiter" aria-label="Weiter"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+          <button type="button" class="dsm-ipo-cbtn is-sec" onclick="dsmInPageOfflineSkip(10)" title="10 Sek. vor">10↻</button>
+          <button type="button" id="dsm-ipo-repeat" class="dsm-ipo-cbtn" onclick="dsmInPageOfflineCycleRepeat()" title="Wiederholen" aria-label="Wiederholen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+        </div>
+        <div class="dsm-ipo-pills">
+          <button type="button" id="dsm-ipo-autonext" class="dsm-ipo-pill is-on" onclick="dsmInPageOfflineToggleAutoNext()">⏭ Auto-Weiter: An</button>
+        </div>
+      </div>
+    </div>
+    <div id="dsm-ipo-tracklist" class="dsm-ipo-tracklist"></div>
   </div>
 
   <!-- Persistenter Mini-Player (erscheint beim Zurückgehen in Kachel-/Listenansicht während Musik weiterläuft) -->
