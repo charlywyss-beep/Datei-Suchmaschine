@@ -679,7 +679,97 @@ async function refreshUsbStickShortcut() {
 const _bridgeClientId = 'sm_' + Math.random().toString(36).slice(2) + '_' + Date.now();
 let _bridgePollTimer = null;
 
+let _dsmRemotePcOnline = true;
+let _dsmRemoteConnTimer = null;
+let _dsmRemotePingBusy = false;
+
+async function dsmCheckPcReachable(timeoutMs = 2200) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  try {
+    const timeoutP = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        try { if (ctrl) ctrl.abort(); } catch (_) {}
+        resolve(false);
+      }, timeoutMs);
+    });
+    const fetchP = fetch('/api/ping?t=' + Date.now(), {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: ctrl ? ctrl.signal : undefined,
+    })
+      .then(async (res) => {
+        if (!res || !res.ok) return false;
+        const ct = (res.headers && res.headers.get('content-type')) || '';
+        if (ct && !ct.toLowerCase().includes('json')) return false;
+        const d = await res.json();
+        return Boolean(d && (d.ok || typeof d.app_version === 'string'));
+      })
+      .catch(() => false);
+    return await Promise.race([fetchP, timeoutP]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function dsmSetRemotePcOnlineState(isOnline, opts = {}) {
+  if (!isRemoteClient()) return;
+  const wasOnline = _dsmRemotePcOnline;
+  _dsmRemotePcOnline = Boolean(isOnline);
+  const banner = document.getElementById('remote-connection-banner');
+  const notice = document.getElementById('remote-offline-notice');
+  if (banner) banner.classList.toggle('hidden', _dsmRemotePcOnline);
+  if (_dsmRemotePcOnline && notice) notice.classList.add('hidden');
+  if (!_dsmRemotePcOnline && opts.showNoticeCard) {
+    document.getElementById('search-spinner')?.classList.add('hidden');
+    document.getElementById('empty-state')?.classList.add('hidden');
+    if (notice) notice.classList.remove('hidden');
+  }
+  if (!wasOnline && _dsmRemotePcOnline && !opts.silent) {
+    showToast('✓ Verbindung zum Heim-PC wiederhergestellt', 'success');
+  } else if (wasOnline && !_dsmRemotePcOnline && opts.toastOnDrop) {
+    showToast('⚠ Keine Verbindung zum Heim-PC (kein Heim-WLAN)', 'error');
+  }
+}
+
+async function dsmRetryRemoteConnection(runSearchAfter = false) {
+  const ok = await dsmCheckPcReachable(2200);
+  dsmSetRemotePcOnlineState(ok, { showNoticeCard: !ok });
+  if (ok) {
+    if (runSearchAfter && typeof executeSearch === 'function') {
+      executeSearch();
+    }
+  } else {
+    showToast('⚠ Heim-PC noch nicht erreichbar – bitte Heim-WLAN aktivieren oder Offline Musik nutzen.', 'error');
+  }
+}
+
+function dsmStartRemoteConnMonitor() {
+  if (!isRemoteClient() || _dsmRemoteConnTimer) return;
+  const checkNow = async (force = false) => {
+    if (_dsmRemotePingBusy && !force) return;
+    if (document.hidden && !force) return;
+    _dsmRemotePingBusy = true;
+    try {
+      const ok = await dsmCheckPcReachable(2200);
+      dsmSetRemotePcOnlineState(ok, { toastOnDrop: false });
+    } finally {
+      _dsmRemotePingBusy = false;
+    }
+  };
+  window.addEventListener('offline', () => dsmSetRemotePcOnlineState(false, { toastOnDrop: true }));
+  window.addEventListener('online', () => checkNow(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNow(true); });
+  _dsmRemoteConnTimer = setInterval(() => checkNow(false), 5000);
+}
+
 function startBridgePollLoop() {
+  if (isRemoteClient()) {
+    dsmStartRemoteConnMonitor();
+    return;
+  }
   if (_bridgePollTimer) return;
   const pollOnce = async () => {
     try {
@@ -1874,6 +1964,7 @@ async function executeSearch(opts = {}) {
     refreshBtns.forEach(b => { b.disabled = true; });
   } else {
     // UI Vorbereiten (Loading)
+    document.getElementById('remote-offline-notice')?.classList.add('hidden');
     document.getElementById('search-spinner').classList.remove('hidden');
     document.getElementById('empty-state').classList.add('hidden');
     document.getElementById('results-toolbar').classList.add('hidden');
@@ -1883,6 +1974,36 @@ async function executeSearch(opts = {}) {
     document.getElementById('search-spinner-path').textContent = `Verzeichnis: ${directory}`;
     state.selectedFilePaths.clear();
     updateSelectedCounter();
+  }
+
+  // Auf iPhone/iPad: Zuerst blitzschnelle Verbindungsprüfung (<20ms im WLAN, max. 2.2s ohne WLAN),
+  // damit „Durchsuche Verzeichnis blitzschnell...“ bei ausgeschaltetem WLAN NIE endlos dreht!
+  let remoteWatchdogTimer = null;
+  let abortedByOffline = false;
+  if (isRemoteClient()) {
+    const pcOk = await dsmCheckPcReachable(2200);
+    if (mySeq !== _activeSearchSeq) return;
+    if (!pcOk) {
+      dsmSetRemotePcOnlineState(false, { showNoticeCard: !silentRefresh });
+      showToast('⚠ Keine Verbindung zum Heim-PC (kein Heim-WLAN)', 'error');
+      refreshIcons.forEach(ic => ic.classList.remove('fa-spin'));
+      refreshBtns.forEach(b => { b.disabled = false; });
+      return;
+    }
+    dsmSetRemotePcOnlineState(true, { silent: true });
+    // Falls WLAN mitten während einer langen Suche abbricht -> nach spätestens 4s sauber abbrechen
+    remoteWatchdogTimer = setInterval(async () => {
+      if (mySeq !== _activeSearchSeq) {
+        clearInterval(remoteWatchdogTimer);
+        return;
+      }
+      const stillOk = await dsmCheckPcReachable(2200);
+      if (!stillOk && mySeq === _activeSearchSeq) {
+        abortedByOffline = true;
+        clearInterval(remoteWatchdogTimer);
+        try { controller.abort(); } catch (_) {}
+      }
+    }, 4000);
   }
 
   try {
@@ -1904,6 +2025,8 @@ async function executeSearch(opts = {}) {
         max_results: 3000
       })
     });
+    if (remoteWatchdogTimer) { clearInterval(remoteWatchdogTimer); remoteWatchdogTimer = null; }
+    if (isRemoteClient()) dsmSetRemotePcOnlineState(true, { silent: true });
 
     const data = await response.json();
     if (mySeq !== _activeSearchSeq || data.cancelled) {
@@ -1974,16 +2097,31 @@ async function executeSearch(opts = {}) {
       }
     }
   } catch (err) {
+    if (remoteWatchdogTimer) { clearInterval(remoteWatchdogTimer); remoteWatchdogTimer = null; }
     _dsmPendingNavPreserve = null;
+    if (abortedByOffline && mySeq === _activeSearchSeq) {
+      dsmSetRemotePcOnlineState(false, { showNoticeCard: !silentRefresh });
+      showToast('⚠ Verbindung zum Heim-PC unterbrochen (kein Heim-WLAN)', 'error');
+      return;
+    }
     if (err && err.name === 'AbortError') {
       return;
     }
     if (mySeq !== _activeSearchSeq) {
       return;
     }
+    if (isRemoteClient()) {
+      const stillOk = await dsmCheckPcReachable(1500);
+      if (!stillOk) {
+        dsmSetRemotePcOnlineState(false, { showNoticeCard: !silentRefresh });
+        showToast('⚠ Keine Verbindung zum Heim-PC (kein Heim-WLAN)', 'error');
+        return;
+      }
+    }
     showToast(`Fehler bei der Suche: ${err.message}`, 'error');
     if (!silentRefresh) document.getElementById('empty-state').classList.remove('hidden');
   } finally {
+    if (remoteWatchdogTimer) { clearInterval(remoteWatchdogTimer); remoteWatchdogTimer = null; }
     if (mySeq === _activeSearchSeq) {
       if (_activeSearchController === controller) {
         _activeSearchController = null;
@@ -5647,29 +5785,70 @@ async function runGitRollback() {
 // ==========================================
 // IPAD, IPHONE & DATENAUSTAUSCH MODAL
 // ==========================================
-function openMobileSyncModal() {
-  const url = state.networkUrl || `http://${window.location.hostname}:5005`;
+function setMobileQrMode(mode) {
+  const httpUrl = state.networkUrl || `http://${window.location.hostname}:5005`;
+  const hasHttps = Boolean(state.httpsEnabled && state.httpsUrl);
+  const useSetup = (mode === 'setup') && hasHttps;
+  const targetUrl = useSetup
+    ? (state.mobileSetupUrl || (httpUrl + '/api/mobile-setup'))
+    : (hasHttps ? state.httpsUrl : httpUrl);
+
   const qrImg = document.getElementById('qr-code-img');
   const netLink = document.getElementById('mobile-network-link');
+  const netLbl = document.getElementById('mobile-network-label');
+  const caption = document.getElementById('mobile-qr-caption');
+  const btnHttps = document.getElementById('btn-qr-mode-https');
+  const btnSetup = document.getElementById('btn-qr-mode-setup');
 
   if (qrImg) {
-    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(url)}`;
+    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(targetUrl)}`;
   }
   if (netLink) {
-    netLink.href = url;
-    netLink.querySelector('span').textContent = url;
+    netLink.href = targetUrl;
+    const sp = netLink.querySelector('span');
+    if (sp) sp.textContent = targetUrl;
   }
+  if (netLbl) {
+    netLbl.textContent = useSetup
+      ? 'Einmaliges Zertifikat-Setup (HTTP):'
+      : (hasHttps ? 'Direkte Adresse im WLAN (HTTPS):' : 'Direkte Adresse im WLAN:');
+  }
+  if (caption) {
+    caption.innerHTML = useSetup
+      ? 'Für neues iPhone/iPad scannen → <strong>Zertifikat installieren</strong>'
+      : 'Mit Kamera vom <strong>iPad</strong> oder <strong>iPhone</strong> scannen';
+  }
+  if (btnHttps && btnSetup) {
+    btnHttps.className = `px-2.5 py-1 rounded-md font-semibold transition ${!useSetup ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
+    btnSetup.className = `px-2.5 py-1 rounded-md font-semibold transition ${useSetup ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
+  }
+}
+
+function openMobileSyncModal() {
+  const httpUrl = state.networkUrl || `http://${window.location.hostname}:5005`;
+  const hasHttps = Boolean(state.httpsEnabled && state.httpsUrl);
+  const swWrap = document.getElementById('mobile-qr-mode-switch');
+  if (swWrap) swWrap.classList.toggle('hidden', !hasHttps);
+
+  setMobileQrMode(hasHttps ? 'https' : 'http');
+
   const httpsBox = document.getElementById('mobile-https-box');
   if (httpsBox) {
-    if (state.httpsEnabled && state.httpsUrl) {
+    if (hasHttps) {
       httpsBox.classList.remove('hidden');
       const setupA = document.getElementById('mobile-https-setup-link');
       const httpsTxt = document.getElementById('mobile-https-url-text');
+      const httpFb = document.getElementById('mobile-http-fallback-link');
+      const setupUrl = state.mobileSetupUrl || (httpUrl + '/api/mobile-setup');
       if (setupA) {
-        setupA.href = state.mobileSetupUrl || (url + '/api/mobile-setup');
-        setupA.textContent = state.mobileSetupUrl || (url + '/api/mobile-setup');
+        setupA.href = setupUrl;
+        setupA.textContent = setupUrl;
       }
       if (httpsTxt) httpsTxt.textContent = state.httpsUrl;
+      if (httpFb) {
+        httpFb.href = httpUrl;
+        httpFb.textContent = httpUrl;
+      }
     } else {
       httpsBox.classList.add('hidden');
     }
@@ -10163,13 +10342,15 @@ function _dsmAudioEl() {
 }
 
 function _dsmSyncAirplayUi() {
-  const btn = document.getElementById('dsm-mp-airplay');
-  if (!btn) return;
   const el = document.getElementById('dsm-global-audio');
   const active = !!(el && el.webkitCurrentPlaybackTargetIsWireless) || _dsmMusic.airplayActive;
   _dsmMusic.airplayActive = active;
-  btn.classList.toggle('airplay-active', active);
-  btn.title = active ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben';
+  ['dsm-mp-airplay', 'dsm-ipo-airplay'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.toggle('airplay-active', active);
+    btn.title = active ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben';
+  });
 }
 
 function _dsmAirplayTvUrl(path, allowCloud = false) {
@@ -10202,6 +10383,8 @@ function _dsmSwitchToAirplayTvStreamIfNeeded() {
   const path = _dsmMusic.currentPath;
   if (!el || !path) return;
   const curSrc = el.currentSrc || el.src || '';
+  // Offline-Blob-Wiedergabe niemals durch Online-TV-Stream überschreiben!
+  if (curSrc.startsWith('blob:') || (_dsmIpo && _dsmIpo.open && _dsmIpo.audioUrl)) return;
   if (curSrc.includes('/api/airplay-tv/')) {
     _dsmPrewarmNextAirplayTv();
     return;
@@ -12012,7 +12195,7 @@ async function dsmRefreshRemoteOfflineBadge() {
     const albums = await _dsmOfflineGetAllAlbums();
     _dsmOffline.savedIds = new Set(albums.map(a => a.id));
     const lbl = document.getElementById('remote-offline-label');
-    if (lbl) lbl.textContent = albums.length > 0 ? `Offline (${albums.length})` : 'Offline';
+    if (lbl) lbl.textContent = 'Offline Musik';
     const bBtn = document.getElementById('dsm-banner-offline-btn');
     if (bBtn && _dsmNav && _dsmNav.curDir) {
       const saved = _dsmIsAlbumSavedOffline(_dsmNav.curDir);
@@ -12654,15 +12837,23 @@ function _dsmIpoRenderHeader(albumTitle, rawSongTitle, isActiveSong) {
   const bEl = document.getElementById('dsm-ipo-band');
   const aEl = document.getElementById('dsm-ipo-album');
   const tEl = document.getElementById('dsm-ipo-title');
-  if (bEl) bEl.textContent = ba.band;
+  if (bEl) {
+    const bTxt = ba.band || '';
+    bEl.textContent = bTxt;
+    bEl.classList.toggle('is-long', bTxt.length > 24 && bTxt.length <= 42);
+    bEl.classList.toggle('is-xlong', bTxt.length > 42);
+  }
   if (aEl) {
     aEl.textContent = ba.album;
     aEl.style.display = ba.album ? '' : 'none';
   }
   if (tEl) {
     const cleanSong = _dsmFormatTwoLineOfflineTitle(rawSongTitle || 'Titel', albumTitle || '');
-    tEl.textContent = isActiveSong ? ('♪ ' + cleanSong) : cleanSong;
+    const fullSong = isActiveSong ? ('♪ ' + cleanSong) : cleanSong;
+    tEl.textContent = fullSong;
     tEl.classList.toggle('is-playing-song', !!isActiveSong);
+    tEl.classList.toggle('is-long', fullSong.length > 28 && fullSong.length <= 44);
+    tEl.classList.toggle('is-xlong', fullSong.length > 44);
   }
 }
 
@@ -13148,7 +13339,22 @@ function dsmInPageOfflineToggleAutoNext() {
   const b = document.getElementById('dsm-ipo-autonext');
   if (b) {
     b.classList.toggle('is-on', _dsmIpo.autoNext);
-    b.textContent = 'Auto-Weiter: ' + (_dsmIpo.autoNext ? 'An' : 'Aus');
+    b.textContent = '⏭ Auto-Weiter: ' + (_dsmIpo.autoNext ? 'An' : 'Aus');
+  }
+}
+
+function dsmInPageOfflineShowAirplay() {
+  const el = _dsmAudioEl();
+  if (!el) return;
+  el.setAttribute('x-webkit-airplay', 'allow');
+  if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
+    try {
+      el.webkitShowPlaybackTargetPicker();
+    } catch (_) {
+      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
+    }
+  } else {
+    showToast('AirPlay wird auf iPhone, iPad & Safari unterstützt.', 'info');
   }
 }
 

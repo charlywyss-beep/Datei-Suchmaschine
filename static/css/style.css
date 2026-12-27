@@ -5237,6 +5237,20 @@ html.light .dsm-ipo-cover {
   color: #ffffff;
   text-align: center;
   word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.dsm-ipo-band.is-long {
+  font-size: clamp(15.5px, 2.3vw, 18px) !important;
+  line-height: 1.16;
+}
+.dsm-ipo-band.is-xlong {
+  font-size: clamp(14px, 2vw, 15.5px) !important;
+  line-height: 1.16;
 }
 html.light .dsm-ipo-band {
   color: #0f172a !important;
@@ -5249,27 +5263,46 @@ html.light .dsm-ipo-band {
   text-align: center;
   white-space: normal;
   word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 html.light .dsm-ipo-album {
   color: #334155 !important;
 }
 .dsm-ipo-song-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: fit-content;
   margin-top: 3px;
   padding: 6px 14px;
   border-radius: 10px;
   max-width: 100%;
   font-size: clamp(14px, 2.2vw, 17px);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.22;
   color: #ffffff;
   text-align: center;
   white-space: pre-line;
   word-break: break-word;
   background: rgba(37, 99, 235, 0.22);
   border: 1px solid rgba(59, 130, 246, 0.55);
+}
+.dsm-ipo-song-pill.is-long {
+  font-size: clamp(13px, 1.9vw, 14.5px) !important;
+  line-height: 1.2;
+  padding: 5px 12px;
+}
+.dsm-ipo-song-pill.is-xlong {
+  font-size: clamp(12px, 1.75vw, 13px) !important;
+  line-height: 1.18;
+  padding: 5px 12px;
 }
 html.light .dsm-ipo-song-pill {
   background: #eff6ff !important;
@@ -5363,7 +5396,8 @@ html.light .dsm-ipo-cbtn.is-on {
   background: #eff6ff !important;
   color: #2563eb !important;
 }
-.dsm-ipo-cbtn.is-play {
+.dsm-ipo-cbtn.is-play,
+html.light .dsm-ipo-cbtn.is-play {
   width: 52px;
   height: 52px;
   border: none !important;
@@ -5375,18 +5409,25 @@ html.light .dsm-ipo-cbtn.is-on {
 .dsm-ipo-pills {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
+  margin-top: 10px;
 }
 .dsm-ipo-pill {
-  height: 30px;
-  padding: 0 11px;
+  height: 34px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid #334155;
   background: #1e293b;
   color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
   cursor: pointer;
 }
 html.light .dsm-ipo-pill {
@@ -5394,7 +5435,10 @@ html.light .dsm-ipo-pill {
   border-color: #cbd5e1 !important;
   color: #334155 !important;
 }
-.dsm-ipo-pill.is-on {
+.dsm-ipo-pill.is-on,
+.dsm-ipo-pill.airplay-active,
+html.light .dsm-ipo-pill.is-on,
+html.light .dsm-ipo-pill.airplay-active {
   background: #2563eb !important;
   border-color: #2563eb !important;
   color: #ffffff !important;
@@ -5554,7 +5598,11 @@ html.light .dsm-ipo-row.is-cur {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
+    margin-bottom: auto;
+  }
+  .dsm-ipo-land-right-btns {
+    gap: 16px !important;
   }
   .dsm-ipo-land-bar .dsm-ipo-btn {
     height: 42px;
@@ -5595,8 +5643,10 @@ html.light .dsm-ipo-row.is-cur {
     min-width: 0;
     max-width: none;
     height: 100%;
-    justify-content: center;
-    gap: 7px;
+    padding: 12px 0;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    gap: 11px;
   }
   .dsm-ipo-band {
     font-size: clamp(19px, 3vw, 24px);
@@ -5613,13 +5663,81 @@ html.light .dsm-ipo-row.is-cur {
   .dsm-ipo-ctrls { gap: 6px; margin-top: 0; }
   .dsm-ipo-cbtn { width: 40px; height: 40px; }
   .dsm-ipo-cbtn.is-play { width: 56px; height: 56px; font-size: 19px; }
-  .dsm-ipo-pills { gap: 8px; }
+  .dsm-ipo-pills {
+    gap: 12px;
+    margin-top: auto;
+  }
   .dsm-ipo-pill {
-    height: 36px;
-    padding: 0 13px;
+    height: 38px;
+    padding: 0 15px;
     font-size: 13px;
     font-weight: 700;
   }
+}
+
+/* Querformat MIT eingeblendeter Safari-Tab-Leiste (geringe Höhe <= 330px):
+   Abstände kompakt halten, damit AirPlay & Auto-Weiter unten nie abgeschnitten werden! */
+@media (orientation: landscape) and (max-height: 330px) {
+  .dsm-ipo-right {
+    padding: 4px 0 !important;
+    gap: 5px !important;
+  }
+  .dsm-ipo-land-bar {
+    margin-bottom: auto !important;
+  }
+  .dsm-ipo-land-bar .dsm-ipo-btn {
+    height: 36px !important;
+    padding: 0 12px !important;
+    font-size: 13.5px !important;
+  }
+  .dsm-ipo-land-bar .dsm-ipo-btn-icon {
+    width: 36px !important;
+  }
+  .dsm-ipo-band {
+    font-size: 18px !important;
+  }
+  .dsm-ipo-band.is-long {
+    font-size: 15px !important;
+  }
+  .dsm-ipo-band.is-xlong {
+    font-size: 13.5px !important;
+  }
+  .dsm-ipo-album {
+    font-size: 12.5px !important;
+  }
+  .dsm-ipo-song-pill {
+    font-size: 13.5px !important;
+    padding: 4px 12px !important;
+    margin-top: 1px !important;
+  }
+  .dsm-ipo-song-pill.is-long,
+  .dsm-ipo-song-pill.is-xlong {
+    font-size: 12px !important;
+    padding: 3px 10px !important;
+  }
+  .dsm-ipo-seek {
+    height: 16px !important;
+  }
+  .dsm-ipo-cbtn {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .dsm-ipo-cbtn.is-play {
+    width: 48px !important;
+    height: 48px !important;
+  }
+  .dsm-ipo-pills {
+    gap: 10px !important;
+    margin-top: auto !important;
+  }
+  .dsm-ipo-pill {
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 12.5px !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
   .dsm-ipo-tracklist { display: none !important; }
   .dsm-ipo.show-land-list .dsm-ipo-tracklist {
     display: flex !important;
@@ -8010,6 +8128,7 @@ html.light #dsm-iphone-action-bar {
 @media (min-width: 769px) {
   /* --- STUFE 1: FIXE PILLEN (34px, r=9px) --- */
   #scope-selector-group .scope-btn,
+  #remote-pc-scope-row .scope-btn,
   #cloud-shortcuts > .loc-btn,
   #cloud-shortcuts > .loc-chip-wrap,
   #location-shortcuts > .loc-btn,
@@ -8037,6 +8156,7 @@ html.light #dsm-iphone-action-bar {
 
   /* Einheitliche Innenabstände & Textausrichtung für Stufe 1 */
   #scope-selector-group .scope-btn:not(.hidden),
+  #remote-pc-scope-row .scope-btn:not(.hidden),
   #cloud-shortcuts > .loc-btn:not(.hidden),
   #location-shortcuts > .loc-btn:not(.hidden),
   #btn-add-network:not(.hidden),
@@ -8119,6 +8239,7 @@ html.light #dsm-iphone-action-bar {
 
   /* Einheitliche Fluent-Optik für Stufe 1 im Light-Modus */
   html.light #scope-selector-group .scope-btn:not(.active),
+  html.light #remote-pc-scope-row .scope-btn:not(.active),
   html.light #category-filter-group .cat-pill:not(.active),
   html.light #location-shortcuts > .loc-btn:not(.is-active-loc),
   html.light #explorer-nav-bar .dsm-addr-btn:not(.active):not(.dsm-addr-btn-apply) {
@@ -8128,6 +8249,7 @@ html.light #dsm-iphone-action-bar {
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
   }
   html.light #scope-selector-group .scope-btn:not(.active):hover,
+  html.light #remote-pc-scope-row .scope-btn:not(.active):hover,
   html.light #category-filter-group .cat-pill:not(.active):hover,
   html.light #location-shortcuts > .loc-btn:not(.is-active-loc):hover,
   html.light #explorer-nav-bar .dsm-addr-btn:not(.active):not(.dsm-addr-btn-apply):hover {
@@ -8136,6 +8258,7 @@ html.light #dsm-iphone-action-bar {
     color: #1d4ed8 !important;
   }
   html.light #scope-selector-group .scope-btn.active,
+  html.light #remote-pc-scope-row .scope-btn.active,
   html.light #category-filter-group .cat-pill.active,
   html.light #explorer-nav-bar .dsm-addr-btn-all-levels.active {
     background: #eff6ff !important;
@@ -8235,5 +8358,251 @@ html.light #dsm-iphone-action-bar {
   html.light #recent-searches-list > div > button:not(:first-child) {
     border-left-color: #e2e8f0 !important;
   }
+}
+
+/* ============================================================================
+   V2.0.2: IPHONE HEADER (OFFLINE MUSIK MITTIG) & 2-SPALTEN-PILLEN-RASTER
+   - Header-Leiste (Remote/iPhone): Links „Upload zum PC“, Mitte „Offline Musik“,
+     Rechts „v2.0.2“ — sauber im 3-Spalten-Raster zentriert
+   - Suchbereich (fixe Pillen): Exaktes 2-Spalten-Raster (38px Höhe · r=10px),
+     spaltenreine Icons, alle Zeilen links- und rechtsbündig untereinander
+   - Favoriten & Such-History: Kompakter (30px Höhe · r=8px)
+   ============================================================================ */
+@media (max-width: 768px) {
+  /* 1. Header-Aktionszeile: Offline Musik exakt mittig zwischen Upload & Version */
+  html.is-remote-client #header-right-actions {
+    display: grid !important;
+    grid-template-columns: 1fr auto 1fr !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  html.is-remote-client #header-right-actions > button {
+    height: 34px !important;
+    min-height: 34px !important;
+    border-radius: 9px !important;
+    padding: 0 8px !important;
+    gap: 5px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    white-space: nowrap !important;
+  }
+  html.is-remote-client #header-right-actions > #btn-mobile-sync {
+    justify-self: start !important;
+  }
+  html.is-remote-client #header-right-actions > #btn-remote-offline {
+    justify-self: center !important;
+  }
+  html.is-remote-client #header-right-actions > #btn-remote-hard-reload {
+    justify-self: end !important;
+  }
+
+  /* 2. Suchbereich: Cloud, PC/Netzwerk & Laufwerke/Ordner in 1 sauberem 2-Spalten-Raster */
+  #scope-selector-group,
+  #remote-pc-scope-row:not(.hidden),
+  #location-shortcuts-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    align-items: stretch !important;
+  }
+  #cloud-shortcuts,
+  #location-shortcuts,
+  #location-shortcuts-actions {
+    display: contents !important;
+  }
+
+  /* Alle fixen Suchbereich-Pillen exakt gleiche Höhe (38px), Eckenradius (10px) & Breite (50%) */
+  #scope-selector-group .scope-btn,
+  #remote-pc-scope-row .scope-btn,
+  #cloud-shortcuts > .loc-btn,
+  #cloud-shortcuts > .loc-chip-wrap,
+  #location-shortcuts > .loc-btn,
+  #location-shortcuts > .loc-chip-wrap,
+  #btn-add-network,
+  #btn-handoff-folder-seven:not(.hidden) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    border-radius: 10px !important;
+    box-sizing: border-box !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.1 !important;
+    margin: 0 !important;
+  }
+
+  /* Einfache Pillen: spaltenreine Icons links, Text sauber ohne Umbruch */
+  #scope-selector-group .scope-btn,
+  #remote-pc-scope-row .scope-btn,
+  #cloud-shortcuts > .loc-btn,
+  #location-shortcuts > .loc-btn,
+  #btn-add-network,
+  #btn-handoff-folder-seven:not(.hidden) {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    padding: 0 10px !important;
+    gap: 7px !important;
+    overflow: hidden !important;
+  }
+  #scope-selector-group .scope-btn > i,
+  #remote-pc-scope-row .scope-btn > i,
+  #cloud-shortcuts > .loc-btn > i,
+  #location-shortcuts > .loc-btn > i,
+  #btn-add-network > i,
+  #btn-handoff-folder-seven > i {
+    width: 15px !important;
+    text-align: center !important;
+    flex-shrink: 0 !important;
+    font-size: 12.5px !important;
+  }
+  #scope-selector-group .scope-btn > span,
+  #remote-pc-scope-row .scope-btn > span,
+  #cloud-shortcuts > .loc-btn > span,
+  #location-shortcuts > .loc-btn > span,
+  #btn-add-network > span,
+  #btn-handoff-folder-seven > span {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  /* Split-Pillen (OneDrive Geschäft ⚙, Google Drive ⚙, Netzwerk-Freigaben ×) exakt gleich ausgerichtet */
+  #cloud-shortcuts > .loc-chip-wrap,
+  #location-shortcuts > .loc-chip-wrap {
+    display: flex !important;
+    align-items: stretch !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child,
+  #location-shortcuts > .loc-chip-wrap > button:first-child {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    padding: 0 2px 0 10px !important;
+    gap: 7px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    overflow: hidden !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child > i,
+  #location-shortcuts > .loc-chip-wrap > button:first-child > i {
+    width: 15px !important;
+    text-align: center !important;
+    flex-shrink: 0 !important;
+    font-size: 12.5px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child > span,
+  #location-shortcuts > .loc-chip-wrap > button:first-child > span {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:last-child,
+  #location-shortcuts > .loc-chip-wrap > button:last-child {
+    flex: 0 0 26px !important;
+    width: 26px !important;
+    height: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    font-size: 11.5px !important;
+  }
+
+  /* Dateityp-Schnellfilter im selben r=10px-Design wie Suchbereich (3er-Raster) */
+  #category-filter-group .cat-pill {
+    height: 36px !important;
+    min-height: 36px !important;
+    border-radius: 10px !important;
+    padding: 0 6px !important;
+    font-size: 11.5px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Kleinere dynamische Pillen (Favoriten & Such-History) auf iPhone einheitlich 30px / r=8px */
+  #unified-favorites-list > .loc-chip-wrap,
+  #recent-searches-list > div {
+    height: 30px !important;
+    min-height: 30px !important;
+    border-radius: 8px !important;
+    font-size: 11.5px !important;
+  }
+
+  /* Light-Fluent Optik für die mobilen 2-Spalten-Suchbereich-Pillen */
+  html.light #scope-selector-group .scope-btn:not(.active),
+  html.light #remote-pc-scope-row .scope-btn:not(.active),
+  html.light #location-shortcuts > .loc-btn:not(.is-active-loc) {
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  }
+  html.light #scope-selector-group .scope-btn.active,
+  html.light #remote-pc-scope-row .scope-btn.active {
+    background: #eff6ff !important;
+    border: 1.5px solid #2563eb !important;
+    color: #1d4ed8 !important;
+    font-weight: 700 !important;
+  }
+  html.light #unified-favorites-list .fav-chip-folder > button:first-child,
+  html.light #unified-favorites-list .fav-chip-folder > button:first-child span {
+    color: #92400e !important;
+  }
+  html.light #unified-favorites-list .fav-chip-folder > button:last-child {
+    color: #b45309 !important;
+  }
+}
+
+/* Light-Fluent Optik für QR-Code-Umschalter (HTTPS :5443 / Zertifikat) */
+html.light #mobile-qr-mode-switch {
+  background-color: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+html.light #mobile-qr-mode-switch button:not(.bg-emerald-600) {
+  color: #334155 !important;
+}
+html.light #mobile-qr-mode-switch button.bg-emerald-600 {
+  color: #ffffff !important;
+}
+
+/* Light-Fluent Optik für Remote-Verbindungshinweis & Offline-Karte */
+html.light #remote-connection-banner {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #92400e !important;
+}
+html.light #remote-connection-banner .dsm-off-retry-btn {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #remote-offline-notice {
+  background-color: #ffffff !important;
+  border-color: #fcd34d !important;
+}
+html.light #remote-offline-notice h3 {
+  color: #0f172a !important;
+}
+html.light #remote-offline-notice p {
+  color: #475569 !important;
+}
+html.light #remote-offline-notice .dsm-off-retry-btn {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
 }
 

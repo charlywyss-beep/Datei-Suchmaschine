@@ -5,7 +5,7 @@
  *    automatischer Fallback auf den Offline-Musik-Player (/offline).
  *  - Alle /api/*-Anfragen gehen unverändert direkt ans Netzwerk.
  */
-const DSM_SHELL_CACHE = 'dsm-offline-shell-v24';
+const DSM_SHELL_CACHE = 'dsm-offline-shell-v26';
 const DSM_SHELL_URLS = [
   '/offline',
   '/offline-manifest.json',
@@ -108,10 +108,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2) Hauptseite (/): Network-First; wenn PC nicht erreichbar / kein WLAN -> Offline-Player zeigen!
+  // 2) Hauptseite (/): Network-First (1.8s Timeout); wenn PC nicht erreichbar / kein WLAN -> Offline-Player zeigen!
   if (req.mode === 'navigate' && (url.pathname === '/' || url.pathname === '')) {
     event.respondWith(
-      _fetchWithTimeout(req, 3500)
+      _fetchWithTimeout(req, 1800)
+        .then((res) => (res && res.ok ? res : Promise.reject(new Error('not-ok'))))
         .catch(() => caches.match('/offline').then((cached) => cached || Response.error()))
     );
     return;

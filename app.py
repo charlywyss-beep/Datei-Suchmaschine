@@ -434,6 +434,12 @@ def index():
         theme=active_theme,
     )
 
+@app.route("/api/ping", methods=["GET"])
+def api_ping():
+    """Ultraschneller Verbindungs-Check (< 1 ms, ohne Festplatten-Scan) für iPhone/iPad."""
+    return jsonify({"ok": True, "app_version": file_service.APP_VERSION})
+
+
 @app.route("/api/system-info", methods=["GET"])
 def system_info():
     locations = file_service.get_system_locations()

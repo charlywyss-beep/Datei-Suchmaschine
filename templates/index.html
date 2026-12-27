@@ -102,9 +102,9 @@
       </button>
 
       <!-- Offline-Musik Button (NUR auf iPhone / iPad / Remote-Clients sichtbar!) -->
-      <button id="btn-remote-offline" type="button" onclick="dsmOpenOfflineMusicModal()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Gespeicherte Offline-Alben verwalten &amp; ohne WLAN abspielen">
+      <button id="btn-remote-offline" type="button" onclick="dsmOpenOfflineMusicModal()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Gespeicherte Offline-Musik verwalten &amp; ohne WLAN abspielen">
         <i class="fa-solid fa-cloud-arrow-down text-blue-400"></i>
-        <span id="remote-offline-label">Offline</span>
+        <span id="remote-offline-label">Offline Musik</span>
       </button>
 
       <!-- Harte Aktualisierung + Live-Version für iPhone / iPad (wie in Portfolio-App) -->
@@ -172,6 +172,22 @@
 
   <!-- Main Container (Volle Fensterbreite wie 7-Ordner-Pro, ohne unnötige Seitenränder) -->
   <main class="flex-1 flex flex-col px-3 sm:px-4 py-3 w-full space-y-4">
+
+    <!-- Live-Verbindungshinweis für iPhone/iPad, wenn Heim-WLAN weg ist -->
+    <div id="remote-connection-banner" class="hidden dsm-remote-offline-banner rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-100 shadow-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <i class="fa-solid fa-wifi text-amber-400 shrink-0"></i>
+        <span class="font-semibold truncate">Heim-PC nicht erreichbar (kein Heim-WLAN)</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="dsmOpenOfflineMusicModal()" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11.5px] flex items-center gap-1 transition whitespace-nowrap">
+          <i class="fa-solid fa-headphones"></i><span>Offline Musik</span>
+        </button>
+        <button type="button" onclick="dsmRetryRemoteConnection(false)" class="dsm-off-retry-btn px-2 py-1 rounded-lg border border-amber-400/40 bg-slate-900/50 hover:bg-slate-800 text-amber-200 font-semibold text-[11.5px] transition whitespace-nowrap" title="Verbindung erneut prüfen">
+          <i class="fa-solid fa-rotate-right"></i>
+        </button>
+      </div>
+    </div>
 
     <!-- ========================================== -->
     <!-- TAB 1: DATEISUCHE & FILTER MASKE          -->
@@ -583,6 +599,25 @@
         <div class="w-12 h-12 rounded-full border-4 border-indigo-500/30 border-t-indigo-500 animate-spin"></div>
         <p class="text-sm font-medium text-slate-300">Durchsuche Verzeichnis blitzschnell...</p>
         <p class="text-xs text-slate-500" id="search-spinner-path"></p>
+      </div>
+
+      <!-- Zeitnahe Verbindungs-Meldung (statt Endlos-Spinner ohne Heim-WLAN) -->
+      <div id="remote-offline-notice" class="hidden dsm-remote-offline-card my-4 rounded-2xl border border-amber-500/40 bg-slate-900/80 p-5 text-center space-y-3 shadow-lg max-w-md mx-auto">
+        <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center mx-auto text-xl">
+          <i class="fa-solid fa-plug-circle-xmark"></i>
+        </div>
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-white">Keine Verbindung zum Heim-PC</h3>
+          <p class="text-xs text-slate-300 leading-relaxed">Dein PC zu Hause ist gerade nicht erreichbar (kein Heim-WLAN oder PC aus). Deine gespeicherte Offline-Musik kannst du aber sofort abspielen.</p>
+        </div>
+        <div class="flex items-center justify-center gap-2 pt-1">
+          <button type="button" onclick="dsmOpenOfflineMusicModal()" class="flex-1 h-10 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap">
+            <i class="fa-solid fa-headphones"></i><span>Offline Musik öffnen</span>
+          </button>
+          <button type="button" onclick="dsmRetryRemoteConnection(true)" class="dsm-off-retry-btn h-10 px-3.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap">
+            <i class="fa-solid fa-rotate-right"></i><span>Erneut prüfen</span>
+          </button>
+        </div>
       </div>
 
       <!-- Ergebnis-Tabelle / Grid + Seiten-Vorschau Container -->
@@ -1818,22 +1853,27 @@
           <div class="p-2 bg-white rounded-xl shadow-lg inline-block">
             <img id="qr-code-img" src="" alt="QR Code" class="w-36 h-36 object-contain">
           </div>
-          <p class="text-[11px] text-slate-400">Mit Kamera vom <strong>iPad</strong> oder <strong>iPhone</strong> scannen</p>
+          <div id="mobile-qr-mode-switch" class="hidden inline-flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-700/80 text-[11px]">
+            <button type="button" id="btn-qr-mode-https" onclick="setMobileQrMode('https')" class="px-2.5 py-1 rounded-md font-semibold bg-emerald-600 text-white transition">🔒 HTTPS :5443</button>
+            <button type="button" id="btn-qr-mode-setup" onclick="setMobileQrMode('setup')" class="px-2.5 py-1 rounded-md font-semibold text-slate-300 hover:text-white transition">1× Zertifikat</button>
+          </div>
+          <p id="mobile-qr-caption" class="text-[11px] text-slate-400">Mit Kamera vom <strong>iPad</strong> oder <strong>iPhone</strong> scannen</p>
         </div>
 
         <!-- Rechte Spalte: Direkte URL & Info -->
         <div class="space-y-3 text-xs">
           <div>
-            <span class="text-slate-400 block mb-1">Direkte Adresse im WLAN:</span>
-            <a id="mobile-network-link" href="#" target="_blank" class="text-indigo-400 font-mono font-bold hover:underline flex items-center gap-1.5 break-all">
-              <span>http://&lt;PC-IP&gt;:5005</span>
+            <span id="mobile-network-label" class="text-slate-400 block mb-1">Direkte Adresse im WLAN (HTTPS):</span>
+            <a id="mobile-network-link" href="#" target="_blank" class="text-emerald-400 font-mono font-bold hover:underline flex items-center gap-1.5 break-all">
+              <span>https://&lt;PC-IP&gt;:5443</span>
               <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
             </a>
           </div>
-          <div id="mobile-https-box" class="hidden p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-slate-300 space-y-1">
-            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>Sichere Verbindung (HTTPS) für iPhone &amp; iPad</span></div>
-            <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all block">http://&lt;PC-IP&gt;:5005/api/mobile-setup</a>
-            <div class="text-[10.5px] opacity-85">1× Zertifikat einrichten → verschlüsselte Verbindung (<span id="mobile-https-url-text" class="font-mono"></span>) ohne Safari-Warnung, für Offline-Musik &amp; direktes App-Öffnen.</div>
+          <div id="mobile-https-box" class="hidden p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-slate-300 space-y-1.5">
+            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>1 App für zu Hause &amp; unterwegs (ohne Internet)</span></div>
+            <div class="text-[10.5px] opacity-90">Über <span id="mobile-https-url-text" class="font-mono text-emerald-300"></span> startet am iPhone im Auto / Flugmodus automatisch der <strong>Offline-Musik-Player</strong>.</div>
+            <div class="text-[10.5px] opacity-80">Neues iPhone/iPad? Einmalig Zertifikat einrichten: <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all">http://&lt;PC-IP&gt;:5005/api/mobile-setup</a></div>
+            <div class="text-[10px] text-slate-400">Fallback ohne Zertifikat (nur Heim-WLAN): <a id="mobile-http-fallback-link" href="#" target="_blank" class="font-mono underline hover:text-slate-200">http://&lt;PC-IP&gt;:5005</a></div>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300 space-y-1">
             <p><i class="fa-solid fa-cloud text-sky-400 mr-1"></i> <strong>OneDrive Sync:</strong> Auf dem iPad/iPhone die Microsoft OneDrive App nutzen – alle Ordner synchronisieren vollautomatisch!</p>
@@ -1860,7 +1900,7 @@
       <div class="flex items-center justify-between pt-2">
         <button onclick="closeMobileSyncModal(); openTransferGuideModal();" class="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-semibold transition flex items-center gap-1.5">
           <i class="fa-solid fa-book-open"></i>
-          <span>📖 Ausführliche Anleitung &amp; Knifflige Fälle</span>
+          <span>Ausführliche Anleitung &amp; Knifflige Fälle</span>
         </button>
         <button onclick="closeMobileSyncModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
           Fertig
@@ -2557,7 +2597,7 @@
         <div class="dsm-ipo-land-bar">
           <button type="button" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmCloseInPageOfflinePlayer()">← Alben</button>
           <span id="dsm-ipo-land-counter" class="dsm-ipo-counter">Titel 1 / 1</span>
-          <div class="flex items-center gap-1.5">
+          <div class="dsm-ipo-land-right-btns flex items-center">
             <button type="button" id="dsm-ipo-land-list-btn" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmToggleInPageOfflineList()">Liste</button>
             <button type="button" class="dsm-ipo-btn dsm-ipo-btn-icon" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
           </div>
@@ -2588,6 +2628,13 @@
           <button type="button" id="dsm-ipo-repeat" class="dsm-ipo-cbtn" onclick="dsmInPageOfflineCycleRepeat()" title="Wiederholen" aria-label="Wiederholen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
         </div>
         <div class="dsm-ipo-pills">
+          <button type="button" id="dsm-ipo-airplay" class="dsm-ipo-pill dsm-ipo-airplay" onclick="dsmInPageOfflineShowAirplay()" title="Über AirPlay wiedergeben">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
+              <polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/>
+            </svg>
+            <span>AirPlay</span>
+          </button>
           <button type="button" id="dsm-ipo-autonext" class="dsm-ipo-pill is-on" onclick="dsmInPageOfflineToggleAutoNext()">⏭ Auto-Weiter: An</button>
         </div>
       </div>
