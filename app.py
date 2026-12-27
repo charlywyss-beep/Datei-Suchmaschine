@@ -35,7 +35,11 @@ def add_header(response):
         "/api/file-preview",
         "/api/media/",
         "/api/airplay-tv/",
+        "/api/dlna-photo/",
+        "/api/airplay-photo/",
+        "/api/airplay-slideshow/",
         "/api/video-stream",
+        "/api/video-hls/",
         "/api/ios-cert",
     ))
     if is_file_route:
@@ -312,19 +316,22 @@ def ios_ca_cert_route():
 
 @app.route("/api/mobile-setup", methods=["GET"])
 def mobile_https_setup_route():
-    """Kompakte 1-Mal-Einrichtungsseite für iPhone/iPad HTTPS, damit Dateien mit 1 Tipp wie in Mail direkt in Excel/Word öffnen."""
+    """Einmalige Einrichtung der sicheren lokalen HTTPS-Verbindung für iPhone & iPad."""
     local_ip = file_service.get_local_ip() or "127.0.0.1"
     https_port = int(_HTTPS_SERVER_STATE.get("port") or 5443)
     https_url = f"https://{local_ip}:{https_port}/"
     html_page = f"""<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>iPhone / iPad Direkt-Öffnen (Excel &amp; Word)</title>
+<title>Sichere Verbindung (HTTPS) für iPhone &amp; iPad</title>
 <style>
   body{{margin:0;min-height:100vh;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:20px;box-sizing:border-box}}
   .wrap{{max-width:440px;margin:0 auto;display:flex;flex-direction:column;gap:14px}}
   .card{{background:#ffffff;border:1px solid #cbd5e1;border-radius:16px;padding:18px 20px;box-shadow:0 6px 20px rgba(15,23,42,.06)}}
-  h1{{font-size:18px;margin:0 0 6px;color:#0f172a}}
-  p{{font-size:13.5px;line-height:1.5;margin:0 0 12px;color:#334155}}
+  h1{{font-size:18px;margin:0 0 8px;color:#0f172a;line-height:1.25}}
+  p{{font-size:13.5px;line-height:1.5;margin:0 0 10px;color:#334155}}
+  .benefits{{background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:12.5px;line-height:1.45;color:#0f172a}}
+  .benefits ul{{margin:4px 0 0;padding-left:18px}}
+  .benefits li{{margin:3px 0}}
   .step{{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:13.5px;line-height:1.45;color:#0f172a}}
   .num{{width:24px;height:24px;border-radius:999px;background:#2563eb;color:#fff;font-weight:700;font-size:12.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}}
   .btn{{display:block;width:100%;box-sizing:border-box;text-align:center;padding:13px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px}}
@@ -335,17 +342,25 @@ def mobile_https_setup_route():
 </style></head><body>
 <div class="wrap">
   <div class="card">
-    <h1>Direkt in Excel, Word &amp; PDF öffnen (wie in Mail)</h1>
-    <p>Apple erlaubt das direkte <strong>„In Excel öffnen“</strong>-Menü auf iPhone &amp; iPad nur über eine verschlüsselte <strong>HTTPS</strong>-Verbindung. Einmalig in 20 Sekunden aktiviert:</p>
+    <h1>Sichere Verbindung (HTTPS) für iPhone &amp; iPad</h1>
+    <p>Verbindet dein iPhone oder iPad dauerhaft verschlüsselt mit deinem PC im Heimnetz — einmalig in ca. 20 Sekunden eingerichtet:</p>
+    <div class="benefits">
+      <strong style="color:#0369a1">Wofür ist das sinnvoll?</strong>
+      <ul>
+        <li><strong>Keine Warnmeldung:</strong> Kein „Verbindung ist nicht privat“ mehr in Safari.</li>
+        <li><strong>Offline-Musik-Player:</strong> Gespeicherte Alben starten auch komplett ohne WLAN (z. B. im Auto).</li>
+        <li><strong>Dateien in Apps öffnen:</strong> Dokumente (PDF, Word, Excel) direkt über das iOS-Teilen-Menü an andere Apps übergeben.</li>
+      </ul>
+    </div>
     <div class="step"><div class="num">1</div><div>Zertifikat laden (in <strong>Safari</strong> tippen → <em>Zulassen</em>):</div></div>
-    <a class="btn btn-blue" href="/api/ios-cert">1. Zertifikat auf iPhone laden</a>
-    <div class="step" style="margin-top:14px"><div class="num">2</div><div>Auf dem iPhone öffnen: <strong>Einstellungen → Profil geladen → Installieren</strong>.</div></div>
+    <a class="btn btn-blue" href="/api/ios-cert">1. Zertifikat herunterladen</a>
+    <div class="step" style="margin-top:14px"><div class="num">2</div><div>Auf dem iPhone/iPad öffnen: <strong>Einstellungen → Profil geladen → Installieren</strong>.</div></div>
     <div class="step"><div class="num">3</div><div>Dann: <strong>Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen</strong> → Schalter bei <strong>„Datei-Suchmaschine Pro Lokal CA“</strong> auf <strong>EIN</strong>.</div></div>
   </div>
   <div class="card">
-    <div class="step" style="margin-top:0"><div class="num" style="background:#059669">4</div><div>Danach die sichere App-Adresse öffnen (und gerne zum Home-Bildschirm hinzufügen):</div></div>
+    <div class="step" style="margin-top:0"><div class="num" style="background:#059669">4</div><div>Danach die sichere Adresse öffnen (kannst du direkt als Lesezeichen oder auf dem Home-Bildschirm speichern):</div></div>
     <div class="url">{https_url}</div>
-    <a class="btn btn-green" href="{https_url}">2. Sichere App jetzt öffnen (HTTPS)</a>
+    <a class="btn btn-green" href="{https_url}">2. Sichere Verbindung (HTTPS) öffnen</a>
   </div>
   <a class="btn btn-gray" href="/">← Zurück zur App</a>
 </div></body></html>"""
@@ -1705,9 +1720,11 @@ def _probe_video_streams(path: str):
         if m_dur:
             info["duration"] = int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
 
-        m_v = re.search(r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([a-zA-Z0-9_]+)", txt)
+        m_v = re.search(r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([a-zA-Z0-9_]+)(.*)", txt)
+        v_line = ""
         if m_v:
             info["vcodec"] = m_v.group(1).lower()
+            v_line = (m_v.group(2) or "").lower()
 
         audio_streams = []
         for m_a in re.finditer(r"Stream\s+#(\d+:\d+)(?:\(([^)]+)\))?[^:]*:\s*Audio:\s*([a-zA-Z0-9_]+)", txt):
@@ -1720,15 +1737,16 @@ def _probe_video_streams(path: str):
 
         vc = info["vcodec"]
         ac = info["acodec"]
+        is_10bit = ("10le" in v_line or "10be" in v_line or "high 10" in v_line)
         native_v = {"h264", "vp8", "vp9", "av1"}
         native_a = {"", "aac", "mp3", "opus", "vorbis", "flac"}
-        info["video_copy_ok"] = (vc == "h264")
+        info["video_copy_ok"] = (vc == "h264" and not is_10bit)
         if ext in always_transcode_exts:
             info["needs_transcode"] = True
             info["reason"] = "container"
-        elif vc and vc not in native_v:
+        elif vc and (vc not in native_v or is_10bit):
             info["needs_transcode"] = True
-            info["reason"] = f"video:{vc}"
+            info["reason"] = f"video:{vc}{'-10bit' if is_10bit else ''}"
         elif ac and ac not in native_a:
             # Z. B. Dolby Digital AC3 / E-AC3 / DTS in MKV -> Chromium spielt sonst ohne Ton!
             info["needs_transcode"] = True
@@ -1783,13 +1801,13 @@ def api_video_stream():
     probe = _probe_video_streams(path)
     _kill_active_video_procs()
 
-    cmd = [ff_exe, "-hide_banner", "-loglevel", "error"]
+    cmd = [ff_exe, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts"]
     if start_sec > 0.0:
         cmd += ["-ss", f"{start_sec:.2f}"]
     cmd += ["-i", path, "-map", "0:v:0", "-map", probe.get("audio_map") or "0:a:0?"]
 
     if probe.get("video_copy_ok"):
-        # Video ist bereits H.264 (z. B. MKV mit E-AC3/AC3/DTS) -> blitzschnelles Remux ohne CPU-Last, nur Ton -> AAC!
+        # Video ist bereits 8-Bit H.264 (z. B. MKV mit E-AC3/AC3/DTS) -> blitzschnelles Remux ohne CPU-Last, nur Ton -> AAC!
         cmd += ["-c:v", "copy"]
     else:
         cmd += ["-vf", "scale='min(1280,iw)':-2"]
@@ -1802,7 +1820,10 @@ def api_video_stream():
         cmd += ["-pix_fmt", "yuv420p"]
 
     cmd += [
-        "-c:a", "aac", "-b:a", "192k", "-ac", "2",
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-af", "aresample=async=1",
+        "-max_muxing_queue_size", "2048",
+        "-avoid_negative_ts", "make_zero",
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
         "-f", "mp4",
         "pipe:1",
@@ -1847,6 +1868,175 @@ def api_video_stream():
         mimetype="video/mp4",
         headers={"Cache-Control": "no-store"},
     )
+
+
+# ============================================================================
+# NATIVES LIVE-HLS (.m3u8 + .ts) FÜR MKV / AVI / WMV AUF IPHONE, IPAD & SAFARI
+# (iOS AVPlayer unterstützt kein .mkv und kein chunked MP4, aber natives HLS inkl. AirPlay!)
+# ============================================================================
+_HLS_LOCK = threading.Lock()
+_HLS_SESSIONS = {}  # sid -> {"dir": ..., "proc": ..., "ts": ...}
+
+
+def _cleanup_hls_sessions(keep_sid=None):
+    import shutil
+    with _HLS_LOCK:
+        to_remove = [sid for sid in list(_HLS_SESSIONS.keys()) if sid != keep_sid]
+        removed = [_HLS_SESSIONS.pop(sid) for sid in to_remove]
+    for info in removed:
+        proc = info.get("proc")
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+        sdir = info.get("dir")
+        if sdir and os.path.isdir(sdir):
+            try:
+                shutil.rmtree(sdir, ignore_errors=True)
+            except Exception:
+                pass
+
+
+@app.route("/api/video-stop", methods=["POST"])
+def api_video_stop():
+    _kill_active_video_procs()
+    _cleanup_hls_sessions(keep_sid=None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/video-hls/start", methods=["POST"])
+def api_video_hls_start():
+    """Startet einen schnellen Live-HLS-Remux/Stream (.m3u8 + 2s-.ts) für MKV/AVI/WMV auf iPhone/iPad/Safari."""
+    import secrets
+    import subprocess
+    import tempfile
+
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    allow_cloud = bool(data.get("allow_cloud"))
+    try:
+        start_sec = max(0.0, float(data.get("start") or 0.0))
+    except Exception:
+        start_sec = 0.0
+
+    if not path or not os.path.isfile(path):
+        return jsonify({"ok": False, "error": "Video nicht gefunden"}), 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return jsonify({"ok": False, "error": "Cloud-Datei (kein automatischer Download)", "is_cloud_placeholder": True}), 423
+
+    ff_exe, vcodec = _find_ffmpeg_and_encoder()
+    if not ff_exe or not vcodec:
+        return jsonify({"ok": False, "error": "FFmpeg nicht verfügbar"}), 501
+
+    probe = _probe_video_streams(path)
+    _kill_active_video_procs()
+    _cleanup_hls_sessions(keep_sid=None)
+
+    sid = secrets.token_hex(8)
+    hls_root = os.path.join(tempfile.gettempdir(), "dsm_video_hls")
+    os.makedirs(hls_root, exist_ok=True)
+    sdir = os.path.join(hls_root, f"s_{sid}")
+    os.makedirs(sdir, exist_ok=True)
+    m3u8_path = os.path.join(sdir, "index.m3u8")
+    seg_pattern = os.path.join(sdir, "seg_%05d.ts")
+
+    cmd = [ff_exe, "-hide_banner", "-loglevel", "error", "-fflags", "+genpts"]
+    if start_sec > 0.0:
+        cmd += ["-ss", f"{start_sec:.2f}"]
+    cmd += ["-i", path, "-map", "0:v:0", "-map", probe.get("audio_map") or "0:a:0?"]
+
+    if probe.get("video_copy_ok"):
+        cmd += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
+    else:
+        cmd += ["-vf", "scale='min(1280,iw)':-2"]
+        if vcodec == "libx264":
+            cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-g", "48"]
+        elif vcodec == "h264_mf":
+            cmd += ["-c:v", "h264_mf", "-b:v", "2600k", "-g", "48"]
+        else:
+            cmd += ["-c:v", vcodec, "-b:v", "2600k", "-g", "48"]
+        cmd += ["-pix_fmt", "yuv420p"]
+
+    cmd += [
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-af", "aresample=async=1",
+        "-max_muxing_queue_size", "2048",
+        "-f", "hls",
+        "-hls_time", "2",
+        "-hls_list_size", "0",
+        "-hls_playlist_type", "event",
+        "-hls_flags", "independent_segments",
+        "-hls_segment_filename", seg_pattern,
+        m3u8_path,
+    ]
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        creationflags=flags,
+    )
+    with _HLS_LOCK:
+        _HLS_SESSIONS[sid] = {"dir": sdir, "proc": proc, "ts": time.time()}
+
+    # Kurz warten, bis index.m3u8 und mindestens 1 .ts-Segment bereitliegen (meist 0.25–0.9s)
+    ready = False
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        if os.path.isfile(m3u8_path):
+            try:
+                with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+                    txt = f.read()
+                if ".ts" in txt:
+                    ready = True
+                    break
+            except Exception:
+                pass
+        if proc.poll() is not None:
+            break
+        time.sleep(0.1)
+
+    if not ready:
+        err_msg = ""
+        try:
+            if proc.poll() is not None and proc.stderr:
+                err_msg = proc.stderr.read().decode("utf-8", "replace").strip()[:240]
+        except Exception:
+            pass
+        _cleanup_hls_sessions(keep_sid=None)
+        return jsonify({"ok": False, "error": err_msg or "HLS-Stream konnte nicht gestartet werden"}), 500
+
+    return jsonify({
+        "ok": True,
+        "sid": sid,
+        "hls_url": f"/api/video-hls/{sid}/index.m3u8",
+        "duration": probe.get("duration") or 0.0,
+    })
+
+
+@app.route("/api/video-hls/<sid>/<filename>", methods=["GET"])
+def api_video_hls_file(sid, filename):
+    import re
+    if not re.fullmatch(r"[0-9a-fA-F]{8,32}", sid or ""):
+        return abort(404)
+    if not re.fullmatch(r"(index\.m3u8|seg_\d{5}\.ts)", filename or ""):
+        return abort(404)
+    with _HLS_LOCK:
+        sess = _HLS_SESSIONS.get(sid)
+    if not sess:
+        return abort(404)
+    fp = os.path.join(sess["dir"], filename)
+    if not os.path.isfile(fp):
+        return abort(404)
+    if filename.endswith(".m3u8"):
+        resp = send_file(fp, mimetype="application/vnd.apple.mpegurl", conditional=False, max_age=0)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+    return send_file(fp, mimetype="video/mp2t", conditional=True, max_age=300)
 
 
 def _extract_embedded_cover_bytes(audio_path: str):
@@ -2741,6 +2931,496 @@ def api_airplay_tv_prepare():
 
 
 # ============================================================================
+# FOTO TV-CAST (DLNA UHD-JPEG) & AIRPLAY (EINZELBILD-MP4 + ORDNER-DIASHOW-MP4)
+# ============================================================================
+_PHOTO_TV_LOCK_GUARD = threading.Lock()
+_PHOTO_TV_KEY_LOCKS = {}
+_PHOTO_TV_EXTS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif",
+    ".tif", ".tiff", ".jfif", ".heic", ".heif", ".avif",
+}
+
+
+def _ensure_silent_wav(cache_dir: str, duration_sec: int = 2) -> str:
+    """Erzeugt eine winzige stumme Stereo-WAV-Datei (44.1 kHz) ohne lavfi-Abhängigkeit für Apple-TV-AirPlay-MP4."""
+    import wave
+    os.makedirs(cache_dir, exist_ok=True)
+    wav_path = os.path.join(cache_dir, f"silent_{duration_sec}s.wav")
+    if os.path.isfile(wav_path) and os.path.getsize(wav_path) > 100:
+        return wav_path
+    sr = 44100
+    n_frames = sr * max(1, int(duration_sec))
+    tmp_wav = wav_path + f".{os.getpid()}.tmp"
+    with wave.open(tmp_wav, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(b"\x00\x00\x00\x00" * n_frames)
+    os.replace(tmp_wav, wav_path)
+    return wav_path
+
+
+def _parse_photo_crop(crop_str):
+    """Parst optionalen normalisierten Zoom-Ausschnitt 'x0,y0,x1,y1' (0..1) für TV-Zoom-Sync."""
+    if not crop_str:
+        return None, ""
+    try:
+        parts = [float(p.strip()) for p in str(crop_str).split(",")]
+        if len(parts) != 4:
+            return None, ""
+        x0, y0, x1, y1 = [max(0.0, min(1.0, v)) for v in parts]
+        if x1 - x0 < 0.04 or y1 - y0 < 0.04:
+            return None, ""
+        if x0 <= 0.005 and y0 <= 0.005 and x1 >= 0.995 and y1 >= 0.995:
+            return None, ""
+        norm = f"{x0:.3f},{y0:.3f},{x1:.3f},{y1:.3f}"
+        return (x0, y0, x1, y1), norm
+    except Exception:
+        return None, ""
+
+
+def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, canvas_16x9: bool = False, rotate_deg: int = 0, crop=None):
+    """Öffnet ein Foto EXIF-korrekt, dreht optional, wendet optionalen Zoom-Ausschnitt an und passt es für DLNA-TV (4K) oder AirPlay-MP4 (1920x1080) an."""
+    from PIL import Image, ImageOps
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
+
+    with Image.open(img_path) as raw:
+        im = ImageOps.exif_transpose(raw)
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            bg = Image.new("RGB", im.size, (0, 0, 0))
+            im_rgba = im.convert("RGBA")
+            bg.paste(im_rgba, mask=im_rgba.split()[-1])
+            im = bg
+        elif im.mode != "RGB":
+            im = im.convert("RGB")
+        else:
+            im = im.copy()
+
+    rot = int(rotate_deg or 0) % 360
+    if rot == 90:
+        im = im.transpose(Image.Transpose.ROTATE_270)
+    elif rot == 180:
+        im = im.transpose(Image.Transpose.ROTATE_180)
+    elif rot == 270:
+        im = im.transpose(Image.Transpose.ROTATE_90)
+
+    crop_box, _ = _parse_photo_crop(crop) if isinstance(crop, str) else ((crop if crop else None), "")
+    if crop_box:
+        x0, y0, x1, y1 = crop_box
+        w, h = im.width, im.height
+        bx0 = max(0, min(w - 2, int(round(x0 * w))))
+        by0 = max(0, min(h - 2, int(round(y0 * h))))
+        bx1 = max(bx0 + 2, min(w, int(round(x1 * w))))
+        by1 = max(by0 + 2, min(h, int(round(y1 * h))))
+        im = im.crop((bx0, by0, bx1, by1))
+
+    if canvas_16x9:
+        tw, th = int(max_w), int(max_h)
+        if crop_box:
+            im = ImageOps.contain(im, (tw, th), Image.Resampling.LANCZOS)
+        else:
+            im.thumbnail((tw, th), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", (tw, th), (0, 0, 0))
+        x = (tw - im.width) // 2
+        y = (th - im.height) // 2
+        canvas.paste(im, (x, y))
+        return canvas
+
+    if crop_box and im.width < 1920 and im.height < 1080:
+        im = ImageOps.contain(im, (1920, 1080), Image.Resampling.LANCZOS)
+    elif im.width > max_w or im.height > max_h:
+        im.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+    return im
+
+
+def _build_dlna_photo_jpg(img_path: str, allow_cloud: bool = False, rotate_deg: int = 0, crop: str = ""):
+    """Erzeugt (oder liefert gecacht) ein EXIF-korrigiertes, TV-kompatibles UHD-JPEG für Samsung QLED & DLNA-TVs (inkl. Live-Zoom-Ausschnitt)."""
+    import hashlib
+    import tempfile
+
+    if not img_path or not os.path.isfile(img_path):
+        return None, 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(img_path):
+        return None, 423
+
+    st = os.stat(img_path)
+    rot = int(rotate_deg or 0) % 360
+    crop_box, crop_norm = _parse_photo_crop(crop)
+    key_raw = f"dlna_photo_v2|{os.path.abspath(img_path)}|{st.st_mtime_ns}|{st.st_size}|rot={rot}|crop={crop_norm}"
+    key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_dlna_photo")
+    os.makedirs(cache_dir, exist_ok=True)
+    out_jpg = os.path.join(cache_dir, f"ph_{key}.jpg")
+    if os.path.isfile(out_jpg) and os.path.getsize(out_jpg) > 512:
+        return out_jpg, 200
+
+    with _PHOTO_TV_LOCK_GUARD:
+        lock = _PHOTO_TV_KEY_LOCKS.get("jpg_" + key)
+        if lock is None:
+            lock = threading.Lock()
+            _PHOTO_TV_KEY_LOCKS["jpg_" + key] = lock
+
+    with lock:
+        if os.path.isfile(out_jpg) and os.path.getsize(out_jpg) > 512:
+            return out_jpg, 200
+        tmp_jpg = os.path.join(cache_dir, f"ph_{key}_{os.getpid()}.tmp.jpg")
+        try:
+            im = _render_tv_photo_pil(img_path, max_w=3840, max_h=2160, canvas_16x9=False, rotate_deg=rot, crop=crop_box)
+            im.save(tmp_jpg, format="JPEG", quality=92, subsampling=0)
+            os.replace(tmp_jpg, out_jpg)
+            try:
+                cached = [
+                    os.path.join(cache_dir, fn)
+                    for fn in os.listdir(cache_dir)
+                    if fn.startswith("ph_") and fn.endswith(".jpg") and ".tmp." not in fn
+                ]
+                if len(cached) > 30:
+                    cached.sort(key=lambda p: os.path.getmtime(p))
+                    for old_p in cached[:-30]:
+                        try:
+                            os.remove(old_p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            return out_jpg, 200
+        except Exception:
+            try:
+                if os.path.isfile(tmp_jpg):
+                    os.remove(tmp_jpg)
+            except Exception:
+                pass
+            return None, 500
+
+
+def _build_airplay_photo_mp4(img_path: str, allow_cloud: bool = False, rotate_deg: int = 0, duration_sec: int = 15, crop: str = ""):
+    """Erzeugt (oder liefert gecacht) ein flüssiges Full-HD H.264+AAC Standbild-MP4 (exakte Dauer 3/5/10/15s, 10fps, Bildname als Titel, optional Live-Zoom-Ausschnitt)."""
+    import hashlib
+    import subprocess
+    import tempfile
+
+    if not img_path or not os.path.isfile(img_path):
+        return None, 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(img_path):
+        return None, 423
+
+    ff_exe, vcodec = _find_ffmpeg_and_encoder()
+    if not ff_exe or not vcodec:
+        return None, 501
+    acodec = _FFMPEG_CACHE.get("acodec") or "aac"
+
+    st = os.stat(img_path)
+    rot = int(rotate_deg or 0) % 360
+    dur = max(3, min(60, int(duration_sec or 15)))
+    crop_box, crop_norm = _parse_photo_crop(crop)
+    photo_title = os.path.splitext(os.path.basename(img_path))[0] or "Foto"
+    if crop_box:
+        photo_title = f"{photo_title} (Zoom)"
+    folder_title = os.path.basename(os.path.dirname(img_path)) or ""
+    key_raw = f"ap_photo_v2|{os.path.abspath(img_path)}|{st.st_mtime_ns}|{st.st_size}|rot={rot}|dur={dur}|crop={crop_norm}"
+    key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_photo")
+    os.makedirs(cache_dir, exist_ok=True)
+    final_mp4 = os.path.join(cache_dir, f"ap_{key}.mp4")
+    if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+        return final_mp4, 200
+
+    with _PHOTO_TV_LOCK_GUARD:
+        lock = _PHOTO_TV_KEY_LOCKS.get("mp4_" + key)
+        if lock is None:
+            lock = threading.Lock()
+            _PHOTO_TV_KEY_LOCKS["mp4_" + key] = lock
+
+    with lock:
+        if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+            return final_mp4, 200
+        poster_bmp = os.path.join(cache_dir, f"ap_{key}_{os.getpid()}.bmp")
+        tmp_mp4 = os.path.join(cache_dir, f"ap_{key}_{os.getpid()}.tmp.mp4")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            canvas = _render_tv_photo_pil(img_path, max_w=1920, max_h=1080, canvas_16x9=True, rotate_deg=rot, crop=crop_box)
+            canvas.save(poster_bmp, format="BMP")
+            silent_wav = _ensure_silent_wav(cache_dir, duration_sec=2)
+
+            # 10 fps liefert exakte Laufzeit (00:00:03.00 / 05.00 / 10.00 / 15.00) und ruhigen TV-Fortschrittsbalken ohne Ruckeln
+            if vcodec == "libx264":
+                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "16", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+            elif vcodec == "h264_mf":
+                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "92", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+            else:
+                video_args = ["-c:v", vcodec, "-b:v", "3000k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+
+            cmd = [
+                ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                "-loop", "1", "-framerate", "10", "-t", str(dur), "-i", poster_bmp,
+                "-stream_loop", "-1", "-t", str(dur), "-i", silent_wav,
+                "-map", "0:v:0", "-map", "1:a:0",
+                *video_args,
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-c:a", acodec, "-b:a", "64k",
+                "-metadata", f"title={photo_title}",
+                "-metadata", f"artist={folder_title}",
+                "-shortest",
+                "-movflags", "+faststart",
+                tmp_mp4,
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=flags)
+            if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
+                return None, 500
+            os.replace(tmp_mp4, final_mp4)
+            try:
+                cached = [
+                    os.path.join(cache_dir, fn)
+                    for fn in os.listdir(cache_dir)
+                    if fn.startswith("ap_") and fn.endswith(".mp4") and ".tmp." not in fn
+                ]
+                if len(cached) > 25:
+                    cached.sort(key=lambda p: os.path.getmtime(p))
+                    for old_p in cached[:-25]:
+                        try:
+                            os.remove(old_p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            return final_mp4, 200
+        except Exception:
+            return None, 500
+        finally:
+            for cp in (poster_bmp, tmp_mp4):
+                try:
+                    if os.path.isfile(cp):
+                        os.remove(cp)
+                except Exception:
+                    pass
+
+
+def _build_airplay_slideshow_mp4(img_paths: list, sec_per_photo: int = 5, allow_cloud: bool = False):
+    """Erzeugt eine flüssige Full-HD H.264+AAC Foto-Diashow-MP4 für unterbrechungsfreies AirPlay auf Apple TV & Samsung QLED."""
+    import hashlib
+    import subprocess
+    import tempfile
+
+    ff_exe, vcodec = _find_ffmpeg_and_encoder()
+    if not ff_exe or not vcodec:
+        return None, None, 0, 501
+    acodec = _FFMPEG_CACHE.get("acodec") or "aac"
+
+    sec = max(2, min(30, int(sec_per_photo or 5)))
+    valid_paths = []
+    skipped_cloud = 0
+    for p in (img_paths or [])[:60]:
+        if not p or not os.path.isfile(p):
+            continue
+        ext = os.path.splitext(p)[1].lower()
+        if ext not in _PHOTO_TV_EXTS:
+            continue
+        if not allow_cloud and file_service.is_cloud_placeholder_or_stream(p):
+            skipped_cloud += 1
+            continue
+        valid_paths.append(p)
+
+    if not valid_paths:
+        return None, None, skipped_cloud, (423 if skipped_cloud > 0 else 404)
+
+    sig_parts = [f"ss_v2|sec={sec}"]
+    for p in valid_paths:
+        st = os.stat(p)
+        sig_parts.append(f"{os.path.abspath(p)}|{st.st_mtime_ns}|{st.st_size}")
+    key = hashlib.sha256("\n".join(sig_parts).encode("utf-8", "replace")).hexdigest()[:16]
+
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_slideshow")
+    os.makedirs(cache_dir, exist_ok=True)
+    final_mp4 = os.path.join(cache_dir, f"ss_{key}.mp4")
+    if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+        return final_mp4, key, len(valid_paths), 200
+
+    with _PHOTO_TV_LOCK_GUARD:
+        lock = _PHOTO_TV_KEY_LOCKS.get("ss_" + key)
+        if lock is None:
+            lock = threading.Lock()
+            _PHOTO_TV_KEY_LOCKS["ss_" + key] = lock
+
+    with lock:
+        if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
+            return final_mp4, key, len(valid_paths), 200
+
+        cleanup_files = []
+        tmp_mp4 = os.path.join(cache_dir, f"ss_{key}_{os.getpid()}.tmp.mp4")
+        concat_txt = os.path.join(cache_dir, f"ss_{key}_{os.getpid()}.txt")
+        cleanup_files.extend([tmp_mp4, concat_txt])
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            slide_bmps = []
+            for idx_i, p in enumerate(valid_paths):
+                try:
+                    canvas = _render_tv_photo_pil(p, max_w=1920, max_h=1080, canvas_16x9=True, rotate_deg=0)
+                    sbmp = os.path.join(cache_dir, f"slide_{key}_{os.getpid()}_{idx_i:03d}.bmp")
+                    canvas.save(sbmp, format="BMP")
+                    slide_bmps.append(sbmp)
+                    cleanup_files.append(sbmp)
+                except Exception:
+                    continue
+            if not slide_bmps:
+                return None, None, 0, 500
+
+            lines = ["ffconcat version 1.0"]
+            for bp in slide_bmps:
+                esc_bp = bp.replace("\\", "/").replace("'", "'\\''")
+                lines.append(f"file '{esc_bp}'")
+                lines.append(f"duration {sec}")
+            # FFmpeg concat demuxer benötigt das letzte Bild nochmals am Ende, damit dessen Dauer greift
+            last_bp = slide_bmps[-1].replace("\\", "/").replace("'", "'\\''")
+            lines.append(f"file '{last_bp}'")
+            with open(concat_txt, "w", encoding="utf-8") as cf:
+                cf.write("\n".join(lines) + "\n")
+
+            total_sec = len(slide_bmps) * sec
+            silent_wav = _ensure_silent_wav(cache_dir, duration_sec=2)
+            slide_title = os.path.basename(os.path.dirname(valid_paths[0])) or "Diashow"
+
+            if vcodec == "libx264":
+                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+            elif vcodec == "h264_mf":
+                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "92", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+            else:
+                video_args = ["-c:v", vcodec, "-b:v", "3000k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+
+            cmd = [
+                ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", concat_txt,
+                "-stream_loop", "-1", "-t", str(total_sec), "-i", silent_wav,
+                "-map", "0:v:0", "-map", "1:a:0",
+                *video_args,
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-c:a", acodec, "-b:a", "64k",
+                "-metadata", f"title={slide_title}",
+                "-t", str(total_sec),
+                "-movflags", "+faststart",
+                tmp_mp4,
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=flags)
+            if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
+                return None, None, 0, 500
+            os.replace(tmp_mp4, final_mp4)
+
+            try:
+                cached = [
+                    os.path.join(cache_dir, fn)
+                    for fn in os.listdir(cache_dir)
+                    if fn.startswith("ss_") and fn.endswith(".mp4") and ".tmp." not in fn
+                ]
+                if len(cached) > 5:
+                    cached.sort(key=lambda p: os.path.getmtime(p))
+                    for old_p in cached[:-5]:
+                        try:
+                            os.remove(old_p)
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+            return final_mp4, key, len(slide_bmps), 200
+        except Exception:
+            return None, None, 0, 500
+        finally:
+            for cp in cleanup_files:
+                try:
+                    if os.path.isfile(cp):
+                        os.remove(cp)
+                except Exception:
+                    pass
+
+
+@app.route("/api/dlna-photo/<path:filename>", methods=["GET"])
+def api_dlna_photo(filename=None):
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    rot = int(request.args.get("rot") or 0)
+    crop = request.args.get("crop") or ""
+    jpg_path, status = _build_dlna_photo_jpg(path, allow_cloud=allow_cloud, rotate_deg=rot, crop=crop)
+    if status == 200 and jpg_path:
+        return send_file(jpg_path, mimetype="image/jpeg", conditional=True, max_age=3600)
+    if status == 423:
+        return ("Cloud-Datei (kein automatischer Download)", 423)
+    if status == 404:
+        return abort(404, "File not found")
+    return file_preview(filename=filename)
+
+
+@app.route("/api/airplay-photo/<path:filename>", methods=["GET"])
+def api_airplay_photo(filename=None):
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    rot = int(request.args.get("rot") or 0)
+    dur = max(3, min(60, int(request.args.get("dur") or 15)))
+    crop = request.args.get("crop") or ""
+    mp4_path, status = _build_airplay_photo_mp4(path, allow_cloud=allow_cloud, rotate_deg=rot, duration_sec=dur, crop=crop)
+    if status == 200 and mp4_path:
+        return send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
+    if status == 423:
+        return ("Cloud-Datei (kein automatischer Download)", 423)
+    if status == 404:
+        return abort(404, "File not found")
+    return abort(status, "AirPlay photo stream unavailable")
+
+
+@app.route("/api/airplay-photo-prepare", methods=["GET"])
+def api_airplay_photo_prepare():
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    rot = int(request.args.get("rot") or 0)
+    dur = max(3, min(60, int(request.args.get("dur") or 15)))
+    if not path or not os.path.isfile(path):
+        return jsonify({"ok": False}), 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
+        return jsonify({"ok": False, "cloud": True}), 423
+    threading.Thread(
+        target=_build_airplay_photo_mp4,
+        args=(path, allow_cloud, rot, dur),
+        daemon=True,
+    ).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/airplay-slideshow-build", methods=["POST"])
+def api_airplay_slideshow_build():
+    data = request.get_json(silent=True) or {}
+    paths = data.get("paths") or []
+    sec = max(2, min(30, int(data.get("sec_per_photo") or 5)))
+    allow_cloud = bool(data.get("allow_cloud"))
+    mp4_path, key, count, status = _build_airplay_slideshow_mp4(paths, sec_per_photo=sec, allow_cloud=allow_cloud)
+    if status == 423:
+        return jsonify({"ok": False, "error": "Nur Cloud-Platzhalter im Ordner (bitte zuerst Bilder lokal laden)."}), 423
+    if status != 200 or not mp4_path or not key:
+        return jsonify({"ok": False, "error": "AirPlay-Diashow konnte nicht erzeugt werden."}), status
+    return jsonify({
+        "ok": True,
+        "id": key,
+        "count": count,
+        "sec_per_photo": sec,
+        "duration_sec": count * sec,
+        "stream_url": f"/api/airplay-slideshow/{key}.mp4",
+    })
+
+
+@app.route("/api/airplay-slideshow/<slide_id>.mp4", methods=["GET"])
+def api_airplay_slideshow(slide_id):
+    import re
+    import tempfile
+    if not re.fullmatch(r"[0-9a-fA-F]{8,32}", slide_id or ""):
+        return abort(404)
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_slideshow")
+    mp4_path = os.path.join(cache_dir, f"ss_{slide_id}.mp4")
+    if not os.path.isfile(mp4_path):
+        return abort(404)
+    return send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
+
+
+# ============================================================================
 # DLNA / UPnP TV-CAST (PC -> Samsung Neo QLED & DLNA MediaRenderer im LAN)
 # ============================================================================
 _DLNA_CACHE = {"ts": 0.0, "devices": {}}
@@ -3533,10 +4213,14 @@ def api_dlna_play():
         ".vob": "video/mpeg", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".3gp": "video/3gpp",
     }
     is_video = ext in video_mimes
+    is_image = ext in _PHOTO_TV_EXTS
+    rotate_deg = int(data.get("rotate_deg") or 0) % 360
+    crop_param = str(data.get("crop") or "").strip()
+    skip_stop = bool(data.get("skip_stop"))
 
     # Google Cast (z. B. Samsung Q-Series Soundbar): Original-Audio direkt ohne Transcoding!
     if dev.get("protocol") == "cast":
-        if is_video:
+        if is_video or is_image:
             return jsonify({"ok": False, "error": "Dieses Gerät ist ein reiner Audio-Lautsprecher – bitte den TV (z. B. 65\" Neo QLED) wählen."}), 400
         audio_mimes = {
             ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
@@ -3555,7 +4239,22 @@ def api_dlna_play():
         except Exception as e:
             return jsonify({"ok": False, "error": f"Soundbar-Cast fehlgeschlagen: {e}"}), 502
 
-    if is_video:
+    upnp_class = "object.item.videoItem"
+    proto_extra = "DLNA.ORG_OP=01;DLNA.ORG_CI=0"
+    if is_image:
+        jpg_path, status = _build_dlna_photo_jpg(path, allow_cloud=allow_cloud, rotate_deg=rotate_deg, crop=crop_param)
+        if status == 423:
+            return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+        if status != 200 or not jpg_path:
+            return jsonify({"ok": False, "error": "Foto konnte nicht für den TV aufbereitet werden"}), 500
+        safe_fn = urllib.parse.quote(clean_title + ".jpg")
+        _, crop_norm = _parse_photo_crop(crop_param)
+        crop_q = f"&crop={urllib.parse.quote(crop_norm)}" if crop_norm else ""
+        stream_url = f"http://{local_ip}:5005/api/dlna-photo/{safe_fn}?path={q_path}{cloud_q}&rot={rotate_deg}{crop_q}"
+        vid_mime = "image/jpeg"
+        upnp_class = "object.item.imageItem.photo"
+        proto_extra = "DLNA.ORG_PN=JPEG_LRG;DLNA.ORG_OP=01;DLNA.ORG_CI=0"
+    elif is_video:
         if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
             return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
         raw_fn = urllib.parse.quote(os.path.basename(path))
@@ -3579,13 +4278,14 @@ def api_dlna_play():
         'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
         '<item id="0" parentID="-1" restricted="1">'
         f"<dc:title>{xml_escape(clean_title)}</dc:title>"
-        "<upnp:class>object.item.videoItem</upnp:class>"
-        f'<res protocolInfo="http-get:*:{vid_mime}:DLNA.ORG_OP=01;DLNA.ORG_CI=0">{xml_escape(stream_url)}</res>'
+        f"<upnp:class>{upnp_class}</upnp:class>"
+        f'<res protocolInfo="http-get:*:{vid_mime}:{proto_extra}">{xml_escape(stream_url)}</res>'
         "</item>"
         "</DIDL-Lite>"
     )
 
-    _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.5)
+    if not (is_image and skip_stop):
+        _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.5)
     ok_uri, res_uri = _dlna_soap_call(
         dev["av_control"],
         dev["av_type"],
@@ -3607,7 +4307,7 @@ def api_dlna_play():
     if not ok_play:
         return jsonify({"ok": False, "error": f"Play fehlgeschlagen: {res_play}"}), 502
 
-    if seek_sec > 2.0:
+    if not is_image and seek_sec > 2.0:
         time.sleep(0.45)
         _dlna_soap_call(
             dev["av_control"],
@@ -5286,6 +5986,201 @@ def api_browse_folder():
         chosen = file_service.browse_folder_dialog(initial_dir)
 
     return jsonify({"success": bool(chosen), "path": chosen})
+
+
+_SUBDIR_SKIP_NAMES = {
+    "$recycle.bin",
+    "system volume information",
+    "recovery",
+    "config.msi",
+    "msocache",
+    "$windows.~bt",
+    "$windows.~ws",
+    "perflogs",
+    "windowsapps",
+    "programdata",
+}
+
+
+def _build_dir_breadcrumbs(abs_path: str) -> list:
+    norm = os.path.normpath(abs_path)
+    drive, rest = os.path.splitdrive(norm)
+    crumbs = []
+    if drive:
+        root = drive + os.sep
+        crumbs.append({"name": drive, "path": root})
+        cur = root
+        for part in [p for p in rest.strip("\\/").split(os.sep) if p]:
+            cur = os.path.join(cur, part)
+            crumbs.append({"name": part, "path": cur})
+    else:
+        crumbs.append({"name": norm, "path": norm})
+    return crumbs
+
+
+def _collect_quick_folder_targets() -> list:
+    targets = []
+    seen = set()
+
+    def _add(name: str, path: str, icon: str = "folder", group: str = "quick"):
+        if not path:
+            return
+        try:
+            abs_p = os.path.normpath(os.path.abspath(path))
+        except Exception:
+            return
+        key = os.path.normcase(abs_p)
+        if key in seen or not os.path.isdir(abs_p):
+            return
+        seen.add(key)
+        targets.append({"name": name, "path": abs_p, "icon": icon, "group": group})
+
+    # 1. Lokale Laufwerke (C:, D:, G:, ...) ganz zuoberst!
+    all_locs = file_service.get_system_locations() or []
+    for drv in sorted(file_service.get_all_local_drives() or [], key=lambda x: str(x).upper()):
+        lbl = f"Festplatte ({drv[:2]})" if str(drv).upper().startswith("C:") else f"Laufwerk ({drv[:2]})"
+        _add(lbl, drv, "hard-drive", "drive")
+    for loc in all_locs:
+        if isinstance(loc, dict) and loc.get("exists") and loc.get("icon") == "hard-drive" and loc.get("path"):
+            _add(loc.get("name") or loc["path"], loc["path"], "hard-drive", "drive")
+
+    # 2. USB-Sticks direkt danach
+    usb_dir = file_service.find_usb_stick_data_dir()
+    if usb_dir:
+        _add(f"USB_Stick ({usb_dir[:2]})", usb_dir, "usb", "usb")
+    for drv in (file_service.list_usb_drives() or []):
+        if isinstance(drv, dict) and drv.get("path"):
+            _add(drv.get("name") or drv["path"], drv["path"], "usb", "usb")
+
+    # 3. Cloud-Ordner (OneDrive, iCloud, Google Drive)
+    for loc in all_locs:
+        if isinstance(loc, dict) and loc.get("exists") and loc.get("path") and loc.get("icon") in ("cloud", "google-drive", "arrows-rotate", "building"):
+            _add(loc.get("name") or loc["path"], loc["path"], loc.get("icon") or "cloud", "cloud")
+
+    # 4. Gespeicherte Favoriten
+    for fav in (file_service.get_saved_paths() or []):
+        if isinstance(fav, dict) and fav.get("path"):
+            _add(fav.get("name") or os.path.basename(fav["path"]), fav["path"], "star", "fav")
+
+    # 5. Übrige Standard-Ordner (Dokumente, Downloads, Desktop, Bilder)
+    for loc in all_locs:
+        if isinstance(loc, dict) and loc.get("exists") and loc.get("path") and loc.get("icon") not in ("hard-drive", "cloud", "google-drive", "arrows-rotate", "building"):
+            _add(loc.get("name") or loc["path"], loc["path"], loc.get("icon") or "folder", "loc")
+
+    return targets
+
+
+@app.route("/api/list-subdirs", methods=["POST"])
+def api_list_subdirs():
+    """Listet Schnellziele oder Unterordner eines PC-Pfads (cloud-sicher, ohne Dateiinhalte zu laden)."""
+    data = request.get_json(silent=True) or {}
+    raw_path = (data.get("path") or "").strip()
+    quick = _collect_quick_folder_targets()
+
+    if not raw_path:
+        return jsonify({
+            "success": True,
+            "is_root": True,
+            "current": "",
+            "parent": "",
+            "breadcrumbs": [],
+            "dirs": [],
+            "quick_targets": quick,
+        })
+
+    resolved = file_service.resolve_german_alias_path(raw_path)
+    abs_path = os.path.normpath(os.path.abspath(resolved))
+    if not os.path.isdir(abs_path):
+        return jsonify({
+            "success": False,
+            "error": f"Ordner nicht gefunden: {abs_path}",
+            "quick_targets": quick,
+        }), 400
+
+    dirs = []
+    try:
+        with os.scandir(abs_path) as it:
+            for entry in it:
+                try:
+                    name = entry.name
+                    if not name or name.startswith(".") or name.lower() in _SUBDIR_SKIP_NAMES:
+                        continue
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    dirs.append({
+                        "name": name,
+                        "path": os.path.normpath(entry.path),
+                    })
+                except OSError:
+                    continue
+    except OSError as exc:
+        return jsonify({
+            "success": False,
+            "error": f"Ordner kann nicht gelesen werden: {exc}",
+            "quick_targets": quick,
+        }), 400
+
+    dirs.sort(key=lambda d: d["name"].lower())
+    truncated = len(dirs) > 400
+    if truncated:
+        dirs = dirs[:400]
+
+    parent = os.path.dirname(abs_path.rstrip("\\/"))
+    if os.path.normcase(parent) == os.path.normcase(abs_path):
+        parent = ""
+    elif parent and len(parent) == 2 and parent[1] == ":":
+        parent = parent + os.sep
+
+    return jsonify({
+        "success": True,
+        "is_root": False,
+        "current": abs_path,
+        "parent": parent,
+        "breadcrumbs": _build_dir_breadcrumbs(abs_path),
+        "dirs": dirs,
+        "truncated": truncated,
+        "quick_targets": quick,
+    })
+
+
+@app.route("/api/create-subdir", methods=["POST"])
+def api_create_subdir():
+    """Legt einen neuen Unterordner im gewählten Zielverzeichnis an."""
+    data = request.get_json(silent=True) or {}
+    raw_parent = (data.get("parent") or "").strip()
+    raw_name = (data.get("name") or "").strip()
+    if not raw_parent:
+        return jsonify({"success": False, "error": "Bitte zuerst einen übergeordneten Ordner wählen."}), 400
+    if not raw_name:
+        return jsonify({"success": False, "error": "Bitte einen Ordnernamen eingeben."}), 400
+    if raw_name in (".", "..") or any(ch in raw_name for ch in '<>:"/\\|?*'):
+        return jsonify({"success": False, "error": "Ungültige Zeichen im Ordnernamen (keine / \\ : * ? \" < > |)."}), 400
+
+    parent_abs = os.path.normpath(os.path.abspath(file_service.resolve_german_alias_path(raw_parent)))
+    if not os.path.isdir(parent_abs):
+        return jsonify({"success": False, "error": f"Übergeordneter Ordner existiert nicht: {parent_abs}"}), 400
+
+    clean_name = raw_name.rstrip(" .")
+    if not clean_name:
+        return jsonify({"success": False, "error": "Ungültiger Ordnername."}), 400
+
+    target_abs = os.path.normpath(os.path.join(parent_abs, clean_name))
+    try:
+        if os.path.commonpath([parent_abs, target_abs]) != parent_abs:
+            return jsonify({"success": False, "error": "Ungültiger Zielpfad."}), 400
+    except ValueError:
+        return jsonify({"success": False, "error": "Ungültiger Zielpfad."}), 400
+
+    try:
+        os.makedirs(target_abs, exist_ok=True)
+    except OSError as exc:
+        return jsonify({"success": False, "error": f"Ordner konnte nicht erstellt werden: {exc}"}), 400
+
+    return jsonify({
+        "success": True,
+        "path": target_abs,
+        "name": clean_name,
+    })
 
 
 @app.route("/api/copy-or-move-files", methods=["POST"])

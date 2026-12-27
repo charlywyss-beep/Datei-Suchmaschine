@@ -533,12 +533,16 @@ function updateStickyHeaderPositions() {
   }
 }
 
+function _dsmUseCompactActionMenu() {
+  return window.innerWidth <= 768;
+}
+
 let _lastRenderedColSig = '';
 window.addEventListener('resize', () => {
   updateStickyHeaderPositions();
   if (state.viewMode === 'table' && state.currentFiles && state.currentFiles.length > 0) {
     const nextSig = (typeof _getEffectiveDisplayColumnOrder === 'function')
-      ? _getEffectiveDisplayColumnOrder().join(',')
+      ? (_getEffectiveDisplayColumnOrder().join(',') + (_dsmUseCompactActionMenu() ? '|mobact' : '|deskact'))
       : '';
     if (nextSig && nextSig !== _lastRenderedColSig) {
       renderResults();
@@ -574,10 +578,24 @@ async function initSystemInfo() {
     state.httpsEnabled = Boolean(data.https_enabled);
     state.httpsUrl = data.https_url || '';
     state.mobileSetupUrl = data.mobile_setup_url || '';
-    const httpsSetupBtn = document.getElementById('btn-remote-https-setup');
-    if (httpsSetupBtn) {
-      const showHttpsSetup = isRemoteClient() && !window.isSecureContext && state.httpsEnabled;
-      httpsSetupBtn.classList.toggle('hidden', !showHttpsSetup);
+    const settingsHttpsCard = document.getElementById('settings-https-card');
+    if (settingsHttpsCard) {
+      settingsHttpsCard.classList.toggle('hidden', !state.httpsEnabled);
+      const badge = document.getElementById('settings-https-status-badge');
+      const urlLbl = document.getElementById('settings-https-url-label');
+      const setupBtn = document.getElementById('btn-settings-https-setup');
+      if (urlLbl) urlLbl.textContent = state.httpsUrl || '';
+      if (badge) {
+        if (window.location.protocol === 'https:') {
+          badge.textContent = 'Aktiv (HTTPS)';
+          badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          if (setupBtn && setupBtn.querySelector('span')) setupBtn.querySelector('span').textContent = 'HTTPS-Anleitung anzeigen';
+        } else {
+          badge.textContent = 'Aktuell HTTP';
+          badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35';
+          if (setupBtn && setupBtn.querySelector('span')) setupBtn.querySelector('span').textContent = 'HTTPS einrichten / aktivieren';
+        }
+      }
     }
     state.emailClient = data.email_client || 'thunderbird';
     state.usbStickDir = data.usb_stick_dir || '';
@@ -2869,7 +2887,15 @@ function _renderFileCellByKey(key, file, ctx) {
     }
     case 'actions': {
       const remote = isRemoteClient();
-      const compactMob = window.innerWidth <= 640;
+      const compactMob = _dsmUseCompactActionMenu();
+      if (compactMob && ctx.rowKey) {
+        return `
+          <td class="py-1.5 px-1.5 text-center action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+            <button type="button" onclick="dsmOpenRowActionSheet('${ctx.rowKey}')" class="dsm-row-menu-btn" title="Aktionen anzeigen" aria-label="Aktionen für ${escapeHtml(file.name)} öffnen">
+              <i class="fa-solid fa-ellipsis"></i>
+            </button>
+          </td>`;
+      }
       const playActionCall = file.is_dir
         ? (remote ? `dsmOpenTypeFolderInApp('${escPath}')` : `dsmPlayFolderOrOpen('${escPath}')`)
         : (_dsmIsAudioFile(file) ? `dsmPlaySingleAudioFile('${escPath}')` : `openFile('${escPath}')`);
@@ -2881,16 +2907,13 @@ function _renderFileCellByKey(key, file, ctx) {
       const playIconCls = (remote && !file.is_dir && !_dsmIsAudioFile(file))
         ? 'fa-solid fa-up-right-from-square text-xs'
         : 'fa-solid fa-play text-xs';
-      if (remote || compactMob) {
+      if (remote) {
         const dlBtn = !file.is_dir
           ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
           : '';
-        // Auf schmalem Handy (<=640px) öffnet Tippen auf die Zeile direkt die Vorschau -> spart 30px Platz für längere Dateinamen!
         const folderInAppBtn = file.is_dir
           ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
-          : (compactMob
-              ? ''
-              : `<button onclick="state.activePreviewPath='${escPath}'; togglePreviewPane(true); loadPreviewPaneForPath('${escPath}');" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/15 transition" title="Vorschau anzeigen"><i class="fa-regular fa-eye text-xs"></i></button>`);
+          : `<button onclick="state.activePreviewPath='${escPath}'; togglePreviewPane(true); loadPreviewPaneForPath('${escPath}');" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/15 transition" title="Vorschau anzeigen"><i class="fa-regular fa-eye text-xs"></i></button>`;
         return `
           <td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="flex items-center justify-end gap-0.5">
@@ -2961,15 +2984,20 @@ function renderResults() {
     tbody.innerHTML = '';
 
     const order = _getEffectiveDisplayColumnOrder();
-    _lastRenderedColSig = order.join(',');
+    const useCompactAct = _dsmUseCompactActionMenu();
+    _lastRenderedColSig = order.join(',') + (useCompactAct ? '|mobact' : '|deskact');
+    window._dsmRowActionData = new Map();
 
-    displayList.forEach((file) => {
+    displayList.forEach((file, rowIdx) => {
       if (file._isVirtualFolder) {
         const row = document.createElement('tr');
         row.className = 'result-row dsm-folder-row transition cursor-pointer select-none';
         row.onclick = () => dsmNavigateToDir(file.path);
         const escDir = escapeJs(file.path);
         const hasAudio = Boolean(file._hasDirectAudio || file._hasSubAudio);
+        const hasVideo = Boolean(file._hasDirectVideo || file._hasSubVideo);
+        const hasImage = Boolean(file._hasDirectImage || file._hasSubImage);
+        const hasPlayableMedia = hasAudio || hasVideo || hasImage;
         const fallbackIconHtml = file._fallbackGif
           ? `<img class=\\'dsm-folder-thumb is-gif\\' src=\\'${file._fallbackGif}\\' alt=\\'\\'>`
           : `<i class=\\'fa-solid fa-folder text-amber-400 text-lg\\'></i>`;
@@ -2978,13 +3006,21 @@ function renderResults() {
           : (file._fallbackGif
               ? `<img class="dsm-folder-thumb is-gif" src="${file._fallbackGif}" alt="" loading="lazy">`
               : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
-        const playBtnHtml = hasAudio
-          ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="Dieses Album / diesen Ordner abspielen"><i class="fa-solid fa-play text-xs"></i></button>`
+        const playBtnTitle = hasAudio
+          ? 'Dieses Album / diesen Ordner abspielen'
+          : (hasVideo ? 'Videos in diesem Ordner abspielen' : 'Bilder in diesem Ordner abspielen');
+        const playBtnHtml = hasPlayableMedia
+          ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="${playBtnTitle}"><i class="fa-solid fa-play text-xs"></i></button>`
           : '';
         const rowOffSaved = Boolean(isRemoteClient() && hasAudio && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(file.path));
         const offlineRowBtnHtml = (isRemoteClient() && hasAudio)
           ? `<button onclick="dsmHandleBannerOfflineBtn('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${rowOffSaved ? 'text-emerald-400 hover:bg-emerald-500/20' : 'text-sky-400 hover:text-sky-300 hover:bg-sky-500/20'} transition" title="${rowOffSaved ? 'Offline bereit (tippen zum Öffnen)' : 'Album offline speichern'}"><i class="fa-solid ${rowOffSaved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} text-xs"></i></button>`
           : '';
+        const winExpBtnHtml = !isRemoteClient()
+          ? `<button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>`
+          : '';
+        const rowKey = `vf_${rowIdx}`;
+        window._dsmRowActionData.set(rowKey, { kind: 'vfolder', file, hasAudio, hasVideo, hasImage, hasPlayableMedia, rowOffSaved, thumbHtml });
         const folderCells = order.map(k => {
           switch (k) {
             case 'name':
@@ -3004,12 +3040,19 @@ function renderResults() {
             case 'folder':
               return `<td class="py-1.5 px-3 text-slate-400 font-mono text-[11px] truncate">${escapeHtml(toGermanDisplayPath(file.folder || ''))}</td>`;
             case 'actions':
+              if (useCompactAct) {
+                return `<td class="py-1.5 px-1.5 text-center action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+                  <button type="button" onclick="dsmOpenRowActionSheet('${rowKey}')" class="dsm-row-menu-btn" title="Aktionen anzeigen" aria-label="Aktionen für ${escapeHtml(file.name)} öffnen">
+                    <i class="fa-solid fa-ellipsis"></i>
+                  </button>
+                </td>`;
+              }
               return `<td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-end gap-0.5">
                   ${offlineRowBtnHtml}
                   ${playBtnHtml}
                   <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
-                  <button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>
+                  ${winExpBtnHtml}
                 </div>
               </td>`;
             default:
@@ -3059,7 +3102,10 @@ function renderResults() {
         dupCellHtml = `<span class="text-sky-500 font-medium whitespace-nowrap"><i class="fa-solid fa-cloud mr-1 text-[10px]"></i>Cloud</span>`;
       }
 
+      const rowKey = `fi_${rowIdx}`;
+      window._dsmRowActionData.set(rowKey, { kind: 'file', file, fileIcon });
       const ctx = {
+        rowKey,
         escPath: escapeJs(file.path),
         fileIcon,
         cloudTag,
@@ -3430,9 +3476,13 @@ function updateSelectedCounter() {
     sevenBadge.classList.toggle('hidden', count === 0);
   }
   const tfBadge = document.getElementById('badge-target-folder-count');
+  const tfBtn = document.getElementById('btn-choose-target-folder');
   if (tfBadge) {
     tfBadge.textContent = count;
     tfBadge.classList.toggle('hidden', count === 0);
+  }
+  if (tfBtn) {
+    tfBtn.classList.toggle('dsm-has-selection', count > 0);
   }
   const deleteBtn = document.getElementById('btn-delete-selected');
   const deleteCountEl = document.getElementById('delete-selected-count');
@@ -5939,6 +5989,8 @@ function togglePreviewPane(forceState = null, skipAutoLoad = false) {
   const btn = document.getElementById('btn-toggle-preview');
   if (!next) {
     if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
+    if (typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
+    if (typeof _dsmRestorePageTitle === 'function') _dsmRestorePageTitle();
     // Musik bewusst NICHT stoppen: läuft beim Zurückgehen in die Kachel-/Listenansicht im Hintergrund & Mini-Player weiter!
     if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
     if (pane) {
@@ -6197,7 +6249,10 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   const isAudNow = !isDirNow && ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(extLow);
   const isVidNow = !isDirNow && ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v', 'flv', 'mpg', 'mpeg', 'vob', 'ts', 'm2ts', '3gp'].includes(extLow);
   const paneElAudio = document.getElementById('preview-pane');
-  if (paneElAudio) paneElAudio.classList.toggle('is-audio-preview', isAudNow);
+  if (paneElAudio) {
+    paneElAudio.classList.toggle('is-audio-preview', isAudNow);
+    paneElAudio.classList.toggle('is-image-preview', isImgNow);
+  }
   if (!isAudNow) {
     const plBox = document.getElementById('dsm-mp-playlist');
     if (plBox) plBox.classList.add('hidden');
@@ -6207,6 +6262,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   if (coverSearchBtn) coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
 
   if (!isImgNow && typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
+  if (!isImgNow && typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
   if (!isAudNow && typeof dsmMusicStop === 'function') dsmMusicStop();
   if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
 
@@ -6401,8 +6457,382 @@ function escapeHtml(str) {
 }
 
 // ==========================================
-// SPEICHER-ORDNER WÄHLEN & DATEIEN KOPIEREN / VERSCHIEBEN
+// DATEIEN KOPIEREN / VERSCHIEBEN + EINGEBAUTER PC-ORDNER-BROWSER
 // ==========================================
+const DSM_RECENT_COPY_TARGETS_KEY = 'dsm_recent_copy_targets_v1';
+
+function _tfReadRecentTargets() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(DSM_RECENT_COPY_TARGETS_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && x.trim()) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function _tfRememberRecentTarget(dirPath) {
+  const clean = String(dirPath || '').trim().replace(/[\\/]+$/, (m, off, s) => (off <= 2 ? m : ''));
+  if (!clean) return;
+  const cur = _tfReadRecentTargets().filter(p => p.toLowerCase() !== clean.toLowerCase());
+  cur.unshift(clean);
+  try {
+    localStorage.setItem(DSM_RECENT_COPY_TARGETS_KEY, JSON.stringify(cur.slice(0, 4)));
+  } catch (_) {}
+}
+
+function _tfAnalyzeSelection(targetPaths) {
+  const fileMap = new Map();
+  (state.currentFiles || []).forEach(f => { if (f && f.path) fileMap.set(f.path, f); });
+  (state.allRawFiles || []).forEach(f => { if (f && f.path && !fileMap.has(f.path)) fileMap.set(f.path, f); });
+
+  let totalBytes = 0;
+  let dirCount = 0;
+  let fileCount = 0;
+  const parentDirs = new Set();
+  const names = [];
+
+  (targetPaths || []).forEach(p => {
+    const f = fileMap.get(p);
+    const isDir = Boolean(f && f.is_dir);
+    if (isDir) dirCount++; else fileCount++;
+    totalBytes += Number(f && f.size ? f.size : 0) || 0;
+    const baseName = (f && f.name) ? f.name : (String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p);
+    names.push(baseName);
+    const norm = String(p).replace(/[\\/]+$/, '');
+    const sepIdx = Math.max(norm.lastIndexOf('\\'), norm.lastIndexOf('/'));
+    if (sepIdx > 0) {
+      let par = norm.slice(0, sepIdx);
+      if (/^[A-Za-z]:$/.test(par)) par += '\\';
+      parentDirs.add(par);
+    }
+  });
+
+  const singleSourceDir = parentDirs.size === 1 ? Array.from(parentDirs)[0] : '';
+  const singleSourceName = singleSourceDir
+    ? (singleSourceDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '')
+    : '';
+  const canKeepSrcSub = Boolean(singleSourceName && !/^[A-Za-z]:$/.test(singleSourceName) && dirCount === 0 && fileCount >= 1);
+
+  return {
+    totalCount: (targetPaths || []).length,
+    fileCount,
+    dirCount,
+    totalBytes,
+    parentDirs: Array.from(parentDirs),
+    singleSourceDir,
+    singleSourceName,
+    canKeepSrcSub,
+    names,
+  };
+}
+
+function _tfResolveFinalTargetDir() {
+  const rawBase = (document.getElementById('target-folder-modal-path')?.value || '').trim();
+  if (!rawBase) return '';
+  const keepChk = document.getElementById('target-folder-keep-src-sub');
+  const meta = state.targetModalMeta;
+  let dest = rawBase;
+  if (keepChk && keepChk.checked && meta && meta.canKeepSrcSub && meta.singleSourceName) {
+    const trimmed = rawBase.replace(/[\\/]+$/, '');
+    const baseLeaf = trimmed.split(/[\\/]/).pop() || '';
+    if (baseLeaf.toLowerCase() !== meta.singleSourceName.toLowerCase()) {
+      dest = (trimmed.endsWith(':') ? `${trimmed}\\` : `${trimmed}\\`) + meta.singleSourceName;
+    }
+  }
+  return dest;
+}
+
+function tfUpdateLivePreview() {
+  const headlineEl = document.getElementById('tf-preview-headline');
+  const destEl = document.getElementById('tf-preview-dest');
+  const confirmBtn = document.getElementById('btn-tf-confirm');
+  const mode = state.targetModalMode || 'copy';
+  const meta = state.targetModalMeta || { totalCount: 0, totalBytes: 0, fileCount: 0, dirCount: 0 };
+  const rawBase = (document.getElementById('target-folder-modal-path')?.value || '').trim();
+  const finalDest = _tfResolveFinalTargetDir();
+  const useSevenSub = Boolean(document.getElementById('target-folder-use-sub')?.checked);
+
+  const whatStr = meta.dirCount > 0 && meta.fileCount === 0
+    ? `${meta.dirCount} Ordner`
+    : (meta.dirCount > 0
+      ? `${meta.fileCount} Dateien & ${meta.dirCount} Ordner`
+      : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'}`);
+  const sizeStr = meta.totalBytes > 0 ? ` (${_fmtTransferBytes(meta.totalBytes)})` : '';
+
+  if (mode === 'assign') {
+    if (headlineEl) headlineEl.textContent = `Zielordner in Tabelle merken (${whatStr})`;
+    if (destEl) destEl.textContent = rawBase ? `→ ${rawBase}` : 'Unten eine 7-Ordner-Kategorie oder einen Pfad wählen.';
+    if (confirmBtn) confirmBtn.disabled = !rawBase;
+    return;
+  }
+
+  const verb = mode === 'move' ? 'Verschiebe' : 'Kopiere';
+  if (headlineEl) headlineEl.textContent = `${verb} ${whatStr}${sizeStr}`;
+
+  if (!finalDest) {
+    if (destEl) destEl.textContent = 'Bitte oben ein Schnellziel oder einen Zielordner antippen.';
+    if (confirmBtn) confirmBtn.disabled = true;
+  } else {
+    let suffix = useSevenSub ? '\\<7-Ordner-Kategorie>' : '';
+    const normFinal = finalDest.replace(/[\\/]+$/, '').toLowerCase();
+    const normSrc = (meta.singleSourceDir || '').replace(/[\\/]+$/, '').toLowerCase();
+    const sameNote = (normSrc && normFinal === normSrc) ? '  (Hinweis: gleicher Ordner wie Quelle)' : '';
+    if (destEl) destEl.textContent = `→ ${finalDest}${suffix}${sameNote}`;
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+
+  // Aktiven Schnellziel-Chip markieren
+  const normBase = rawBase.replace(/[\\/]+$/, '').toLowerCase();
+  document.querySelectorAll('#tf-quick-targets .dsm-tf-quick-pill').forEach(btn => {
+    const bp = String(btn.dataset.tfPath || '').replace(/[\\/]+$/, '').toLowerCase();
+    btn.classList.toggle('is-active', Boolean(normBase && bp && normBase === bp));
+  });
+}
+
+function tfRenderQuickTargets(quickList) {
+  const wrap = document.getElementById('tf-quick-targets');
+  if (!wrap) return;
+  const items = [];
+  const seen = new Set();
+  const addItem = (name, path, icon, isRecent = false) => {
+    if (!path) return;
+    const key = String(path).replace(/[\\/]+$/, '').toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({ name, path, icon, isRecent });
+  };
+
+  // 1. Laufwerke (C:, D:, G:, ...) ganz zuoberst!
+  (quickList || []).forEach(q => {
+    if (q && q.path && q.group === 'drive') {
+      addItem(q.name, q.path, q.icon || 'hard-drive');
+    }
+  });
+
+  // 2. USB-Stick
+  if (state.usbStickDir) {
+    addItem(`USB_Stick (${state.usbStickDir.slice(0, 2)})`, state.usbStickDir, 'usb');
+  }
+  (quickList || []).forEach(q => {
+    if (q && q.path && q.group === 'usb') {
+      addItem(q.name, q.path, q.icon || 'usb');
+    }
+  });
+
+  // 3. Zuletzt genutzte Ziele
+  _tfReadRecentTargets().forEach(p => {
+    const leaf = p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+    addItem(`Zuletzt: ${leaf}`, p, 'clock-rotate-left', true);
+  });
+
+  // 4. Cloud-Ordner, Favoriten & Standard-Ordner
+  (quickList || []).forEach(q => {
+    if (!q || !q.path || q.group === 'drive' || q.group === 'usb') return;
+    if (q.group === 'cloud' || q.group === 'fav' || /onedrive|desktop|dokument|download|bilder|music|musik/i.test(q.name || '')) {
+      addItem(q.name, q.path, q.icon || 'folder');
+    }
+  });
+
+  const faFor = (ic) => {
+    if (ic === 'clock-rotate-left') return 'fa-solid fa-clock-rotate-left text-blue-400';
+    if (ic === 'star') return 'fa-solid fa-star text-amber-400';
+    if (ic === 'usb') return 'fa-brands fa-usb text-emerald-400';
+    if (ic === 'cloud') return 'fa-solid fa-cloud text-sky-400';
+    if (ic === 'hard-drive') return 'fa-solid fa-hard-drive text-blue-400';
+    return 'fa-solid fa-folder text-amber-400';
+  };
+
+  wrap.innerHTML = items.slice(0, 14).map(it => `
+    <button type="button" data-tf-path="${escapeHtml(it.path)}" onclick="tfPickQuickTarget('${escapeJs(it.path)}')" class="dsm-tf-quick-pill" title="${escapeHtml(it.path)}">
+      <i class="${faFor(it.icon)} text-[11px] shrink-0"></i>
+      <span class="truncate max-w-[165px]">${escapeHtml(it.name)}</span>
+    </button>
+  `).join('');
+  tfUpdateLivePreview();
+}
+
+function tfPickQuickTarget(dirPath) {
+  const pathInput = document.getElementById('target-folder-modal-path');
+  if (pathInput) pathInput.value = dirPath;
+  tfUpdateLivePreview();
+  const browser = document.getElementById('tf-folder-browser');
+  if (browser && !browser.classList.contains('hidden')) {
+    tfLoadSubdirs(dirPath);
+  }
+}
+
+function tfToggleFolderBrowser(forceOpen = null) {
+  const browser = document.getElementById('tf-folder-browser');
+  if (!browser) return;
+  const open = forceOpen === null ? browser.classList.contains('hidden') : Boolean(forceOpen);
+  browser.classList.toggle('hidden', !open);
+  if (open) {
+    const curVal = (document.getElementById('target-folder-modal-path')?.value || '').trim();
+    tfLoadSubdirs(curVal || '');
+  }
+}
+
+async function tfLoadSubdirs(dirPath = '') {
+  const listEl = document.getElementById('tf-fb-list');
+  const crumbsEl = document.getElementById('tf-fb-crumbs');
+  const upBtn = document.getElementById('btn-tf-fb-up');
+  const newBtn = document.getElementById('btn-tf-new-folder');
+  if (listEl) {
+    listEl.innerHTML = '<div class="px-3 py-4 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade PC-Ordner…</div>';
+  }
+  try {
+    const res = await fetch('/api/list-subdirs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: dirPath })
+    });
+    const d = await res.json();
+    if (Array.isArray(d.quick_targets) && d.quick_targets.length > 0) {
+      state.tfQuickTargets = d.quick_targets;
+      tfRenderQuickTargets(d.quick_targets);
+    }
+    if (!d.success) {
+      if (dirPath) {
+        // Ungültiger Pfad -> sauber auf Startansicht fallen
+        return tfLoadSubdirs('');
+      }
+      if (listEl) listEl.innerHTML = `<div class="px-3 py-3 text-xs text-rose-400">${escapeHtml(d.error || 'Ordner konnte nicht geladen werden.')}</div>`;
+      return;
+    }
+
+    state.tfBrowserCurrent = d.current || '';
+    state.tfBrowserParent = d.parent || '';
+    if (upBtn) upBtn.disabled = Boolean(d.is_root);
+    if (newBtn) newBtn.classList.toggle('hidden', Boolean(d.is_root));
+    if (d.is_root) tfToggleNewFolderRow(false);
+
+    if (crumbsEl) {
+      if (d.is_root) {
+        crumbsEl.innerHTML = '<span class="text-[11px] font-semibold text-slate-400 px-1">Laufwerke &amp; Schnellziele</span>';
+      } else {
+        const crumbs = d.breadcrumbs || [];
+        crumbsEl.innerHTML = crumbs.map((c, idx) => `
+          ${idx > 0 ? '<span class="text-slate-500 text-[10px]">›</span>' : ''}
+          <button type="button" onclick="tfSelectAndBrowse('${escapeJs(c.path)}')" class="dsm-tf-fb-crumb ${idx === crumbs.length - 1 ? 'is-last' : ''}" title="${escapeHtml(c.path)}">${escapeHtml(c.name)}</button>
+        `).join('');
+        crumbsEl.scrollLeft = crumbsEl.scrollWidth;
+      }
+    }
+
+    if (!listEl) return;
+    if (d.is_root) {
+      const q = d.quick_targets || [];
+      if (q.length === 0) {
+        listEl.innerHTML = '<div class="px-3 py-3 text-xs text-slate-400">Keine Laufwerke gefunden.</div>';
+        return;
+      }
+      listEl.innerHTML = q.map(it => {
+        const ic = it.icon === 'hard-drive' ? 'fa-solid fa-hard-drive text-blue-400'
+          : (it.icon === 'star' ? 'fa-solid fa-star text-amber-400'
+            : (it.icon === 'cloud' ? 'fa-solid fa-cloud text-sky-400' : 'fa-solid fa-folder text-amber-400'));
+        return `
+          <button type="button" onclick="tfSelectAndBrowse('${escapeJs(it.path)}')" class="dsm-tf-fb-row">
+            <i class="${ic} shrink-0"></i>
+            <span class="flex-1 min-w-0 truncate">${escapeHtml(it.name)}</span>
+            <span class="text-[10px] font-mono text-slate-400 hidden sm:inline truncate max-w-[180px]">${escapeHtml(it.path)}</span>
+            <i class="fa-solid fa-chevron-right text-[10px] text-slate-500 shrink-0"></i>
+          </button>
+        `;
+      }).join('');
+      return;
+    }
+
+    const dirs = d.dirs || [];
+    if (dirs.length === 0) {
+      listEl.innerHTML = '<div class="px-3 py-3 text-xs text-slate-400">Keine weiteren Unterordner — dieser Ordner ist bereits als Ziel ausgewählt.</div>';
+      return;
+    }
+    listEl.innerHTML = dirs.map(dir => `
+      <button type="button" onclick="tfSelectAndBrowse('${escapeJs(dir.path)}')" class="dsm-tf-fb-row">
+        <i class="fa-solid fa-folder text-amber-400 shrink-0"></i>
+        <span class="flex-1 min-w-0 truncate">${escapeHtml(dir.name)}</span>
+        <i class="fa-solid fa-chevron-right text-[10px] text-slate-500 shrink-0"></i>
+      </button>
+    `).join('');
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div class="px-3 py-3 text-xs text-rose-400">Fehler beim Laden: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function tfSelectAndBrowse(dirPath) {
+  const pathInput = document.getElementById('target-folder-modal-path');
+  if (pathInput) pathInput.value = dirPath;
+  tfUpdateLivePreview();
+  tfLoadSubdirs(dirPath);
+}
+
+function tfFolderUp() {
+  if (!state.tfBrowserCurrent) return;
+  const par = state.tfBrowserParent || '';
+  if (par) {
+    tfSelectAndBrowse(par);
+  } else {
+    tfLoadSubdirs('');
+  }
+}
+
+function tfToggleNewFolderRow(forceState = null) {
+  const row = document.getElementById('tf-new-folder-row');
+  const inp = document.getElementById('tf-new-folder-input');
+  if (!row) return;
+  const show = forceState === null ? row.classList.contains('hidden') : Boolean(forceState);
+  row.classList.toggle('hidden', !show);
+  if (show && inp) {
+    inp.value = '';
+    setTimeout(() => inp.focus(), 40);
+  }
+}
+
+async function tfCreateNewSubdir() {
+  const parent = state.tfBrowserCurrent || (document.getElementById('target-folder-modal-path')?.value || '').trim();
+  const inp = document.getElementById('tf-new-folder-input');
+  const name = (inp?.value || '').trim();
+  if (!parent) {
+    showToast('Bitte zuerst einen übergeordneten Ordner öffnen.', 'warning');
+    return;
+  }
+  if (!name) {
+    showToast('Bitte einen Ordnernamen eingeben.', 'warning');
+    return;
+  }
+  try {
+    const res = await fetch('/api/create-subdir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent, name })
+    });
+    const d = await res.json();
+    if (!d.success || !d.path) {
+      showToast(d.error || 'Ordner konnte nicht erstellt werden.', 'error');
+      return;
+    }
+    tfToggleNewFolderRow(false);
+    const keepChk = document.getElementById('target-folder-keep-src-sub');
+    if (keepChk) keepChk.checked = false; // Nutzer hat gerade explizit eigenen Zielordner angelegt
+    tfSelectAndBrowse(d.path);
+    showToast(`📁 Neuer Ordner erstellt: ${d.name}`, 'success');
+  } catch (err) {
+    showToast(`Fehler beim Erstellen: ${err.message}`, 'error');
+  }
+}
+
+function tfToggleSevenSection(forceOpen = null) {
+  const body = document.getElementById('tf-seven-body');
+  const chev = document.getElementById('tf-seven-chevron');
+  if (!body) return;
+  const open = forceOpen === null ? body.classList.contains('hidden') : Boolean(forceOpen);
+  body.classList.toggle('hidden', !open);
+  if (chev) {
+    chev.classList.toggle('fa-chevron-right', !open);
+    chev.classList.toggle('fa-chevron-down', open);
+  }
+}
+
 function openTargetFolderModal(explicitPaths = null) {
   let targetPaths = [];
   if (Array.isArray(explicitPaths) && explicitPaths.length > 0) {
@@ -6419,15 +6849,52 @@ function openTargetFolderModal(explicitPaths = null) {
   }
 
   state.targetModalPaths = targetPaths;
-  const firstFile = state.currentFiles.find(f => f.path === targetPaths[0]);
+  const meta = _tfAnalyzeSelection(targetPaths);
+  state.targetModalMeta = meta;
+
   const subEl = document.getElementById('target-folder-modal-subtitle');
   if (subEl) {
-    if (targetPaths.length === 1 && firstFile) {
-      subEl.textContent = `Auswahl: „${firstFile.name}“ (${state.selectedFilePaths.size === 0 ? 'einzelne Zeile' : '1 Datei'})`;
-    } else {
-      const scopeHint = state.selectedFilePaths.size > 0 ? 'ausgewählte Dateien' : 'sichtbare Treffer';
-      subEl.textContent = `${targetPaths.length} ${scopeHint} bearbeiten`;
-    }
+    subEl.textContent = state.selectedFilePaths.size > 0
+      ? 'Ausgewählte Dateien direkt auf dem PC kopieren oder verschieben.'
+      : 'Alle angezeigten Treffer direkt auf dem PC kopieren oder verschieben.';
+  }
+
+  // WAS-Info-Karte befüllen
+  const whatCountEl = document.getElementById('tf-what-count');
+  const whatSizeEl = document.getElementById('tf-what-size');
+  const whatSourceEl = document.getElementById('tf-what-source');
+  const whatNamesEl = document.getElementById('tf-what-names');
+  if (whatCountEl) {
+    const lbl = meta.dirCount > 0 && meta.fileCount === 0
+      ? `${meta.dirCount} Ordner ausgewählt`
+      : (meta.dirCount > 0
+        ? `${meta.fileCount} Dateien & ${meta.dirCount} Ordner`
+        : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'} ausgewählt`);
+    whatCountEl.textContent = lbl;
+  }
+  if (whatSizeEl) {
+    whatSizeEl.textContent = meta.totalBytes > 0 ? _fmtTransferBytes(meta.totalBytes) : '';
+  }
+  if (whatSourceEl) {
+    whatSourceEl.textContent = meta.singleSourceDir
+      ? `Von: ${meta.singleSourceDir}`
+      : (meta.parentDirs.length > 1 ? `Aus ${meta.parentDirs.length} verschiedenen Ordnern` : '');
+  }
+  if (whatNamesEl) {
+    const previewNames = meta.names.slice(0, 2).join(', ');
+    const more = meta.names.length > 2 ? `  +${meta.names.length - 2} weitere` : '';
+    whatNamesEl.textContent = previewNames + more;
+  }
+
+  // Smarte Unterordner-Checkbox ("Ordner <Quellordner> im Ziel anlegen")
+  const keepWrap = document.getElementById('tf-keep-src-folder-wrap');
+  const keepChk = document.getElementById('target-folder-keep-src-sub');
+  const keepLbl = document.getElementById('tf-keep-src-folder-label');
+  if (keepWrap && keepChk && keepLbl) {
+    keepWrap.classList.toggle('hidden', !meta.canKeepSrcSub);
+    keepLbl.textContent = `Ordner „${meta.singleSourceName}“ als Unterordner im Ziel anlegen`;
+    // Bei >= 2 Dateien aus demselben Album-/Quellordner standardmäßig aktivieren (verhindert lose Dateien im Ziel!)
+    keepChk.checked = Boolean(meta.canKeepSrcSub && meta.fileCount >= 2);
   }
 
   // USB_Stick Quick-Button aktualisieren
@@ -6441,10 +6908,11 @@ function openTargetFolderModal(explicitPaths = null) {
     }
   }
 
-  // Standardpfad vorbelegen (z. B. USB_Stick falls vorhanden, sonst Desktop)
+  // Standardpfad vorbelegen (zuletzt genutzt oder USB_Stick)
   const pathInput = document.getElementById('target-folder-modal-path');
   if (pathInput && !pathInput.value.trim()) {
-    pathInput.value = state.usbStickDir || '';
+    const recent = _tfReadRecentTargets();
+    pathInput.value = recent[0] || state.usbStickDir || '';
   }
 
   // 7-Ordner Schnellziele rendern
@@ -6475,8 +6943,29 @@ function openTargetFolderModal(explicitPaths = null) {
   if (!savedMode) {
     try { savedMode = localStorage.getItem('dsm_target_modal_mode') || 'copy'; } catch (_) { savedMode = 'copy'; }
   }
+  if (isRemoteClient() && savedMode === 'assign') {
+    savedMode = 'copy';
+  }
   setTargetFolderModalMode(savedMode);
   document.getElementById('modal-target-folder')?.classList.remove('hidden');
+
+  // Eingebauten Ordner-Browser auf iPhone/iPad (oder wenn noch kein Pfad gesetzt) sofort öffnen + Schnellziele laden!
+  const shouldOpenBrowser = Boolean(isRemoteClient() || !((pathInput?.value || '').trim()));
+  tfToggleFolderBrowser(shouldOpenBrowser);
+  if (!shouldOpenBrowser) {
+    // Schnellziele im Hintergrund nachladen
+    fetch('/api/list-subdirs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '' })
+    }).then(r => r.json()).then(d => {
+      if (Array.isArray(d.quick_targets)) {
+        state.tfQuickTargets = d.quick_targets;
+        tfRenderQuickTargets(d.quick_targets);
+      }
+    }).catch(() => {});
+  }
+  tfUpdateLivePreview();
 }
 
 function closeTargetFolderModal() {
@@ -6487,11 +6976,11 @@ function setTargetFolderModalMode(mode) {
   state.targetModalMode = mode;
   try { localStorage.setItem('dsm_target_modal_mode', mode); } catch (_) {}
   document.querySelectorAll('#modal-target-folder .tf-mode-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tfMode === mode);
     const active = btn.dataset.tfMode === mode;
+    btn.classList.toggle('active', active);
     btn.classList.toggle('border-blue-500', active);
-    btn.classList.toggle('bg-blue-600/20', active);
-    btn.classList.toggle('text-blue-200', active);
+    btn.classList.toggle('bg-blue-600', active);
+    btn.classList.toggle('text-white', active);
     btn.classList.toggle('border-slate-700', !active);
     btn.classList.toggle('bg-slate-950/50', !active);
     btn.classList.toggle('text-slate-300', !active);
@@ -6500,17 +6989,23 @@ function setTargetFolderModalMode(mode) {
   const destSection = document.getElementById('target-folder-dest-section');
   const confirmBtn = document.getElementById('btn-tf-confirm');
   if (destSection) destSection.classList.toggle('opacity-50', mode === 'assign');
+  tfToggleSevenSection(mode === 'assign');
   if (confirmBtn) {
     const span = confirmBtn.querySelector('span');
     if (span) {
-      if (mode === 'move') span.textContent = 'Dateien dorthin verschieben';
-      else if (mode === 'assign') span.textContent = 'Zielordner in Tabelle übernehmen';
-      else span.textContent = 'Dateien hierher kopieren';
+      if (mode === 'move') span.textContent = 'Jetzt verschieben';
+      else if (mode === 'assign') span.textContent = 'In Tabelle übernehmen';
+      else span.textContent = 'Jetzt kopieren';
     }
   }
+  tfUpdateLivePreview();
 }
 
 async function browseTargetFolderInModal() {
+  if (isRemoteClient()) {
+    tfToggleFolderBrowser(true);
+    return;
+  }
   const pathInput = document.getElementById('target-folder-modal-path');
   const initialDir = (pathInput?.value || '').trim() || state.usbStickDir || '';
   try {
@@ -6522,6 +7017,7 @@ async function browseTargetFolderInModal() {
     const d = await res.json();
     if (d.success && d.path && pathInput) {
       pathInput.value = d.path;
+      tfUpdateLivePreview();
     }
   } catch (err) {
     showToast(`Ordnerauswahl fehlgeschlagen: ${err.message}`, 'error');
@@ -6533,6 +7029,7 @@ async function pickUsbStickInTargetModal() {
   const pathInput = document.getElementById('target-folder-modal-path');
   if (state.usbStickDir && pathInput) {
     pathInput.value = state.usbStickDir;
+    tfUpdateLivePreview();
     showToast(`Zielordner gesetzt: ${state.usbStickDir}`, 'info');
   } else {
     showToast('Kein USB-Stick mit Ordner USB_Stick erkannt.', 'warning');
@@ -6568,6 +7065,7 @@ function pickSevenPresetInModal(sub, lbl) {
     if (!baseVal && state.usbStickDir && baseInput) {
       baseInput.value = state.usbStickDir;
     }
+    tfUpdateLivePreview();
     showToast(`Kategorie-Unterordner „${sub}“ ausgewählt – jetzt Zielordner prüfen & bestätigen.`, 'info');
   }
 }
@@ -6576,29 +7074,30 @@ async function confirmTargetFolderModal() {
   const paths = state.targetModalPaths || [];
   if (paths.length === 0) return;
 
-  const targetDir = (document.getElementById('target-folder-modal-path')?.value || '').trim();
+  const rawTargetDir = (document.getElementById('target-folder-modal-path')?.value || '').trim();
+  const targetDir = _tfResolveFinalTargetDir();
   const mode = state.targetModalMode || 'copy';
   const useSub = Boolean(document.getElementById('target-folder-use-sub')?.checked);
 
   if (mode === 'assign') {
-    if (!targetDir) {
-      showToast('Bitte zuerst einen Zielordner angeben oder oben eine 7-Ordner-Kategorie wählen.', 'warning');
+    if (!rawTargetDir) {
+      showToast('Bitte zuerst einen Zielordner angeben oder eine 7-Ordner-Kategorie wählen.', 'warning');
       return;
     }
     const pathSet = new Set(paths);
     [state.currentFiles, state.allRawFiles].forEach(list => {
       (list || []).forEach(f => {
-        if (pathSet.has(f.path)) f.target_sub = targetDir;
+        if (pathSet.has(f.path)) f.target_sub = rawTargetDir;
       });
     });
     renderResults();
     closeTargetFolderModal();
-    showToast(`✅ Zielordner „${targetDir}“ für ${paths.length} Datei(en) vorgemerkt.`, 'success');
+    showToast(`✅ Zielordner „${rawTargetDir}“ für ${paths.length} Datei(en) vorgemerkt.`, 'success');
     return;
   }
 
   if (!targetDir) {
-    showToast('Bitte einen Speicher-Ordner angeben oder über „Ordner wählen…“ auswählen.', 'warning');
+    showToast('Bitte einen Zielordner wählen oder oben ein Schnellziel antippen.', 'warning');
     return;
   }
 
@@ -6606,7 +7105,7 @@ async function confirmTargetFolderModal() {
     const ok = await showConfirmDialog({
       title: `${paths.length} Datei${paths.length > 1 ? 'en' : ''} verschieben`,
       message: `Sollen ${paths.length} ausgewählte Datei(en) wirklich nach „${targetDir}“ verschoben werden?`,
-      detail: 'Die Originaldateien werden am Quellort entfernt und im gewählten Speicher-Ordner abgelegt.',
+      detail: 'Die Originaldateien werden am Quellort entfernt und im gewählten Zielordner abgelegt.',
       confirmText: 'Jetzt verschieben',
       cancelText: 'Abbrechen',
       type: 'warning'
@@ -6635,6 +7134,7 @@ async function confirmTargetFolderModal() {
       showToast(d.error || 'Kopieren/Verschieben konnte nicht gestartet werden.', 'error');
       return;
     }
+    _tfRememberRecentTarget(rawTargetDir);
     closeTargetFolderModal();
     openTransferProgressModal(d.job_id, mode, targetDir, items.length);
   } catch (err) {
@@ -6866,6 +7366,12 @@ async function undoActiveTransfer() {
 
 async function openTransferTargetDir() {
   if (!_activeTransferTargetDir) return;
+  if (isRemoteClient()) {
+    const dest = _activeTransferTargetDir;
+    closeTransferProgressModal();
+    if (typeof openFolder === 'function') openFolder(dest);
+    return;
+  }
   try {
     await fetch('/api/open-folder', {
       method: 'POST',
@@ -7068,37 +7574,53 @@ function closeTransferProgressModal() {
 })();
 
 // ============================================================================
-// KOMPAKTER ZEIT- & GRÖSSENFILTER (Standardmäßig eingeklappt für mehr Platz)
+// KOMPAKTER ZEIT- & GRÖSSENFILTER (Standardmäßig komplett eingeklappt für mehr Platz)
 // ============================================================================
+function toggleSizeDateFilterCard(forceOpen) {
+  const body = document.getElementById('size-date-filter-body');
+  const chev = document.getElementById('size-date-card-chevron');
+  if (!body) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : body.classList.contains('hidden');
+  body.classList.toggle('hidden', !open);
+  if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
+}
+
 function toggleQuickFiltersPanel(forceOpen) {
   const panel = document.getElementById('fluent-quick-filters');
   const chev = document.getElementById('quick-filters-chevron');
   const btn = document.getElementById('btn-toggle-quick-filters');
   if (!panel) return;
   const open = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+  if (open) toggleSizeDateFilterCard(true);
   panel.classList.toggle('hidden', !open);
   if (btn) btn.classList.toggle('active', open);
   if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
-  try { localStorage.setItem('dsm_date_filter_open', open ? '1' : '0'); } catch (_) {}
 }
 
 function updateQuickFiltersActiveBadge() {
   const badge = document.getElementById('quick-filters-active-badge');
+  const cardBadge = document.getElementById('size-date-active-badge');
   const clearBtn = document.getElementById('btn-clear-size-filter');
   const dFrom = (document.getElementById('filter-date-from')?.value || '').trim();
   const dTo = (document.getElementById('filter-date-to')?.value || '').trim();
   const minSz = (document.getElementById('filter-min-size')?.value || '').trim();
   const hasDate = !!(dFrom || dTo);
+  const hasAny = !!(hasDate || minSz);
   if (badge) badge.classList.toggle('hidden', !hasDate);
-  if (clearBtn) clearBtn.classList.toggle('hidden', !(hasDate || minSz));
+  if (cardBadge) {
+    cardBadge.classList.toggle('hidden', !hasAny);
+    if (hasAny) {
+      const parts = [];
+      if (minSz) parts.push(`> ${minSz}`);
+      if (hasDate) parts.push('Datum');
+      cardBadge.textContent = parts.join(' · ');
+    }
+  }
+  if (clearBtn) clearBtn.classList.toggle('hidden', !hasAny);
 }
 
 (function initQuickFiltersCollapse() {
-  try {
-    if (localStorage.getItem('dsm_date_filter_open') === '1') {
-      toggleQuickFiltersPanel(true);
-    }
-  } catch (_) {}
+  // Standardmäßig immer eingeklappt beim Start — spart wertvollen Platz auf iPhone, iPad & PC!
   ['filter-date-from', 'filter-date-to', 'filter-min-size'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
@@ -7106,6 +7628,7 @@ function updateQuickFiltersActiveBadge() {
       el.addEventListener('change', updateQuickFiltersActiveBadge);
     }
   });
+  updateQuickFiltersActiveBadge();
 })();
 
 
@@ -7280,7 +7803,13 @@ function _dsmIsAudioFile(f) {
 function _dsmIsImageFile(f) {
   if (!f || f._isVirtualFolder || f.is_dir) return false;
   const e = (f.ext || '').replace(/^\./, '').toLowerCase();
-  return f.category === 'image' || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(e);
+  return f.category === 'image' || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico', 'heic', 'heif', 'tif', 'tiff', 'jfif'].includes(e);
+}
+
+function _dsmIsVideoFile(f) {
+  if (!f || f._isVirtualFolder || f.is_dir) return false;
+  const e = (f.ext || '').replace(/^\./, '').toLowerCase();
+  return f.category === 'video' || ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v', 'flv', 'mpg', 'mpeg', 'vob', 'ts', 'm2ts', '3gp'].includes(e);
 }
 
 function _dsmCommonParentDir(files) {
@@ -7481,6 +8010,10 @@ function dsmGetDisplayRows() {
           size: 0,
           _hasDirectAudio: false,
           _hasSubAudio: false,
+          _hasDirectImage: false,
+          _hasSubImage: false,
+          _hasDirectVideo: false,
+          _hasSubVideo: false,
           _allCloudPh: true,
           _maxMtime: 0,
           _modStr: ''
@@ -7491,6 +8024,8 @@ function dsmGetDisplayRows() {
       g.size += (f.size || 0);
       if (!f.is_cloud_placeholder) g._allCloudPh = false;
       if (_dsmIsAudioFile(f) || (f.is_type_folder && f.has_audio)) g._hasSubAudio = true;
+      if (_dsmIsImageFile(f) || (f.is_type_folder && f.has_image)) g._hasSubImage = true;
+      if (_dsmIsVideoFile(f) || (f.is_type_folder && f.has_video)) g._hasSubVideo = true;
       if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
       continue;
     }
@@ -7516,6 +8051,8 @@ function dsmGetDisplayRows() {
           _hasSubAudio: false,
           _hasDirectImage: false,
           _hasSubImage: false,
+          _hasDirectVideo: false,
+          _hasSubVideo: false,
           _allCloudPh: true,
           _maxMtime: 0,
           _modStr: ''
@@ -7532,6 +8069,10 @@ function dsmGetDisplayRows() {
       if (_dsmIsImageFile(f) || (f.is_type_folder && f.has_image)) {
         if (!f.is_dir && slashIdx < 0) g._hasDirectImage = true;
         else g._hasSubImage = true;
+      }
+      if (_dsmIsVideoFile(f) || (f.is_type_folder && f.has_video)) {
+        if (!f.is_dir && slashIdx < 0) g._hasDirectVideo = true;
+        else g._hasSubVideo = true;
       }
       if ((f.modified_ts || 0) > g._maxMtime) { g._maxMtime = f.modified_ts || 0; g._modStr = f.modified_formatted || ''; }
     }
@@ -7573,6 +8114,8 @@ function dsmGetDisplayRows() {
       if (!g._hasDirectAudio && g._hasSubAudio) {
         g._fallbackGif = '/static/music-folder.gif';
       }
+    } else if ((g._hasDirectImage || g._hasSubImage || g._hasDirectVideo || g._hasSubVideo) && !g._allCloudPh) {
+      g._tryCover = true;
     }
     return g;
   });
@@ -7609,6 +8152,11 @@ function dsmRenderExplorerNavBar() {
   const btnBack = document.getElementById('btn-nav-back');
   const btnFwd = document.getElementById('btn-nav-fwd');
   const btnUp = document.getElementById('btn-nav-up');
+  const btnBackMob = document.getElementById('btn-nav-back-mobile');
+  const btnFwdMob = document.getElementById('btn-nav-fwd-mobile');
+  const btnUpMob = document.getElementById('btn-nav-up-mobile');
+  const btnAllLevels = document.getElementById('btn-nav-all-levels');
+  const btnAllLevelsCnt = document.getElementById('btn-nav-all-levels-cnt');
   if (!bar || !bcEl) return;
 
   // Explorer-Pfadleiste bleibt IMMER sichtbar (1:1 gekoppelt mit Suchbereich & Favoriten!)
@@ -7620,10 +8168,16 @@ function dsmRenderExplorerNavBar() {
   const curNorm = hasFiles ? _dsmNormPath(_dsmNav.curDir) : (_dsmNormPath(_dsmNav.curDir) || fallbackDir);
   const rootNorm = _dsmNormPath(_dsmNav.rootDir);
 
-  if (btnBack) btnBack.disabled = !hasFiles || _dsmNav.histIdx <= 0;
-  if (btnFwd) btnFwd.disabled = !hasFiles || _dsmNav.histIdx >= _dsmNav.history.length - 1;
+  const disBack = !hasFiles || _dsmNav.histIdx <= 0;
+  const disFwd = !hasFiles || _dsmNav.histIdx >= _dsmNav.history.length - 1;
   // Nach oben ist immer aktiv, sobald wir tiefer als ein Laufwerks-Root (z. B. D:\) sind!
-  if (btnUp) btnUp.disabled = !curNorm || /^[A-Za-z]:\\?$/.test(curNorm);
+  const disUp = !curNorm || /^[A-Za-z]:\\?$/.test(curNorm);
+  if (btnBack) btnBack.disabled = disBack;
+  if (btnFwd) btnFwd.disabled = disFwd;
+  if (btnUp) btnUp.disabled = disUp;
+  if (btnBackMob) btnBackMob.disabled = disBack;
+  if (btnFwdMob) btnFwdMob.disabled = disFwd;
+  if (btnUpMob) btnUpMob.disabled = disUp;
 
   // Explorer-Breadcrumbs rendern (JEDER Eltern-Ordner im Pfad ist direkt anklickbar!)
   const crumbs = [];
@@ -7653,10 +8207,17 @@ function dsmRenderExplorerNavBar() {
   bcEl.innerHTML = crumbs.join('');
   requestAnimationFrame(() => { bcEl.scrollLeft = bcEl.scrollWidth; });
 
-  // Unterordner-Chips (nur wenn Dateien geladen sind)
-  if (subRow && !hasFiles) {
-    subRow.classList.add('hidden');
-    subRow.innerHTML = '';
+  // Unterordner-Chips & „Alle Ebenen“-Button in der Aktionszeile (nur wenn Dateien geladen sind)
+  if (!hasFiles) {
+    if (btnAllLevels) {
+      btnAllLevels.classList.add('hidden');
+      btnAllLevels.classList.remove('active', 'dsm-hide-cnt');
+    }
+    if (btnAllLevelsCnt) btnAllLevelsCnt.textContent = '';
+    if (subRow) {
+      subRow.classList.add('hidden');
+      subRow.innerHTML = '';
+    }
     return;
   }
   if (subRow) {
@@ -7701,21 +8262,40 @@ function dsmRenderExplorerNavBar() {
     });
 
     const chips = Array.from(chipMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base', numeric: true }));
-    if (chips.length > 0 || _dsmNav.allLevels) {
+    const showAllLevels = chips.length > 0 || _dsmNav.allLevels;
+    if (btnAllLevels) {
+      if (showAllLevels) {
+        const totalInScope = _dsmGetFilesInScope(curNorm, true).length;
+        btnAllLevels.classList.remove('hidden');
+        btnAllLevels.classList.toggle('active', Boolean(_dsmNav.allLevels));
+        if (btnAllLevelsCnt) btnAllLevelsCnt.textContent = String(totalInScope);
+        _dsmFitExplorerActionsRow();
+        requestAnimationFrame(() => _dsmFitExplorerActionsRow());
+      } else {
+        btnAllLevels.classList.add('hidden');
+        btnAllLevels.classList.remove('active', 'dsm-hide-cnt');
+        if (btnAllLevelsCnt) btnAllLevelsCnt.textContent = '';
+      }
+    }
+
+    if (chips.length > 0) {
       const expanded = Boolean(_dsmNav.chipsExpanded);
       const htmlChips = chips.map(c => {
         const active = !_dsmNav.allLevels && c.path.toLowerCase() === curNorm.toLowerCase();
-        return `<button type="button" class="dsm-subchip dsm-subchip-folder ${active ? 'active' : ''}" onclick="dsmNavigateToDir('${escapeJs(c.path)}')" title="${escapeHtml(c.name)} (${c.cnt})"><i class="fa-solid fa-folder text-amber-400 text-[11px]"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button>`;
+        return `<button type="button" class="dsm-subchip dsm-subchip-folder ${active ? 'active' : ''}" onclick="dsmNavigateToDir('${escapeJs(c.path)}')" title="${escapeHtml(c.name)} · ${c.cnt}"><i class="fa-solid fa-folder text-amber-400 text-[11px]"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button>`;
       }).join('');
       const moreBtnHtml = expanded
-        ? `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more" onclick="dsmToggleSubchipsExpanded()" title="Auf 2 Zeilen einklappen"><span>Weniger ▴</span></button>`
+        ? `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more is-expanded" onclick="dsmToggleSubchipsExpanded()" title="Auf 2 Zeilen einklappen"><span>Weniger ▴</span></button>`
         : `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more hidden" onclick="dsmToggleSubchipsExpanded()" title="Alle weiteren Ordner anzeigen"></button>`;
-      const allBtn = `<button type="button" class="dsm-subchip dsm-subchip-all ${_dsmNav.allLevels ? 'active' : ''}" onclick="dsmToggleAllLevels()" title="Alle Dateien aus sämtlichen Unterordnern in einer einzigen Liste anzeigen"><i class="fa-solid fa-layer-group text-[11px]"></i><span>Alle Ebenen (${_dsmGetFilesInScope(curNorm, true).length})</span></button>`;
-      subRow.innerHTML = allBtn + htmlChips + moreBtnHtml;
+      // Ausgeklappt steht „Weniger ▴“ ganz oben rechts in Zeile 1 (kein Herunterscrollen bei langen Ordnerlisten!)
+      subRow.innerHTML = htmlChips + moreBtnHtml;
       subRow.classList.remove('hidden');
       if (!expanded) {
         _dsmFitSubchipsTwoRows();
         requestAnimationFrame(() => _dsmFitSubchipsTwoRows());
+      } else {
+        _dsmPlaceExpandedLessBtn();
+        requestAnimationFrame(() => _dsmPlaceExpandedLessBtn());
       }
     } else {
       subRow.classList.add('hidden');
@@ -7723,6 +8303,280 @@ function dsmRenderExplorerNavBar() {
     }
   }
 }
+
+function _dsmFitExplorerActionsRow() {
+  const grp = document.getElementById('dsm-explorer-actions-group');
+  const allBtn = document.getElementById('btn-nav-all-levels');
+  if (!grp || !allBtn || allBtn.classList.contains('hidden')) return;
+  allBtn.classList.remove('dsm-hide-cnt');
+  // Auf schmalen Bildschirmen Zahl ausblenden, falls sie die Zeile sprengen oder umbrechen würde (nie Klammern!)
+  if (window.innerWidth <= 768) {
+    const visibleBtns = Array.from(grp.querySelectorAll('button:not(.hidden)')).filter(b => b.offsetParent !== null);
+    if (!visibleBtns.length) return;
+    const overflowX = grp.scrollWidth > grp.clientWidth + 1;
+    const wrapped = visibleBtns.some(b => Math.abs(b.offsetTop - visibleBtns[0].offsetTop) > 4);
+    if (overflowX || wrapped) {
+      allBtn.classList.add('dsm-hide-cnt');
+    }
+  }
+}
+
+let _dsmActiveRowSheetActions = [];
+
+function dsmOpenRowActionSheet(rowKey) {
+  const modal = document.getElementById('modal-row-actions');
+  const thumbEl = document.getElementById('row-action-thumb');
+  const titleEl = document.getElementById('row-action-title');
+  const subEl = document.getElementById('row-action-sub');
+  const bodyEl = document.getElementById('row-action-buttons');
+  if (!modal || !bodyEl || !(window._dsmRowActionData instanceof Map)) return;
+  const entry = window._dsmRowActionData.get(String(rowKey));
+  if (!entry || !entry.file) return;
+
+  const file = entry.file;
+  const remote = isRemoteClient();
+  const actions = [];
+
+  if (entry.kind === 'vfolder') {
+    const hasAudio = Boolean(entry.hasAudio);
+    const hasVideo = Boolean(entry.hasVideo);
+    const hasImage = Boolean(entry.hasImage);
+    const hasPlayable = Boolean(entry.hasPlayableMedia || hasAudio || hasVideo || hasImage);
+    const liveOffSaved = Boolean(remote && hasAudio && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(file.path));
+    if (thumbEl) thumbEl.innerHTML = entry.thumbHtml || '<i class="fa-solid fa-folder text-amber-400 text-xl"></i>';
+    if (titleEl) titleEl.textContent = file.name || 'Ordner';
+    const subParts = [];
+    if (file._count) subParts.push(`${file._count} ${file._count === 1 ? 'Datei' : 'Dateien'}`);
+    if (file.size_formatted) subParts.push(file.size_formatted);
+    if (subEl) subEl.textContent = subParts.join(' · ');
+
+    if (hasPlayable) {
+      actions.push({
+        label: 'Abspielen',
+        icon: 'fa-solid fa-play',
+        variant: 'is-primary',
+        iconBg: 'rgba(255,255,255,0.2)',
+        iconColor: '#ffffff',
+        run: () => dsmPlayFolder(file.path)
+      });
+    }
+    actions.push({
+      label: 'Ordner öffnen',
+      icon: 'fa-solid fa-arrow-right-to-bracket',
+      variant: hasPlayable ? '' : 'is-primary',
+      iconBg: hasPlayable ? 'rgba(59,130,246,0.16)' : 'rgba(255,255,255,0.2)',
+      iconColor: hasPlayable ? '#3b82f6' : '#ffffff',
+      run: () => dsmNavigateToDir(file.path)
+    });
+    if (remote && hasAudio) {
+      actions.push({
+        label: liveOffSaved ? 'Offline bereit — Player öffnen' : 'Offline speichern',
+        icon: liveOffSaved ? 'fa-solid fa-circle-check' : 'fa-solid fa-cloud-arrow-down',
+        variant: 'is-emerald',
+        iconBg: 'rgba(16,185,129,0.2)',
+        iconColor: '#10b981',
+        run: () => dsmHandleBannerOfflineBtn(file.path, file.name || '')
+      });
+    }
+    actions.push({
+      label: 'Kopieren / Verschieben…',
+      icon: 'fa-regular fa-copy',
+      variant: '',
+      iconBg: 'rgba(56,189,248,0.16)',
+      iconColor: '#38bdf8',
+      run: () => {
+        const scopePaths = (typeof _dsmGetFilesInScope === 'function')
+          ? _dsmGetFilesInScope(file.path, true).map(f => f.path)
+          : [];
+        openTargetFolderModal(scopePaths.length ? scopePaths : [file.path]);
+      }
+    });
+    actions.push({
+      label: 'Als Favorit speichern',
+      icon: 'fa-solid fa-star',
+      variant: '',
+      iconBg: 'rgba(245,158,11,0.16)',
+      iconColor: '#f59e0b',
+      run: () => openSavePathModal(file.path)
+    });
+    if (hasAudio && typeof dsmOpenCoverSearchModal === 'function') {
+      actions.push({
+        label: 'Album-Cover ändern',
+        icon: 'fa-regular fa-image',
+        variant: '',
+        iconBg: 'rgba(168,85,247,0.16)',
+        iconColor: '#a855f7',
+        run: () => dsmOpenCoverSearchModal(file.path, true, file.name || '')
+      });
+    }
+    if (!remote) {
+      actions.push({
+        label: 'Im Windows Explorer öffnen',
+        icon: 'fa-regular fa-folder-open',
+        variant: '',
+        iconBg: 'rgba(245,158,11,0.16)',
+        iconColor: '#f59e0b',
+        run: () => openFolder(file.path)
+      });
+    }
+  } else {
+    const isDir = Boolean(file.is_dir);
+    const isAudio = !isDir && _dsmIsAudioFile(file);
+    if (thumbEl) {
+      if (isAudio) {
+        thumbEl.innerHTML = `<img class="dsm-folder-thumb" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" onerror="this.outerHTML='<i class=\\'fa-solid fa-music text-blue-400 text-lg\\'></i>'">`;
+      } else if (!isDir && (file.category === 'image' || ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF'].includes((file.ext || '').toUpperCase()))) {
+        thumbEl.innerHTML = `<img class="dsm-folder-thumb" src="/api/thumb?path=${encodeURIComponent(file.path)}" alt="" onerror="this.outerHTML='<i class=\\'fa-regular fa-image text-purple-400 text-lg\\'></i>'">`;
+      } else {
+        thumbEl.innerHTML = entry.fileIcon || '<i class="fa-regular fa-file text-slate-400 text-lg"></i>';
+      }
+    }
+    if (titleEl) titleEl.textContent = file.name || 'Datei';
+    const subParts = [];
+    if (isDir) subParts.push('Ordner');
+    else if (file.ext) subParts.push(String(file.ext).toUpperCase());
+    if (file.size_formatted) subParts.push(file.size_formatted);
+    if (subEl) subEl.textContent = subParts.join(' · ');
+
+    if (isDir) {
+      actions.push({
+        label: 'Ordner öffnen',
+        icon: 'fa-solid fa-arrow-right-to-bracket',
+        variant: 'is-primary',
+        iconBg: 'rgba(255,255,255,0.2)',
+        iconColor: '#ffffff',
+        run: () => dsmOpenTypeFolderInApp(file.path)
+      });
+      if (!remote && file.has_audio) {
+        actions.push({
+          label: 'Ordner abspielen',
+          icon: 'fa-solid fa-play',
+          variant: '',
+          iconBg: 'rgba(16,185,129,0.16)',
+          iconColor: '#10b981',
+          run: () => dsmPlayFolderOrOpen(file.path)
+        });
+      }
+    } else {
+      if (isAudio) {
+        actions.push({
+          label: 'Abspielen',
+          icon: 'fa-solid fa-play',
+          variant: 'is-primary',
+          iconBg: 'rgba(255,255,255,0.2)',
+          iconColor: '#ffffff',
+          run: () => dsmPlaySingleAudioFile(file.path)
+        });
+      } else {
+        actions.push({
+          label: 'Vorschau öffnen',
+          icon: 'fa-regular fa-eye',
+          variant: 'is-primary',
+          iconBg: 'rgba(255,255,255,0.2)',
+          iconColor: '#ffffff',
+          run: () => {
+            state.activePreviewPath = file.path;
+            togglePreviewPane(true);
+            loadPreviewPaneForPath(file.path);
+          }
+        });
+      }
+      actions.push({
+        label: remote ? 'Auf Gerät öffnen' : `In ${getAppLabelForExt(file.ext)} öffnen`,
+        icon: 'fa-solid fa-up-right-from-square',
+        variant: '',
+        iconBg: 'rgba(59,130,246,0.16)',
+        iconColor: '#3b82f6',
+        run: () => openFile(file.path)
+      });
+      if (remote) {
+        actions.push({
+          label: 'Herunterladen',
+          icon: 'fa-solid fa-download',
+          variant: 'is-emerald',
+          iconBg: 'rgba(16,185,129,0.2)',
+          iconColor: '#10b981',
+          run: () => downloadFileOnDevice(file.path)
+        });
+      }
+    }
+
+    actions.push({
+      label: 'Kopieren / Verschieben…',
+      icon: 'fa-regular fa-copy',
+      variant: '',
+      iconBg: 'rgba(56,189,248,0.16)',
+      iconColor: '#38bdf8',
+      run: () => openTargetFolderModal([file.path])
+    });
+    actions.push({
+      label: 'Umbenennen',
+      icon: 'fa-solid fa-pen',
+      variant: '',
+      iconBg: 'rgba(6,182,212,0.16)',
+      iconColor: '#06b6d4',
+      run: () => openSingleRename(file.path, file.name)
+    });
+    if (!remote) {
+      actions.push({
+        label: 'Im Windows Explorer zeigen',
+        icon: 'fa-regular fa-folder-open',
+        variant: '',
+        iconBg: 'rgba(245,158,11,0.16)',
+        iconColor: '#f59e0b',
+        run: () => openFolder(file.path)
+      });
+      actions.push({
+        label: 'Teilen / E-Mail',
+        icon: 'fa-solid fa-paper-plane',
+        variant: '',
+        iconBg: 'rgba(139,92,246,0.16)',
+        iconColor: '#8b5cf6',
+        run: () => openShareModal(file.path, file.name)
+      });
+    }
+    actions.push({
+      label: 'Löschen',
+      icon: 'fa-solid fa-trash-can',
+      variant: 'is-danger',
+      iconBg: 'rgba(239,68,68,0.16)',
+      iconColor: '#ef4444',
+      run: () => deleteSingleFile(file.path)
+    });
+  }
+
+  _dsmActiveRowSheetActions = actions;
+  bodyEl.innerHTML = actions.map((act, idx) => `
+    <button type="button" class="dsm-row-sheet-btn ${act.variant || ''}" onclick="dsmExecRowAction(${idx})">
+      <span class="dsm-rs-ico" style="background:${act.iconBg}; color:${act.iconColor};"><i class="${act.icon}"></i></span>
+      <span class="dsm-rs-lbl">${escapeHtml(act.label)}</span>
+      <i class="fa-solid fa-chevron-right dsm-rs-chev"></i>
+    </button>
+  `).join('');
+
+  modal.classList.remove('hidden');
+}
+
+function dsmCloseRowActionSheet() {
+  const modal = document.getElementById('modal-row-actions');
+  if (modal) modal.classList.add('hidden');
+  _dsmActiveRowSheetActions = [];
+}
+
+function dsmExecRowAction(idx) {
+  const act = _dsmActiveRowSheetActions[idx];
+  dsmCloseRowActionSheet();
+  if (act && typeof act.run === 'function') {
+    act.run();
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const m = document.getElementById('modal-row-actions');
+    if (m && !m.classList.contains('hidden')) dsmCloseRowActionSheet();
+  }
+});
 
 function dsmToggleSubchipsExpanded() {
   _dsmNav.chipsExpanded = !_dsmNav.chipsExpanded;
@@ -7781,13 +8635,46 @@ function _dsmFitSubchipsTwoRows(hoistedActive = false) {
   // Aktiven Geschwister-Ordner nach vorne holen, falls er hinter Zeile 2 gerutscht ist
   if (!hoistedActive && hiddenCount > 0) {
     const activeHidden = folderBtns.find(b => b.classList.contains('active') && b.classList.contains('hidden'));
-    if (activeHidden) {
-      const allBtn = subRow.querySelector('.dsm-subchip-all');
-      if (allBtn && allBtn.nextSibling) {
-        subRow.insertBefore(activeHidden, allBtn.nextSibling);
-        _dsmFitSubchipsTwoRows(true);
-      }
+    if (activeHidden && subRow.firstChild) {
+      subRow.insertBefore(activeHidden, subRow.firstChild);
+      _dsmFitSubchipsTwoRows(true);
     }
+  }
+}
+
+function _dsmPlaceExpandedLessBtn() {
+  const subRow = document.getElementById('explorer-subfolders-row');
+  if (!subRow || subRow.classList.contains('hidden') || !_dsmNav.chipsExpanded) return;
+  const moreBtn = document.getElementById('dsm-subchips-more-btn');
+  const folderBtns = Array.from(subRow.querySelectorAll('.dsm-subchip-folder'));
+  if (!moreBtn || !folderBtns.length || subRow.clientWidth <= 0) return;
+
+  folderBtns.forEach(b => { b.style.maxWidth = ''; });
+  subRow.appendChild(moreBtn);
+
+  const rowRect = subRow.getBoundingClientRect();
+  const btnW = Math.ceil(moreBtn.getBoundingClientRect().width) || 96;
+  const gap = 6;
+  const maxRightForRow1 = rowRect.left + subRow.clientWidth - btnW - gap;
+  const row1Top = folderBtns[0].offsetTop;
+
+  let lastFitIdx = -1;
+  for (let i = 0; i < folderBtns.length; i++) {
+    const el = folderBtns[i];
+    if (Math.abs(el.offsetTop - row1Top) > 4) break;
+    if (el.getBoundingClientRect().right <= maxRightForRow1) {
+      lastFitIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  if (lastFitIdx >= 0) {
+    subRow.insertBefore(moreBtn, folderBtns[lastFitIdx + 1] || null);
+  } else {
+    const availW = Math.max(110, subRow.clientWidth - btnW - gap - 2);
+    folderBtns[0].style.maxWidth = availW + 'px';
+    subRow.insertBefore(moreBtn, folderBtns[1] || null);
   }
 }
 
@@ -7796,6 +8683,8 @@ window.addEventListener('resize', () => {
   if (_dsmSubchipsResizeTimer) clearTimeout(_dsmSubchipsResizeTimer);
   _dsmSubchipsResizeTimer = setTimeout(() => {
     if (typeof _dsmFitSubchipsTwoRows === 'function') _dsmFitSubchipsTwoRows();
+    if (typeof _dsmPlaceExpandedLessBtn === 'function') _dsmPlaceExpandedLessBtn();
+    if (typeof _dsmFitExplorerActionsRow === 'function') _dsmFitExplorerActionsRow();
   }, 80);
 });
 
@@ -7811,10 +8700,30 @@ function dsmCopyCurrentDirPath() {
   const dir = _dsmNormPath(_dsmNav.curDir) || (!_isScopePlaceholderPath(rawTarget) ? _normalizeUserFsPath(rawTarget) : '');
   if (!dir) { showToast('Kein konkreter Ordnerpfad aktiv.', 'info'); return; }
   const disp = typeof toGermanDisplayPath === 'function' ? toGermanDisplayPath(dir) : dir;
+  const fallbackCopy = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = dir;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) {
+        showToast(`📋 Pfad in Zwischenablage kopiert: ${disp}`, 'success');
+        return;
+      }
+    } catch (_) {}
+    showToast(`Ordnerpfad: ${disp}`, 'info');
+  };
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(dir).then(() => showToast(`📋 Pfad kopiert: ${disp}`, 'success')).catch(() => showToast(dir, 'info'));
+    navigator.clipboard.writeText(dir)
+      .then(() => showToast(`📋 Pfad in Zwischenablage kopiert: ${disp}`, 'success'))
+      .catch(fallbackCopy);
   } else {
-    showToast(dir, 'info');
+    fallbackCopy();
   }
 }
 
@@ -7838,6 +8747,11 @@ function _dsmGetScopeAudioFiles(dirPath) {
 function _dsmGetScopeImageFiles(dirPath) {
   const dir = dirPath !== undefined ? dirPath : _dsmNav.curDir;
   return _dsmSortMediaTracks(_dsmGetFilesInScope(dir, true).filter(_dsmIsImageFile));
+}
+
+function _dsmGetScopeVideoFiles(dirPath) {
+  const dir = dirPath !== undefined ? dirPath : _dsmNav.curDir;
+  return _dsmSortMediaTracks(_dsmGetFilesInScope(dir, true).filter(_dsmIsVideoFile));
 }
 
 const _DSM_CAT_META = {
@@ -7985,25 +8899,20 @@ function dsmRenderMediaBanner(displayList) {
 
     let subText = '';
     let primaryBtnLabel = 'Abspielen';
-    let secondaryBtnHtml = '';
 
     if (useSel) {
       if (isCollection) {
         const albumWord = selAlbumCount === 1 ? 'Album' : 'Alben';
         subText = `${selAlbumCount} von ${albumCount} Alben gewählt · ${selAudio.length} Audio · ${formatBytes(totalBytes)}`;
-        primaryBtnLabel = `${selAlbumCount} ${albumWord} abspielen (${selAudio.length})`;
+        primaryBtnLabel = `${selAlbumCount} ${albumWord} abspielen`;
       } else {
         subText = `${selAudio.length} von ${scopeAudio.length} Audio gewählt · ${formatBytes(totalBytes)}`;
         primaryBtnLabel = `Auswahl abspielen (${selAudio.length})`;
       }
-      secondaryBtnHtml = `
-        <button type="button" onclick="dsmStartAlbumPlayback('all')" class="px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="Alle ${scopeAudio.length} Titel aus allen Unterordnern abspielen">
-          <i class="fa-solid fa-layer-group text-[11px]"></i><span>Alle (${scopeAudio.length})</span>
-        </button>`;
     } else {
       if (isCollection) {
         subText = `${albumCount} Alben · ${scopeAudio.length} Audio · ${formatBytes(totalBytes)}`;
-        primaryBtnLabel = `Alle abspielen (${scopeAudio.length})`;
+        primaryBtnLabel = `${albumCount} Alben abspielen`;
       } else {
         subText = `${scopeAudio.length} Audio · ${formatBytes(totalBytes)}`;
         primaryBtnLabel = 'Abspielen';
@@ -8025,11 +8934,13 @@ function dsmRenderMediaBanner(displayList) {
     const offlineSaveDir = (!isParentMusicDir && bannerDir) ? bannerDir : '';
     const offlineAlbumSaved = Boolean(isRemoteClient() && offlineSaveDir && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(offlineSaveDir));
     let offlineBannerBtnHtml = '';
+    let isMultiAlbumPair = false;
     if (isRemoteClient() && targetTracks.length > 0) {
       if (isParentMusicDir && selAudio.length > 0) {
+        isMultiAlbumPair = true;
         const albWord = selAlbumCount === 1 ? 'Album' : 'Alben';
-        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmSaveSelectedAlbumsOffline()" class="dsm-dup-pill px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0" title="Alle ${selAlbumCount} angehakten ${albWord} nacheinander offline auf diesem Gerät speichern">
-          <i class="fa-solid fa-cloud-arrow-down"></i><span>${selAlbumCount} ${albWord} offline speichern</span>
+        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmSaveSelectedAlbumsOffline()" class="dsm-banner-pair-btn dsm-dup-pill px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5" title="Alle ${selAlbumCount} angehakten ${albWord} nacheinander offline auf diesem Gerät speichern">
+          <i class="fa-solid fa-cloud-arrow-down shrink-0"></i><span>${selAlbumCount} ${albWord} offline</span>
         </button>`;
       } else if (!isParentMusicDir && offlineSaveDir) {
         offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmHandleBannerOfflineBtn('${escapeJs(offlineSaveDir)}', '${escapeJs(_dsmCleanAlbumTitle(curName))}')" class="dsm-dup-pill px-3 py-2 rounded-xl ${offlineAlbumSaved ? 'dsm-offline-saved-btn' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70'} text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="${offlineAlbumSaved ? 'Dieses Album ist offline auf diesem Gerät gespeichert (tippen zum Verwalten)' : 'Ganzes Album für die Autofahrt offline auf diesem Gerät speichern'}">
@@ -8045,56 +8956,78 @@ function dsmRenderMediaBanner(displayList) {
         <div class="dsm-banner-title">${escapeHtml(_dsmCleanAlbumTitle(curName))}</div>
         <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
       </div>
-      <div class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
-        <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-          <i class="fa-solid fa-play"></i><span>${escapeHtml(primaryBtnLabel)}</span>
+      <div class="dsm-banner-actions-wrap ${isMultiAlbumPair ? 'dsm-banner-actions-pair' : ''} flex items-center gap-2 min-w-0 max-w-full flex-wrap">
+        <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="${isMultiAlbumPair ? 'dsm-banner-pair-btn justify-center' : 'shrink-0'} px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+          <i class="fa-solid fa-play shrink-0"></i><span>${escapeHtml(primaryBtnLabel)}</span>
         </button>
         ${offlineBannerBtnHtml}
         ${appleExportBtnHtml}
         ${albumCoverBtnHtml}
-        ${secondaryBtnHtml}
       </div>`;
     return;
   }
 
-  // 2) Foto-Diashow-Banner NUR wenn „Bilder“ aktiv gewählt ist ODER Bilder wirklich >= 50% der Dateien ausmachen!
+  // 2) Foto-Ordner / Foto-Sammlung — exakt gleich aufgebaut wie Musik (Ordner-Auswahl -> „X Ordner abspielen“ / „Abspielen“)
   const imagesExplicit = selCats.has('image');
-  const imagesDominate = scopeImages.length >= 2 && (
+  const imagesDominate = scopeImages.length >= 1 && (
     imagesExplicit ||
     (allScopeFiles.length > 0 && scopeImages.length >= allScopeFiles.length * 0.5)
   );
   if (imagesDominate) {
+    const uniqueDirs = new Set(scopeImages.map(f => _dsmDirOf(f).toLowerCase()));
+    const folderCount = uniqueDirs.size;
+    const isCollection = folderCount > 1;
     const selImgs = scopeImages.filter(f => state.selectedFilePaths.has(f.path));
-    const useSel = selImgs.length >= 2 && selImgs.length < scopeImages.length;
+    const useSel = selImgs.length > 0 && selImgs.length < scopeImages.length;
+    const selFolderCount = useSel ? new Set(selImgs.map(f => _dsmDirOf(f).toLowerCase())).size : folderCount;
     const target = useSel ? selImgs : scopeImages;
     const totalBytes = target.reduce((s, f) => s + (f.size || 0), 0);
     const cloudImgs = target.filter(f => f && f.is_cloud_placeholder);
     const localCount = target.length - cloudImgs.length;
     const cloudBytes = cloudImgs.reduce((s, f) => s + (f.size || 0), 0);
-    const btnLbl = useSel ? `Diashow (${selImgs.length} gewählt)` : `Diashow starten (${scopeImages.length})`;
-    const breakdown = selFileCats.length > 1
-      ? _dsmFormatSelectedCounts(catCounts, selCats.has('folder') ? scopeFoldersCount : 0, selCats)
-      : `${target.length} Bilder${useSel ? ' (Auswahl)' : ''}`;
+
+    let subText = '';
+    let primaryBtnLabel = 'Abspielen';
+    if (useSel) {
+      if (isCollection) {
+        subText = `${selFolderCount} von ${folderCount} Ordnern gewählt · ${selImgs.length} Bilder · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = `${selFolderCount} Ordner abspielen`;
+      } else {
+        subText = `${selImgs.length} von ${scopeImages.length} Bildern gewählt · ${formatBytes(totalBytes)}`;
+        primaryBtnLabel = `Auswahl abspielen ${selImgs.length}`;
+      }
+    } else if (isCollection) {
+      subText = `${folderCount} Ordner · ${scopeImages.length} Bilder · ${formatBytes(totalBytes)}`;
+      primaryBtnLabel = `${folderCount} Ordner abspielen`;
+    } else {
+      subText = `${scopeImages.length} ${scopeImages.length === 1 ? 'Bild' : 'Bilder'} · ${formatBytes(totalBytes)}`;
+      primaryBtnLabel = 'Abspielen';
+    }
     const cloudNote = cloudImgs.length > 0 ? ` · ☁️ ${cloudImgs.length} nur in Cloud` : '';
     const loadBtnHtml = cloudImgs.length > 0
-      ? `<button type="button" id="dsm-banner-load-cloud-btn" onclick="dsmLoadCloudFolderInBanner()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-           <i class="fa-solid fa-cloud-arrow-down"></i><span>Ordner laden (${cloudImgs.length} · ${formatBytes(cloudBytes)})</span>
+      ? `<button type="button" id="dsm-banner-load-cloud-btn" onclick="dsmLoadCloudFolderInBanner()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+           <i class="fa-solid fa-cloud-arrow-down"></i><span>Ordner laden ${cloudImgs.length} · ${formatBytes(cloudBytes)}</span>
          </button>`
       : '';
-    const playBtnHtml = (cloudImgs.length === 0 || localCount >= 2)
-      ? `<button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
-           <i class="fa-solid fa-play"></i><span>${escapeHtml(btnLbl)}</span>
+    const playBtnHtml = (cloudImgs.length === 0 || localCount >= 1)
+      ? `<button type="button" onclick="dsmStartPhotoSlideshowFromList()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0">
+           <i class="fa-solid fa-play shrink-0"></i><span>${escapeHtml(primaryBtnLabel)}</span>
          </button>`
       : '';
-    const emblemClick = (cloudImgs.length > 0 && localCount < 2)
+    const emblemClick = (cloudImgs.length > 0 && localCount < 1)
       ? 'onclick="dsmLoadCloudFolderInBanner()"'
       : 'onclick="dsmStartPhotoSlideshowFromList()"';
+    const bannerDir = _dsmDirOf(target[0]) || _dsmNav.curDir;
+    const hasLocalForThumb = target.some(f => f && !f.is_cloud_placeholder);
+    const thumbHtml = (bannerDir && hasLocalForThumb)
+      ? `<img class="dsm-banner-img" src="${_dsmCoverUrl('api/folder-cover', bannerDir)}" alt="Bilder" ${emblemClick} onerror="dsmReplaceBannerImgWithEmblem(this, 'image')">`
+      : _dsmBuildFilterEmblemHtml('image', emblemClick);
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      ${_dsmBuildFilterEmblemHtml('image', emblemClick)}
+      ${thumbHtml}
       <div class="flex-1 min-w-0">
         <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-        <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}${cloudNote}</div>
+        <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(subText)}${cloudNote}</div>
       </div>
       <div id="dsm-banner-actions" class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
         ${loadBtnHtml}
@@ -8103,21 +9036,39 @@ function dsmRenderMediaBanner(displayList) {
     return;
   }
 
-  // 3) Allgemeines Übersichts-Banner mit passendem Dateityp-Schnellfilter-Logo & genauer Aufschlüsselung!
+  // 3) Allgemeines Übersichts-Banner (inkl. Video-Ordner-Auswahl identisch zu Audio & Bilder!)
   const totalBytes = allScopeFiles.reduce((s, f) => s + Number(f.size || 0), 0);
-  const breakdown = _dsmFormatSelectedCounts(catCounts, scopeFoldersCount > 0 && (selCats.has('folder') || allScopeFiles.length === 0) ? scopeFoldersCount : 0, selCats);
-  const scopeVideos = allScopeFiles.filter(f => (f.category || '').toLowerCase() === 'video' && !f.is_cloud_placeholder);
+  const scopeVideos = _dsmGetScopeVideoFiles(_dsmNav.curDir).filter(f => !f.is_cloud_placeholder);
+  let subTextGen = _dsmFormatSelectedCounts(catCounts, scopeFoldersCount > 0 && (selCats.has('folder') || allScopeFiles.length === 0) ? scopeFoldersCount : 0, selCats);
   let videoPlayBtnHtml = '';
-  if (scopeVideos.length > 0 && (primaryFilterCat === 'video' || scopeVideos.length === allScopeFiles.length)) {
+  if (scopeVideos.length > 0 && (primaryFilterCat === 'video' || scopeVideos.length >= allScopeFiles.length * 0.5)) {
+    const vidDirs = new Set(scopeVideos.map(f => _dsmDirOf(f).toLowerCase()));
+    const vidFolderCnt = vidDirs.size;
     const selVids = scopeVideos.filter(f => state.selectedFilePaths.has(f.path));
     const useSelV = selVids.length > 0 && selVids.length < scopeVideos.length;
-    const vidLbl = useSelV
-      ? `Auswahl abspielen (${selVids.length})`
-      : (scopeVideos.length > 1 ? `Alle abspielen (${scopeVideos.length})` : 'Abspielen');
+    const selVidFolderCnt = useSelV ? new Set(selVids.map(f => _dsmDirOf(f).toLowerCase())).size : vidFolderCnt;
+    const vidTarget = useSelV ? selVids : scopeVideos;
+    const vidBytes = vidTarget.reduce((s, f) => s + Number(f.size || 0), 0);
+    let vidLbl = 'Abspielen';
+    if (useSelV) {
+      if (vidFolderCnt > 1) {
+        subTextGen = `${selVidFolderCnt} von ${vidFolderCnt} Ordnern gewählt · ${selVids.length} Videos · ${formatBytes(vidBytes)}`;
+        vidLbl = `${selVidFolderCnt} Ordner abspielen`;
+      } else {
+        subTextGen = `${selVids.length} von ${scopeVideos.length} Videos gewählt · ${formatBytes(vidBytes)}`;
+        vidLbl = `Auswahl abspielen ${selVids.length}`;
+      }
+    } else if (vidFolderCnt > 1) {
+      subTextGen = `${vidFolderCnt} Ordner · ${scopeVideos.length} Videos · ${formatBytes(vidBytes)}`;
+      vidLbl = `${vidFolderCnt} Ordner abspielen`;
+    } else {
+      subTextGen = `${scopeVideos.length} ${scopeVideos.length === 1 ? 'Video' : 'Videos'} · ${formatBytes(vidBytes)}`;
+      vidLbl = 'Abspielen';
+    }
     videoPlayBtnHtml = `
-      <div class="flex items-center gap-2 shrink-0 flex-wrap">
-        <button type="button" onclick="dsmStartVideoPlaylistPlayback()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md transition flex items-center gap-1.5 shrink-0" title="Videos nacheinander abspielen (PC oder verbundenen TV)">
-          <i class="fa-solid fa-play"></i><span>${escapeHtml(vidLbl)}</span>
+      <div class="dsm-banner-actions-wrap flex items-center gap-2 shrink-0 flex-wrap">
+        <button type="button" onclick="dsmStartVideoPlaylistPlayback()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5 shrink-0" title="Videos nacheinander abspielen (Gerät, AirPlay oder TV)">
+          <i class="fa-solid fa-play shrink-0"></i><span>${escapeHtml(vidLbl)}</span>
         </button>
       </div>`;
   }
@@ -8126,9 +9077,16 @@ function dsmRenderMediaBanner(displayList) {
     ${_dsmBuildFilterEmblemHtml(primaryFilterCat)}
     <div class="flex-1 min-w-0">
       <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-      <div class="dsm-banner-sub">${escapeHtml(breakdown || `${rows.length} Einträge`)}${totalBytes > 0 ? ` · ${formatBytes(totalBytes)}` : ''}</div>
+      <div class="dsm-banner-sub">${escapeHtml(subTextGen || `${rows.length} Einträge`)}${(!videoPlayBtnHtml && totalBytes > 0) ? ` · ${formatBytes(totalBytes)}` : ''}</div>
     </div>
     ${videoPlayBtnHtml}`;
+}
+
+function dsmReplaceBannerImgWithEmblem(imgEl, cat = 'image') {
+  if (!imgEl || !imgEl.parentNode) return;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = _dsmBuildFilterEmblemHtml(cat, 'onclick="dsmStartPhotoSlideshowFromList()"');
+  if (wrap.firstElementChild) imgEl.replaceWith(wrap.firstElementChild);
 }
 
 function dsmStartAlbumPlayback(mode = 'auto') {
@@ -8149,8 +9107,28 @@ function dsmStartAlbumPlayback(mode = 'auto') {
 }
 
 async function dsmPlayFolder(folderPath, startTrackPath = '') {
+  const selCats = state.selectedCategories instanceof Set ? state.selectedCategories : new Set(['all']);
+  const selFileCats = Array.from(selCats).filter(c => c !== 'all' && c !== 'folder');
+  const onlyImageFilter = selFileCats.length === 1 && selFileCats[0] === 'image';
+  const onlyVideoFilter = selFileCats.length === 1 && selFileCats[0] === 'video';
+
+  if (onlyImageFilter) {
+    return dsmStartPhotoFolderPlayback(folderPath);
+  }
+  if (onlyVideoFilter) {
+    return dsmStartVideoPlaylistPlayback(folderPath);
+  }
+
   let tracks = _dsmGetScopeAudioFiles(folderPath);
   if (!tracks.length) {
+    const scopeImgs = _dsmGetScopeImageFiles(folderPath);
+    const scopeVids = _dsmGetScopeVideoFiles(folderPath);
+    if (scopeVids.length > 0 && scopeVids.length >= scopeImgs.length) {
+      return dsmStartVideoPlaylistPlayback(folderPath);
+    }
+    if (scopeImgs.length > 0) {
+      return dsmStartPhotoFolderPlayback(folderPath);
+    }
     try {
       const r = await fetch('/api/folder-audio?path=' + encodeURIComponent(folderPath));
       if (r && r.ok) {
@@ -8162,7 +9140,7 @@ async function dsmPlayFolder(folderPath, startTrackPath = '') {
     } catch (_) {}
   }
   if (!tracks.length) {
-    showToast('Keine Musikdateien in diesem Ordner gefunden.', 'info');
+    showToast('Keine abspielbaren Medien in diesem Ordner gefunden.', 'info');
     return false;
   }
   // Cloud-Schutz: Wenn alle Titel nur online in iCloud/OneDrive/Google Drive liegen, KEINEN Massen-Download auslösen!
@@ -8179,6 +9157,26 @@ async function dsmPlayFolder(folderPath, startTrackPath = '') {
     ? (playPool.find(t => t.path.toLowerCase() === startTrackPath.toLowerCase()) || playPool[0])
     : playPool[0];
   selectPreviewRow(startItem);
+  return true;
+}
+
+function dsmStartPhotoFolderPlayback(folderPath) {
+  const imgs = _dsmGetScopeImageFiles(folderPath);
+  if (!imgs.length) {
+    showToast('Keine Bilder in diesem Ordner gefunden.', 'info');
+    return false;
+  }
+  const localImgs = imgs.filter(f => !f.is_cloud_placeholder);
+  if (!localImgs.length) {
+    showToast('☁️ Die Bilder in diesem Ordner liegen nur online in der Cloud — erst über „Ordner laden“ lokal abrufen.', 'info');
+    return true;
+  }
+  _dsmPhotoCast.playlist = localImgs;
+  _dsmSlideshowOpenedPane = !state.previewVisible;
+  _dsmSlideshowAllowCloud = false;
+  _dsmImgSlideshowRunning = localImgs.length >= 2;
+  if (!state.previewVisible) togglePreviewPane(true, true);
+  selectPreviewRow(localImgs[0]);
   return true;
 }
 
@@ -8263,9 +9261,14 @@ function _dsmGetActiveMusicPlaylist(curPath) {
 }
 
 function _dsmGetSlideshowPool() {
+  if (_dsmPhotoCast && Array.isArray(_dsmPhotoCast.playlist) && _dsmPhotoCast.playlist.length > 0) {
+    if (!state.activePreviewPath || _dsmPhotoCast.playlist.some(f => f.path === state.activePreviewPath)) {
+      return _dsmPhotoCast.playlist;
+    }
+  }
   const allImgs = _dsmGetScopeImageFiles(_dsmNav.curDir);
   const selImgs = allImgs.filter(f => state.selectedFilePaths.has(f.path));
-  return (selImgs.length >= 2 && selImgs.length < allImgs.length) ? selImgs : allImgs;
+  return (selImgs.length > 0 && selImgs.length < allImgs.length) ? selImgs : allImgs;
 }
 
 let _dsmBannerCloudLoading = false;
@@ -8339,37 +9342,40 @@ async function dsmLoadCloudFolderInBanner() {
 }
 
 function dsmStartPhotoSlideshowFromList() {
-  const imgs = _dsmGetSlideshowPool();
-  if (!imgs.length) return;
-  const remainingCloud = imgs.filter(f => f && f.is_cloud_placeholder);
-  if (remainingCloud.length > 0 && remainingCloud.length === imgs.length) {
+  const allImgs = _dsmGetScopeImageFiles(_dsmNav.curDir);
+  const selImgs = allImgs.filter(f => state.selectedFilePaths.has(f.path));
+  const pool = (selImgs.length > 0 && selImgs.length < allImgs.length) ? selImgs : allImgs;
+  if (!pool.length) return;
+  const remainingCloud = pool.filter(f => f && f.is_cloud_placeholder);
+  if (remainingCloud.length > 0 && remainingCloud.length === pool.length) {
     dsmLoadCloudFolderInBanner();
     return;
   }
+  const localImgs = pool.filter(f => !f.is_cloud_placeholder);
+  _dsmPhotoCast.playlist = localImgs;
   _dsmSlideshowOpenedPane = !state.previewVisible;
   _dsmSlideshowAllowCloud = false;
-  if (!state.previewVisible) togglePreviewPane(true);
-  _dsmImgSlideshowRunning = true;
-  const pane = document.getElementById('preview-pane');
-  if (pane) {
-    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
-    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
-  }
-  _dsmPokeSlideshowHud();
-  selectPreviewRow(imgs[0]);
+  _dsmImgSlideshowRunning = localImgs.length >= 2;
+  // Gleich wie Audio & Video: öffnet den Foto-Player mit allen Steuerelementen (AirPlay, TV, Auto-Weiter, Vollbild)
+  if (!state.previewVisible) togglePreviewPane(true, true);
+  selectPreviewRow(localImgs[0]);
 }
 
 // ============================================================================
 // VORSCHAU-NAVIGATION (◀ / ▶) & VOLLBILD
 // ============================================================================
 function _dsmPreviewableFiles() {
-  if (_dsmImgSlideshowRunning) {
+  if (_dsmPreviewKind === 'image') {
     const ssPool = _dsmGetSlideshowPool();
     if (ssPool.length > 0) return ssPool;
   }
   if (dsmIsAudioActive() && _dsmMusic.playlist && _dsmMusic.playlist.length > 0 &&
       _dsmMusic.playlist.some(f => f.path === state.activePreviewPath)) {
     return _dsmMusic.playlist;
+  }
+  if (_dsmPreviewKind === 'video' && _dsmVidTv && Array.isArray(_dsmVidTv.playlist) && _dsmVidTv.playlist.length > 0 &&
+      _dsmVidTv.playlist.some(f => f.path === state.activePreviewPath)) {
+    return _dsmVidTv.playlist;
   }
   const visible = dsmGetDisplayRows().filter(f => f && !f._isVirtualFolder && !f.is_dir);
   if (visible.length > 0) return visible;
@@ -8864,6 +9870,9 @@ async function dsmRotatePreview(delta = 90) {
   if (_dsmPreviewKind === 'image' && _dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.rotateBy === 'function') {
     _dsmImgZoomCtrl.rotateBy(delta);
     _dsmPokeFsHud(2000);
+    const im = document.getElementById('dsm-img-target');
+    const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
+    if (typeof _dsmSyncPhotoCastRotation === 'function') _dsmSyncPhotoCastRotation(rot);
   }
 }
 
@@ -8945,7 +9954,6 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   const pane = document.getElementById('preview-pane');
   if (!pane) return;
   const next = forceClose ? false : !pane.classList.contains('dsm-fullscreen');
-  const shouldClosePaneAfterSlideshow = !next && _dsmSlideshowOpenedPane && isRemoteClient();
   pane.classList.toggle('dsm-fullscreen', next);
   document.documentElement.classList.toggle('dsm-preview-fs-active', next);
   ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
@@ -8955,24 +9963,21 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
     else node.style.removeProperty('display');
   });
   if (!next) {
-    dsmStopImageSlideshow();
     _dsmSlideshowOpenedPane = false;
-    pane.classList.remove('dsm-img-fs');
+    pane.classList.remove('dsm-img-fs', 'dsm-ss-hud-hidden');
     if (pane.classList.contains('is-audio-preview')) {
       requestAnimationFrame(() => dsmScrollActivePlaylistRow(false));
     }
+  } else if (_dsmPreviewKind === 'image') {
+    pane.classList.add('dsm-img-fs');
   }
   _dsmSyncFullscreenExitFab(pane, next);
   _dsmRefreshOverlayIcons();
   if (next && window.innerWidth > window.innerHeight && window.innerHeight <= 600) {
     setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
   }
-  if (shouldClosePaneAfterSlideshow) {
-    togglePreviewPane(false);
-    return;
-  }
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
-    requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
+    requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 60));
   }
   // PDF-Canvas blitzschnell aus dem geladenen pdfDoc auf die neue Vollbild-/Normal-Größe einpassen
   if (_dsmPreviewKind === 'pdf' && _dsmPdfState.doc && document.getElementById('preview-pdf-canvas')) {
@@ -9007,6 +10012,18 @@ function _dsmRefreshOverlayIcons() {
   if (ppBtn) {
     ppBtn.title = _dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow starten';
     ppBtn.innerHTML = `<i class="fa-solid ${_dsmImgSlideshowRunning ? 'fa-pause' : 'fa-play'}"></i><span>${_dsmImgSlideshowRunning ? 'Pause' : 'Start'}</span>`;
+  }
+  const imgPlayBtn = document.getElementById('dsm-img-play-btn');
+  if (imgPlayBtn) {
+    imgPlayBtn.title = _dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow abspielen';
+    imgPlayBtn.innerHTML = _dsmImgSlideshowRunning
+      ? '<i class="fa-solid fa-pause text-base"></i>'
+      : '<i class="fa-solid fa-play text-base pl-0.5"></i>';
+  }
+  const imgAutoBtn = document.getElementById('dsm-img-autonext-btn');
+  if (imgAutoBtn) {
+    imgAutoBtn.classList.toggle('on', _dsmImgSlideshowRunning);
+    imgAutoBtn.textContent = `⏭ Auto-Weiter: ${_dsmImgSlideshowRunning ? 'An' : 'Aus'}`;
   }
 }
 
@@ -9147,6 +10164,9 @@ function dsmMusicShowAirplay() {
 }
 
 function _dsmUpdateMediaSession(title, album, coverUrl) {
+  if (title) {
+    try { document.title = String(title).trim(); } catch (_) {}
+  }
   if (!('mediaSession' in navigator)) return;
   try {
     const artwork = coverUrl
@@ -12405,47 +13425,218 @@ function _dsmToggleSlideshowHudOnTap() {
   }
 }
 
+const _DSM_DEFAULT_DOC_TITLE = (typeof document !== 'undefined' && document.title) ? document.title : 'Datei-Suchmaschine Pro';
+
+function _dsmSetMediaPageTitle(title, artist = '', thumbUrl = '') {
+  const clean = String(title || '').trim();
+  if (clean) {
+    try { document.title = clean; } catch (_) {}
+  }
+  const apEl = document.getElementById('dsm-photo-airplay-video');
+  if (apEl) apEl.title = clean;
+  if ('mediaSession' in navigator) {
+    try {
+      const artwork = thumbUrl
+        ? [{ src: new URL(thumbUrl, window.location.href).href, sizes: '512x512', type: 'image/jpeg' }]
+        : [];
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: clean || 'Foto',
+        artist: String(artist || '').trim(),
+        album: '',
+        artwork,
+      });
+    } catch (_) {}
+  }
+}
+
+function _dsmRestorePageTitle() {
+  try { document.title = _DSM_DEFAULT_DOC_TITLE; } catch (_) {}
+}
+
+function _dsmFmtImgSec(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function _dsmActiveAirplayDurSec() {
+  return Math.max(3, Math.min(30, Math.round((_dsmImgSlideshowIntervalMs || 5000) / 1000)));
+}
+
+const _dsmImgProg = {
+  rafId: 0,
+  startMs: 0,
+  durMs: 5000,
+  lastApTime: 0,
+  lastApAt: 0,
+};
+
+function _dsmStopImgProgressBar(resetToZero = true) {
+  if (_dsmImgProg.rafId) {
+    cancelAnimationFrame(_dsmImgProg.rafId);
+    _dsmImgProg.rafId = 0;
+  }
+  const durSec = _dsmActiveAirplayDurSec();
+  const fill = document.getElementById('dsm-img-prog-fill');
+  const curEl = document.getElementById('dsm-img-cur');
+  const durEl = document.getElementById('dsm-img-dur');
+  if (durEl) durEl.textContent = _dsmFmtImgSec(durSec);
+  if (resetToZero) {
+    if (fill) fill.style.transform = 'scaleX(0)';
+    if (curEl) curEl.textContent = '0:00';
+  }
+}
+
+function _dsmStartImgProgressBar(durMs) {
+  const apElInit = document.getElementById('dsm-photo-airplay-video');
+  const initApTime = (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single' && apElInit && isFinite(apElInit.currentTime))
+    ? Number(apElInit.currentTime || 0) : 0;
+  _dsmStopImgProgressBar(initApTime < 0.05);
+  _dsmImgProg.durMs = Math.max(1000, Number(durMs || _dsmImgSlideshowIntervalMs || 5000));
+  _dsmImgProg.startMs = performance.now();
+  _dsmImgProg.lastApTime = initApTime;
+  _dsmImgProg.lastApAt = performance.now();
+
+  const tick = (now) => {
+    if (!_dsmImgSlideshowRunning) {
+      _dsmStopImgProgressBar(true);
+      return;
+    }
+    const fill = document.getElementById('dsm-img-prog-fill');
+    const curEl = document.getElementById('dsm-img-cur');
+    const durEl = document.getElementById('dsm-img-dur');
+    if (!fill) {
+      _dsmImgProg.rafId = 0;
+      return;
+    }
+    const targetDurSec = _dsmImgProg.durMs / 1000;
+    let elapsedSec = 0;
+    let totalSec = targetDurSec;
+
+    const apEl = document.getElementById('dsm-photo-airplay-video');
+    const usingAirplaySingle = Boolean(
+      _dsmPhotoCast.airplayActive &&
+      _dsmPhotoCast.airplayMode === 'single' &&
+      apEl &&
+      isFinite(apEl.duration) &&
+      apEl.duration > 0.5
+    );
+    if (usingAirplaySingle) {
+      totalSec = apEl.duration;
+      const rawT = Number(apEl.currentTime || 0);
+      if (Math.abs(rawT - _dsmImgProg.lastApTime) > 0.015 || rawT < _dsmImgProg.lastApTime) {
+        _dsmImgProg.lastApTime = rawT;
+        _dsmImgProg.lastApAt = now;
+      }
+      if (!apEl.paused && apEl.readyState >= 2) {
+        const smoothDelta = Math.min(0.6, Math.max(0, (now - _dsmImgProg.lastApAt) / 1000));
+        elapsedSec = Math.min(totalSec, _dsmImgProg.lastApTime + smoothDelta);
+      } else {
+        elapsedSec = Math.min(totalSec, rawT);
+      }
+    } else {
+      elapsedSec = Math.min(totalSec, Math.max(0, (now - _dsmImgProg.startMs) / 1000));
+    }
+
+    const pct = totalSec > 0 ? Math.max(0, Math.min(1, elapsedSec / totalSec)) : 0;
+    fill.style.transform = `scaleX(${pct.toFixed(4)})`;
+    if (curEl) curEl.textContent = _dsmFmtImgSec(Math.min(Math.floor(elapsedSec + 0.05), Math.round(totalSec)));
+    if (durEl) durEl.textContent = _dsmFmtImgSec(Math.round(totalSec));
+
+    _dsmImgProg.rafId = requestAnimationFrame(tick);
+  };
+  _dsmImgProg.rafId = requestAnimationFrame(tick);
+}
+
 function dsmCycleSlideshowSpeed() {
-  const speeds = [3000, 5000, 10000];
+  const speeds = [3000, 5000, 10000, 15000];
   const idx = speeds.indexOf(_dsmImgSlideshowIntervalMs);
   _dsmImgSlideshowIntervalMs = speeds[(idx + 1) % speeds.length];
+  const sec = Math.round(_dsmImgSlideshowIntervalMs / 1000);
+  const lbl = `${sec}s`;
   const spBtn = document.getElementById('dsm-ss-speed-btn');
-  if (spBtn) spBtn.textContent = `${Math.round(_dsmImgSlideshowIntervalMs / 1000)}s`;
+  if (spBtn) spBtn.textContent = lbl;
+  const dockSpBtn = document.getElementById('dsm-img-speed-btn');
+  if (dockSpBtn) dockSpBtn.textContent = lbl;
+  const durEl = document.getElementById('dsm-img-dur');
+  if (durEl) durEl.textContent = _dsmFmtImgSec(sec);
+
+  // AirPlay entprellt (350ms) auf neue Balken-Dauer (3s / 5s / 10s / 15s) umschalten, damit schnelles Durchtippen keine unnötigen Encode-Jobs startet
+  clearTimeout(_dsmImgProg.speedSyncTimer);
+  _dsmImgProg.speedSyncTimer = setTimeout(() => {
+    const curSec = _dsmActiveAirplayDurSec();
+    if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single' && _dsmPhotoCast.curPath) {
+      _dsmLoadSingleAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, _dsmPhotoCast.airplayRot, false);
+    } else if (_dsmPhotoCast.curPath && _dsmPhotoSupportsAirplay()) {
+      _dsmPrewarmAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, 0, curSec);
+      _dsmPrewarmNextAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud);
+    }
+  }, 350);
+
   if (_dsmImgSlideshowRunning) {
     _dsmScheduleSlideshowNext();
     _dsmPokeSlideshowHud(false);
+  } else {
+    _dsmStopImgProgressBar(true);
   }
+}
+
+function _dsmAdvanceSlideshowStep() {
+  clearTimeout(_dsmImgSlideshowTimer);
+  _dsmImgSlideshowTimer = 0;
+  if (!_dsmImgSlideshowRunning) return;
+  const imgs = _dsmGetSlideshowPool();
+  if (imgs.length < 2) { dsmStopImageSlideshow(); return; }
+  const idx = imgs.findIndex(f => f.path === state.activePreviewPath);
+  selectPreviewRow(imgs[(idx + 1) % imgs.length]);
 }
 
 function _dsmScheduleSlideshowNext() {
   clearTimeout(_dsmImgSlideshowTimer);
   _dsmImgSlideshowTimer = 0;
-  if (!_dsmImgSlideshowRunning) return;
-  _dsmImgSlideshowTimer = setTimeout(() => {
-    if (!_dsmImgSlideshowRunning) return;
-    const imgs = _dsmGetSlideshowPool();
-    if (imgs.length < 2) { dsmStopImageSlideshow(); return; }
-    const idx = imgs.findIndex(f => f.path === state.activePreviewPath);
-    selectPreviewRow(imgs[(idx + 1) % imgs.length]);
-  }, _dsmImgSlideshowIntervalMs);
+  if (!_dsmImgSlideshowRunning) {
+    _dsmStopImgProgressBar(true);
+    return;
+  }
+  const durMs = _dsmImgSlideshowIntervalMs;
+  _dsmStartImgProgressBar(durMs);
+  // Bei aktivem Einzelbild-AirPlay löst das Video-`ended`-Event am EXAKTEN Balken-Ende (3/5/10/15s) den Wechsel aus,
+  // damit die TV-Anzeige niemals vorzeitig abgeschnitten wird! Der Timer dient nur als Ausfallsicherung.
+  const isAirplaySingle = Boolean(_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single');
+  const waitMs = isAirplaySingle ? (durMs + 6000) : durMs;
+  _dsmImgSlideshowTimer = setTimeout(_dsmAdvanceSlideshowStep, waitMs);
 }
 
-function dsmStopImageSlideshow() {
+function dsmStopImageSlideshow(resetBar = false) {
   _dsmImgSlideshowRunning = false;
   _dsmSlideshowAllowCloud = false;
   _dsmCloudFolderLoadAbort = true;
   clearTimeout(_dsmImgSlideshowTimer);
   _dsmImgSlideshowTimer = 0;
   clearTimeout(_dsmImgHudTimer);
+  const apEl = document.getElementById('dsm-photo-airplay-video');
+  // Wie bei Video & Audio: bei Pause exakt das aktuelle Frame einfrieren (apEl.pause()),
+  // damit das Foto dauerhaft am TV sichtbar bleibt und AirPlay NICHT durch `ended` getrennt wird!
+  if (_dsmPhotoCast.airplayActive && apEl) {
+    _dsmPhotoCast.userPaused = true;
+    try {
+      if (_dsmPhotoCast.airplayMode === 'single' && (apEl.ended || (isFinite(apEl.duration) && apEl.duration > 0.5 && apEl.currentTime >= apEl.duration - 0.25))) {
+        apEl.currentTime = Math.min(0.4, (apEl.duration || 3) * 0.25);
+      }
+      apEl.pause();
+    } catch (_) {}
+  }
+  _dsmStopImgProgressBar(Boolean(resetBar || !_dsmPhotoCast.airplayActive));
   const pane = document.getElementById('preview-pane');
   if (pane) pane.classList.remove('dsm-slideshow-active', 'dsm-ss-hud-hidden');
   _dsmRefreshOverlayIcons();
   _dsmVidTvSyncUi();
 }
 
-function dsmToggleImageSlideshow() {
+function dsmToggleImageSlideshow(stayInPlayer = false) {
   if (_dsmImgSlideshowRunning) {
-    dsmStopImageSlideshow();
+    dsmStopImageSlideshow(false);
     return;
   }
   const imgs = _dsmGetSlideshowPool();
@@ -12454,13 +13645,42 @@ function dsmToggleImageSlideshow() {
     return;
   }
   _dsmImgSlideshowRunning = true;
+  _dsmPhotoCast.userPaused = false;
   const pane = document.getElementById('preview-pane');
   if (pane) {
-    pane.classList.add('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active');
-    if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+    pane.classList.add('dsm-slideshow-active');
+    if (!stayInPlayer) {
+      pane.classList.add('dsm-fullscreen', 'dsm-img-fs');
+      if (typeof _dsmSyncFullscreenExitFab === 'function') _dsmSyncFullscreenExitFab(pane, true);
+    }
+  }
+  // Falls AirPlay bereits verbunden ist (auch nach Pause!): sofort direkt weiterabspielen ohne AirPlay zu verlieren!
+  if (_dsmPhotoCast.lastSentCrop) {
+    _dsmPhotoCast.lastSentCrop = '';
+    if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') _dsmImgZoomCtrl.fit(true);
+  }
+  const apEl = document.getElementById('dsm-photo-airplay-video');
+  if (_dsmPhotoCast.airplayActive && apEl) {
+    if (_dsmPhotoCast.airplayMode === 'slideshow' && apEl.src) {
+      apEl.play().catch(() => {});
+    } else if (_dsmPhotoCast.airplayMode === 'single' && _dsmPhotoCast.curPath) {
+      const wantDur = _dsmActiveAirplayDurSec();
+      const sameClip = Boolean(_dsmPhotoCast.airplayPath === _dsmPhotoCast.curPath && _dsmPhotoCast.airplayDur === wantDur && !_dsmPhotoCast.airplayCrop && apEl.src);
+      if (!sameClip) {
+        _dsmLoadSingleAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, _dsmPhotoCast.airplayRot, false, '');
+      } else {
+        apEl.loop = false;
+        try {
+          if (apEl.ended || (isFinite(apEl.duration) && apEl.duration > 0.5 && apEl.currentTime >= apEl.duration - 0.25)) {
+            apEl.currentTime = 0;
+          }
+        } catch (_) {}
+        apEl.play().catch(() => {});
+      }
+    }
   }
   _dsmRefreshOverlayIcons();
-  _dsmPokeSlideshowHud();
+  if (!stayInPlayer) _dsmPokeSlideshowHud();
   if (_dsmImgZoomCtrl) requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 40));
   _dsmScheduleSlideshowNext();
 }
@@ -12507,43 +13727,82 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
     _dsmImgZoomCtrl = null;
   }
 
-  const isFsNow = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
   const ssPool = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
   const ssIdx = ssPool.findIndex(f => f.path === path);
-  const ssCounterText = (ssPool.length > 0 && ssIdx >= 0) ? `${ssIdx + 1} / ${ssPool.length}` : '';
-  const ssBarHtml = isFsNow ? `
-      <div id="dsm-ss-bar" class="dsm-ss-bar" onclick="event.stopPropagation()">
-        <button type="button" onclick="dsmStepPreview(-1); _dsmPokeSlideshowHud(false);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
-        <button id="dsm-ss-playpause-btn" type="button" class="is-primary" onclick="dsmToggleImageSlideshow()" title="${_dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow starten'}">
-          <i class="fa-solid ${_dsmImgSlideshowRunning ? 'fa-pause' : 'fa-play'}"></i><span>${_dsmImgSlideshowRunning ? 'Pause' : 'Start'}</span>
-        </button>
-        ${ssCounterText ? `<span class="dsm-ss-counter">${ssCounterText}</span>` : ''}
-        <button id="dsm-ss-speed-btn" type="button" onclick="dsmCycleSlideshowSpeed()" title="Tempo wechseln (3s / 5s / 10s)">${Math.round(_dsmImgSlideshowIntervalMs / 1000)}s</button>
-        <button type="button" onclick="dsmStepPreview(1); _dsmPokeSlideshowHud(false);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
-        <button type="button" class="is-exit" onclick="dsmTogglePreviewFullscreen(true)" title="Diashow / Vollbild beenden"><i class="fa-solid fa-xmark"></i><span>Zurück</span></button>
-      </div>` : '';
+  const fotoBadge = (ssIdx >= 0 && ssPool.length > 1) ? `<span class="dsm-mp-track-badge">Bild ${ssIdx + 1} / ${ssPool.length}</span>` : '';
+  const rawImgName = ((fileObj && fileObj.name) || path.split(/[\\/]/).pop() || '').replace(/\.[^.]+$/, '');
+  const folderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
+  const secVal = _dsmActiveAirplayDurSec();
+  const secTxt = `${secVal}s`;
+  const durTxt = _dsmFmtImgSec(secVal);
+  _dsmSetMediaPageTitle(rawImgName, folderName, imgUrl);
+  const supportsAirplay = _dsmPhotoSupportsAirplay();
+  const apActive = Boolean(_dsmPhotoCast.airplayActive);
+  const dlnaActive = Boolean(_dsmPhotoCast.dlnaDevice);
+  const airplaySvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/></svg>`;
+  const airplayBtnHtml = supportsAirplay
+    ? `<button id="dsm-img-airplay-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${apActive ? 'airplay-active' : ''}" onclick="dsmPhotoShowAirplay()" title="${apActive ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay auf Apple TV / AirPlay-2-TV wiedergeben'}">
+         ${airplaySvg}
+         <span>AirPlay</span>
+       </button>`
+    : '';
+  const dlnaBtnHtml = `<button id="dsm-img-dlna-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${dlnaActive ? 'airplay-active' : ''}" onclick="dsmOpenPhotoTvMenu(event)" title="${dlnaActive ? 'Läuft auf ' + escapeHtml(_dsmPhotoCast.dlnaDevice.name) : 'Direkt an Samsung QLED / DLNA-TV senden'}">
+       <i class="fa-solid fa-tv text-[11px]"></i>
+       <span class="dsm-dlna-label">${dlnaActive ? escapeHtml(_dsmPhotoCast.dlnaDevice.name) : 'TV'}</span>
+     </button>`;
 
   stage.innerHTML = `
-    <div id="dsm-img-stage" class="dsm-img-stage" onclick="_dsmToggleSlideshowHudOnTap();">
+    <div id="dsm-img-card" class="dsm-img-card">
       <div class="dsm-float-btns" onclick="event.stopPropagation()">
-        <button id="dsm-img-rot-btn" type="button" class="dsm-circle-btn" onclick="dsmRotatePreview(90); _dsmPokeSlideshowHud(false);" title="Bild um 90° drehen"><i class="fa-solid fa-rotate-right text-sm"></i></button>
-        <button id="dsm-img-ss-btn" type="button" class="dsm-circle-btn" onclick="dsmToggleImageSlideshow()" title="Diashow starten"></button>
         <button id="dsm-img-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
       </div>
-      <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1); _dsmPokeSlideshowHud(false);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
-      <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1); _dsmPokeSlideshowHud(false);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
-      <img id="dsm-img-target" class="dsm-img-target" style="opacity:0;" src="${imgUrl}" alt="${escapeHtml((fileObj && fileObj.name) || '')}">
-      ${ssBarHtml}
-      <div id="dsm-zoom-pill" class="dsm-zoom-pill" onclick="event.stopPropagation()">
-        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(-0.25)">−</button>
-        <span id="dsm-zoom-pct" class="px-1 tabular-nums">100%</span>
-        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(0.25)">+</button>
-        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.fit()" title="An Fenster anpassen">⤢</button>
-        <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.oneToOne()" title="Originalgröße 1:1">1:1</button>
+      <div id="dsm-img-stage" class="dsm-img-stage">
+        <div id="dsm-img-tv-banner" class="dsm-img-tv-banner hidden" onclick="event.stopPropagation()"></div>
+        <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
+        <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
+        <img id="dsm-img-target" class="dsm-img-target" style="opacity:0;" src="${imgUrl}" alt="${escapeHtml((fileObj && fileObj.name) || '')}">
+        <div id="dsm-zoom-pill" class="dsm-zoom-pill" onclick="event.stopPropagation()">
+          <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(-0.25)">−</button>
+          <span id="dsm-zoom-pct" class="px-1 tabular-nums">100%</span>
+          <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.zoomBy(0.25)">+</button>
+          <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.fit()" title="An Fenster anpassen">⤢</button>
+          <button type="button" onclick="_dsmImgZoomCtrl && _dsmImgZoomCtrl.oneToOne()" title="Originalgröße 1:1">1:1</button>
+        </div>
+      </div>
+      <div id="dsm-img-dock" class="dsm-img-dock" onclick="event.stopPropagation()">
+        <div class="dsm-mp-meta">
+          <div class="dsm-mp-title dsm-img-fs-title">${escapeHtml(rawImgName)}</div>
+          <div class="dsm-mp-sub">
+            ${fotoBadge}
+            ${folderName ? `<span>📁 ${escapeHtml(folderName)}</span>` : ''}
+          </div>
+        </div>
+        <div class="dsm-img-progress">
+          <div class="dsm-img-prog-track"><div id="dsm-img-prog-fill" class="dsm-img-prog-fill"></div></div>
+          <div class="dsm-mp-times">
+            <span id="dsm-img-cur">0:00</span>
+            <span id="dsm-img-dur">${durTxt}</span>
+          </div>
+        </div>
+        <div class="dsm-mp-controls">
+          <button type="button" class="dsm-mp-btn" onclick="dsmRotatePreview(90)" title="Um 90° drehen"><i class="fa-solid fa-rotate-right text-xs"></i></button>
+          <button type="button" class="dsm-mp-btn" onclick="dsmStepPreview(-1)" title="Vorheriges Bild"><i class="fa-solid fa-backward-step text-sm"></i></button>
+          <button id="dsm-img-play-btn" type="button" class="dsm-mp-play" onclick="dsmToggleImageSlideshow(true)" title="${_dsmImgSlideshowRunning ? 'Diashow pausieren' : 'Diashow abspielen'}"></button>
+          <button type="button" class="dsm-mp-btn" onclick="dsmStepPreview(1)" title="Nächstes Bild"><i class="fa-solid fa-forward-step text-sm"></i></button>
+          <button id="dsm-img-speed-btn" type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmCycleSlideshowSpeed()" title="Tempo wechseln (3s / 5s / 10s / 15s)">${secTxt}</button>
+        </div>
+        <div class="dsm-mp-extras">
+          <div class="dsm-mp-extras-row">
+            ${airplayBtnHtml}
+            <button id="dsm-img-autonext-btn" type="button" class="dsm-mp-mini ${_dsmImgSlideshowRunning ? 'on' : ''}" onclick="dsmToggleImageSlideshow(true)">⏭ Auto-Weiter: ${_dsmImgSlideshowRunning ? 'An' : 'Aus'}</button>
+            ${dlnaBtnHtml}
+          </div>
+        </div>
       </div>
     </div>`;
 
   _dsmRefreshOverlayIcons();
+  if (typeof dsmUpdatePreviewNavHeader === 'function') dsmUpdatePreviewNavHeader();
   if (pane && typeof _dsmSyncFullscreenExitFab === 'function') {
     _dsmSyncFullscreenExitFab(pane, pane.classList.contains('dsm-fullscreen'));
   }
@@ -12552,7 +13811,573 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
   const pctEl = document.getElementById('dsm-zoom-pct');
   const pillEl = document.getElementById('dsm-zoom-pill');
   if (stEl && imEl) _dsmImgZoomCtrl = _dsmBindImageZoom(stEl, imEl, pctEl, pillEl);
+  if (typeof _dsmOnPhotoPreviewChanged === 'function') _dsmOnPhotoPreviewChanged(path, allowCloud);
   if (_dsmImgSlideshowRunning) _dsmScheduleSlideshowNext();
+}
+
+// ============================================================================
+// FOTO TV-CAST (DLNA UHD-JPEG) & AIRPLAY (APPLE TV STAND- & DIASHOW-STREAM)
+// ============================================================================
+const _dsmPhotoCast = {
+  playlist: [],          // Aktive Foto-Playlist aus Ordner-/Mehrfachauswahl (identisch zu _dsmMusic.playlist)
+  dlnaDevice: null,      // { id, name }
+  dlnaPath: '',
+  dlnaRot: 0,
+  airplayActive: false,
+  airplayMode: 'single', // 'single' | 'slideshow'
+  airplayPath: '',
+  airplayRot: 0,
+  airplayDur: 5,
+  airplayCrop: '',
+  lastSentCrop: '',
+  zoomSyncTimer: 0,
+  airplayCount: 0,
+  airplayUrl: '',
+  userPaused: false,
+  wasWireless: false,
+  reloadingUntil: 0,
+  disconnectTimer: 0,
+  curPath: '',
+  curAllowCloud: false,
+  bound: false,
+};
+
+function _dsmPhotoAirplayEl() {
+  const el = document.getElementById('dsm-photo-airplay-video');
+  if (el && !_dsmPhotoCast.bound) {
+    _dsmPhotoCast.bound = true;
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      const wireless = Boolean(el.webkitCurrentPlaybackTargetIsWireless);
+      clearTimeout(_dsmPhotoCast.disconnectTimer);
+      _dsmPhotoCast.disconnectTimer = 0;
+      if (wireless) {
+        _dsmPhotoCast.airplayActive = true;
+        _dsmPhotoCast.wasWireless = true;
+        _dsmSyncPhotoCastUi();
+      } else if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.wasWireless && !_dsmPhotoCast.userPaused && Date.now() >= _dsmPhotoCast.reloadingUntil) {
+        // Kurze Gnadenfrist (1,5s), damit ein Fotowechsel oder Pause niemals fälschlich AirPlay trennt!
+        _dsmPhotoCast.disconnectTimer = setTimeout(() => {
+          if (!el.webkitCurrentPlaybackTargetIsWireless && !_dsmPhotoCast.userPaused && Date.now() >= _dsmPhotoCast.reloadingUntil && !el.paused) {
+            _dsmPhotoCast.airplayActive = false;
+            _dsmPhotoCast.wasWireless = false;
+            _dsmSyncPhotoCastUi();
+          }
+        }, 1500);
+      }
+    });
+    // Im Standbild-/Pause-Modus auf dem TV nach dem ersten gerenderten Frame sauber einfrieren (kein `ended` -> kein AirPlay-Abbruch!)
+    el.addEventListener('timeupdate', () => {
+      if (
+        !_dsmImgSlideshowRunning &&
+        _dsmPhotoCast.airplayActive &&
+        _dsmPhotoCast.airplayMode === 'single' &&
+        el.webkitCurrentPlaybackTargetIsWireless &&
+        !el.paused &&
+        el.currentTime >= 0.45
+      ) {
+        _dsmPhotoCast.userPaused = true;
+        try { el.pause(); } catch (_) {}
+      }
+    });
+    el.addEventListener('ended', () => {
+      if (!_dsmPhotoCast.airplayActive || _dsmPhotoCast.airplayMode !== 'single') return;
+      if (_dsmImgSlideshowRunning) {
+        _dsmAdvanceSlideshowStep();
+      } else if (el.webkitCurrentPlaybackTargetIsWireless) {
+        // Sicherheitsnetz am TV: Bild eingefroren halten statt Clip zu beenden
+        _dsmPhotoCast.userPaused = true;
+        try { el.currentTime = 0.25; el.pause(); } catch (_) {}
+      } else {
+        // Solange der Nutzer noch im AirPlay-Auswahldialog ein Ziel wählt, Stream aktiv halten
+        try { el.currentTime = 0; el.play().catch(() => {}); } catch (_) {}
+      }
+    });
+  }
+  return el;
+}
+
+function _dsmPhotoSupportsAirplay() {
+  const el = _dsmPhotoAirplayEl();
+  return Boolean(el && typeof el.webkitShowPlaybackTargetPicker === 'function');
+}
+
+function _dsmAirplayPhotoUrl(path, allowCloud = false, rot = 0, durSec = null, crop = '') {
+  const bn = (String(path || '').split(/[\\/]/).pop() || 'photo').replace(/\.[^.]+$/, '');
+  const safeFn = encodeURIComponent(bn + '.mp4');
+  const d = Math.max(3, Math.min(60, Number(durSec || _dsmActiveAirplayDurSec())));
+  const c = crop ? `&crop=${encodeURIComponent(crop)}` : '';
+  return `/api/airplay-photo/${safeFn}?path=${encodeURIComponent(path)}${allowCloud ? '&allow_cloud=1' : ''}&rot=${Number(rot || 0) % 360}&dur=${d}${c}`;
+}
+
+function _dsmPrewarmAirplayPhoto(path, allowCloud = false, rot = 0, durSec = null) {
+  if (!path) return;
+  const d = Math.max(3, Math.min(60, Number(durSec || _dsmActiveAirplayDurSec())));
+  fetch(`/api/airplay-photo-prepare?path=${encodeURIComponent(path)}${allowCloud ? '&allow_cloud=1' : ''}&rot=${Number(rot || 0) % 360}&dur=${d}`).catch(() => {});
+}
+
+function _dsmPrewarmNextAirplayPhoto(curPath, allowCloud = false) {
+  const imgs = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  if (imgs.length < 2) return;
+  const idx = imgs.findIndex(f => f.path === curPath);
+  if (idx < 0) return;
+  const next = imgs[(idx + 1) % imgs.length];
+  if (next && next.path && next.path !== curPath) {
+    _dsmPrewarmAirplayPhoto(next.path, allowCloud, 0, _dsmActiveAirplayDurSec());
+  }
+}
+
+function _dsmSyncPhotoCastUi() {
+  const active = Boolean(_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.airplayActive);
+  const apActive = Boolean(_dsmPhotoCast.airplayActive);
+  const dlnaActive = Boolean(_dsmPhotoCast.dlnaDevice);
+  const apBtn = document.getElementById('dsm-img-airplay-btn');
+  const dlnaBtn = document.getElementById('dsm-img-dlna-btn');
+  const ssApBtn = document.getElementById('dsm-ss-airplay-btn');
+  const ssTvBtn = document.getElementById('dsm-ss-tv-btn');
+  if (apBtn) apBtn.classList.toggle('airplay-active', apActive);
+  if (dlnaBtn) {
+    dlnaBtn.classList.toggle('airplay-active', dlnaActive);
+    const lbl = dlnaBtn.querySelector('.dsm-dlna-label');
+    if (lbl) lbl.textContent = dlnaActive ? _dsmPhotoCast.dlnaDevice.name : 'TV';
+  }
+  if (ssApBtn) ssApBtn.classList.toggle('is-tv-active', apActive);
+  if (ssTvBtn) ssTvBtn.classList.toggle('is-tv-active', dlnaActive);
+
+  const banner = document.getElementById('dsm-img-tv-banner');
+  if (!banner) return;
+  if (!active) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+  if (_dsmPhotoCast.dlnaDevice) {
+    const zTag = _dsmPhotoCast.lastSentCrop ? ' · Zoom' : '';
+    banner.innerHTML = `
+      <span class="dsm-ptv-dot"></span>
+      <span class="truncate max-w-[180px] sm:max-w-[260px]">📺 ${escapeHtml(_dsmPhotoCast.dlnaDevice.name + zTag)}</span>
+      <button type="button" class="dsm-ptv-stop" onclick="dsmStopPhotoCast(false)" title="TV-Übertragung beenden">Beenden</button>`;
+  } else {
+    const lbl = _dsmPhotoCast.airplayMode === 'slideshow'
+      ? `AirPlay Diashow (${_dsmPhotoCast.airplayCount} Bilder)`
+      : (_dsmPhotoCast.lastSentCrop ? 'AirPlay Foto · Zoom' : 'AirPlay Foto aktiv');
+    banner.innerHTML = `
+      <span class="dsm-ptv-dot"></span>
+      <span class="truncate max-w-[180px] sm:max-w-[240px]">${escapeHtml(lbl)}</span>
+      <button type="button" class="dsm-ptv-pick" onclick="dsmPhotoOpenAirplayPicker()" title="AirPlay-Ziel wählen">Ziel</button>
+      <button type="button" class="dsm-ptv-stop" onclick="dsmStopPhotoCast(false)" title="AirPlay beenden">Beenden</button>`;
+  }
+  banner.classList.remove('hidden');
+}
+
+function _dsmOnPhotoPreviewChanged(path, allowCloud = false) {
+  clearTimeout(_dsmPhotoCast.zoomSyncTimer);
+  _dsmPhotoCast.zoomSyncTimer = 0;
+  _dsmPhotoCast.lastSentCrop = '';
+  _dsmPhotoCast.curPath = path || '';
+  _dsmPhotoCast.curAllowCloud = Boolean(allowCloud);
+  _dsmSyncPhotoCastUi();
+  if (!path) return;
+  if (_dsmPhotoCast.dlnaDevice && path !== _dsmPhotoCast.dlnaPath) {
+    _dsmPushPhotoToDlna(path, allowCloud, 0, true, '');
+  }
+  if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single' && path !== _dsmPhotoCast.airplayPath) {
+    _dsmLoadSingleAirplayPhoto(path, allowCloud, 0, false, '');
+  }
+}
+
+function _dsmSyncPhotoCastRotation(rotDeg) {
+  const rot = Number(rotDeg || 0) % 360;
+  _dsmPhotoCast.lastSentCrop = '';
+  if (!_dsmPhotoCast.curPath) return;
+  if (_dsmPhotoCast.dlnaDevice) {
+    _dsmPushPhotoToDlna(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, true, '');
+  }
+  if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single') {
+    _dsmLoadSingleAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, false, '');
+  }
+}
+
+function _dsmSchedulePhotoCastZoomSync(spec, immediate = false) {
+  if (!spec || !_dsmPhotoCast.curPath) return;
+  const tvActive = Boolean(_dsmPhotoCast.dlnaDevice || (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single'));
+  if (!tvActive) return;
+
+  const cropStr = spec.zoomed ? (spec.crop || '') : '';
+  // Beim Hineinzoomen während laufender Diashow automatisch pausieren, damit man in Ruhe das Detail ansehen kann!
+  if (spec.zoomed && _dsmImgSlideshowRunning) {
+    dsmStopImageSlideshow(false);
+  }
+  clearTimeout(_dsmPhotoCast.zoomSyncTimer);
+  const runSync = () => {
+    _dsmPhotoCast.zoomSyncTimer = 0;
+    if (!_dsmPhotoCast.curPath) return;
+    if (cropStr === _dsmPhotoCast.lastSentCrop) return;
+    _dsmPhotoCast.lastSentCrop = cropStr;
+    const im = document.getElementById('dsm-img-target');
+    const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
+    if (_dsmPhotoCast.dlnaDevice) {
+      _dsmPushPhotoToDlna(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, true, cropStr);
+    } else if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single') {
+      _dsmLoadSingleAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, false, cropStr);
+    }
+  };
+  if (immediate) {
+    runSync();
+  } else {
+    _dsmPhotoCast.zoomSyncTimer = setTimeout(runSync, 320);
+  }
+}
+
+async function _dsmPushPhotoToDlna(path, allowCloud = false, rot = 0, skipStop = true, crop = '') {
+  if (!_dsmPhotoCast.dlnaDevice || !path) return false;
+  const dev = _dsmPhotoCast.dlnaDevice;
+  _dsmPhotoCast.dlnaPath = path;
+  _dsmPhotoCast.dlnaRot = Number(rot || 0) % 360;
+  try {
+    const r = await fetch('/api/dlna/play', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_id: dev.id,
+        path,
+        allow_cloud: Boolean(allowCloud),
+        rotate_deg: _dsmPhotoCast.dlnaRot,
+        crop: crop || '',
+        skip_stop: Boolean(skipStop),
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      if (!skipStop) showToast('📺 Foto auf TV fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
+      return false;
+    }
+    _dsmSyncPhotoCastUi();
+    return true;
+  } catch (_) {
+    if (!skipStop) showToast('📺 TV-Verbindungsfehler', 'error');
+    return false;
+  }
+}
+
+async function dsmStartPhotoOnDlna(deviceId, deviceName) {
+  const m = document.getElementById('dsm-photo-tv-menu');
+  if (m) m.remove();
+  if (!_dsmPhotoCast.curPath) return;
+  // Falls AirPlay vorher aktiv war, sauber beenden
+  if (_dsmPhotoCast.airplayActive) dsmStopPhotoAirplay(true);
+  const im = document.getElementById('dsm-img-target');
+  const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
+  _dsmPhotoCast.dlnaDevice = { id: deviceId, name: deviceName };
+  showToast(`📺 Zeige Foto auf ${deviceName}…`, 'info');
+  const ok = await _dsmPushPhotoToDlna(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, false);
+  if (ok) {
+    showToast(`📺 Foto läuft live auf ${deviceName} (Blättern & Diashow werden automatisch übertragen)`, 'success');
+  } else {
+    _dsmPhotoCast.dlnaDevice = null;
+    _dsmPhotoCast.dlnaPath = '';
+    _dsmSyncPhotoCastUi();
+  }
+}
+
+function _dsmLoadSingleAirplayPhoto(path, allowCloud = false, rot = 0, openPickerNow = false, crop = '') {
+  const el = _dsmPhotoAirplayEl();
+  if (!el || !path) return;
+  // Gezoomte Detail-Ausschnitte immer als schnellen 3s-Clip encodieren (~0,4s!) — wird am TV direkt eingefroren
+  const durSec = crop ? 3 : _dsmActiveAirplayDurSec();
+  const url = _dsmAirplayPhotoUrl(path, allowCloud, rot, durSec, crop);
+  const baseTitle = (String(path).split(/[\\/]/).pop() || 'Foto').replace(/\.[^.]+$/, '');
+  const photoTitle = crop ? `${baseTitle} (Zoom)` : baseTitle;
+  const folderName = _dsmDirOf({ path }).split('\\').filter(Boolean).pop() || '';
+  const thumbUrl = '/api/preview?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+  _dsmSetMediaPageTitle(photoTitle, folderName, thumbUrl);
+  _dsmPhotoCast.airplayActive = true;
+  _dsmPhotoCast.airplayMode = 'single';
+  _dsmPhotoCast.airplayPath = path;
+  _dsmPhotoCast.airplayRot = Number(rot || 0) % 360;
+  _dsmPhotoCast.airplayDur = durSec;
+  _dsmPhotoCast.airplayCrop = crop || '';
+  _dsmPhotoCast.airplayUrl = url;
+  _dsmPhotoCast.reloadingUntil = Date.now() + 2500;
+  _dsmPhotoCast.userPaused = false;
+  // Im Diashow-Betrieb loop=false, damit `ended` exakt am Ende des 3/5/10/15s-Balkens weiterschaltet!
+  // Im Standbild-/Pause-/Zoom-Modus friert `timeupdate` das Bild nach dem Rendern am TV ein (kein AirPlay-Abbruch!).
+  el.loop = false;
+  el.muted = false;
+  el.src = url;
+  el.load();
+  el.play().catch(() => {});
+  _dsmSyncPhotoCastUi();
+  if (!crop) _dsmPrewarmNextAirplayPhoto(path, allowCloud);
+  if (openPickerNow && typeof el.webkitShowPlaybackTargetPicker === 'function') {
+    try { el.webkitShowPlaybackTargetPicker(); } catch (_) {}
+  }
+}
+
+function dsmPhotoShowAirplay() {
+  // Direkt-AirPlay exakt wie bei Audio (dsmMusicShowAirplay): 1 Klick öffnet sofort Apple-AirPlay-Auswahl!
+  if (!_dsmPhotoCast.curPath) return;
+  if (_dsmPhotoCast.airplayActive) {
+    dsmPhotoOpenAirplayPicker();
+    return;
+  }
+  dsmStartPhotoAirplay('single');
+}
+
+function dsmPhotoOpenAirplayPicker() {
+  const el = _dsmPhotoAirplayEl();
+  if (!el) return;
+  if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
+    try {
+      el.play().catch(() => {});
+      el.webkitShowPlaybackTargetPicker();
+    } catch (_) {
+      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
+    }
+  } else {
+    showToast('AirPlay-Auswahl ist nur in Apple Safari (iPhone, iPad, Mac) verfügbar.', 'info');
+  }
+}
+
+async function dsmStartPhotoAirplay(mode = 'single') {
+  const m = document.getElementById('dsm-photo-tv-menu');
+  if (m) m.remove();
+  if (!_dsmPhotoCast.curPath) return;
+
+  if (window.location.protocol === 'https:' && isRemoteClient()) {
+    showToast('Hinweis: Apple TV akzeptiert lokale AirPlay-Streams nur über HTTP (http://192.168.0.27:5005) — für HTTPS bitte DLNA-TV wählen.', 'info');
+  }
+
+  // Falls DLNA aktiv war, erst trennen
+  if (_dsmPhotoCast.dlnaDevice) await dsmStopPhotoDlna(true);
+
+  if (mode === 'single') {
+    const im = document.getElementById('dsm-img-target');
+    const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
+    _dsmLoadSingleAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, true);
+    return;
+  }
+
+  // Ordner-Diashow als flüssigen Full-HD AirPlay-Stream bauen
+  let pool = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  if (pool.length < 2 && Array.isArray(state.currentFiles)) {
+    pool = state.currentFiles.filter(f => typeof _dsmIsImageFile === 'function' && _dsmIsImageFile(f));
+  }
+  if (pool.length < 2) {
+    showToast('Für eine AirPlay-Diashow werden mindestens 2 Bilder im Ordner benötigt.', 'info');
+    return;
+  }
+  const curIdx = Math.max(0, pool.findIndex(f => f.path === _dsmPhotoCast.curPath));
+  const ordered = [...pool.slice(curIdx), ...pool.slice(0, curIdx)].slice(0, 60).map(f => f.path);
+  const secPerPhoto = Math.max(2, Math.min(30, Math.round((_dsmImgSlideshowIntervalMs || 5000) / 1000)));
+  showToast(`🎞️ Bereite AirPlay-Diashow vor (${ordered.length} Bilder · ${secPerPhoto}s)…`, 'info');
+  try {
+    const r = await fetch('/api/airplay-slideshow-build', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paths: ordered,
+        sec_per_photo: secPerPhoto,
+        allow_cloud: Boolean(_dsmPhotoCast.curAllowCloud || _dsmSlideshowAllowCloud),
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok || !d.stream_url) {
+      showToast('AirPlay-Diashow fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
+      return;
+    }
+    const el = _dsmPhotoAirplayEl();
+    if (!el) return;
+    _dsmPhotoCast.airplayActive = true;
+    _dsmPhotoCast.airplayMode = 'slideshow';
+    _dsmPhotoCast.airplayCount = d.count || ordered.length;
+    _dsmPhotoCast.airplayUrl = d.stream_url;
+    const ssFolder = _dsmDirOf({ path: ordered[0] }).split('\\').filter(Boolean).pop() || 'Diashow';
+    _dsmSetMediaPageTitle(ssFolder, `${_dsmPhotoCast.airplayCount} Bilder`, '');
+    el.loop = true;
+    el.muted = false;
+    el.src = d.stream_url;
+    el.load();
+    el.play().catch(() => {});
+    _dsmSyncPhotoCastUi();
+    showToast(`📺 AirPlay-Diashow bereit (${_dsmPhotoCast.airplayCount} Bilder) — Ziel auswählen!`, 'success');
+    if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
+      try { el.webkitShowPlaybackTargetPicker(); } catch (_) {}
+    }
+  } catch (_) {
+    showToast('AirPlay-Diashow konnte nicht erstellt werden.', 'error');
+  }
+}
+
+function dsmStopPhotoAirplay(silent = false) {
+  clearTimeout(_dsmPhotoCast.disconnectTimer);
+  _dsmPhotoCast.disconnectTimer = 0;
+  clearTimeout(_dsmPhotoCast.zoomSyncTimer);
+  _dsmPhotoCast.zoomSyncTimer = 0;
+  const el = document.getElementById('dsm-photo-airplay-video');
+  if (el) {
+    try { el.pause(); el.removeAttribute('src'); el.load(); } catch (_) {}
+  }
+  _dsmPhotoCast.airplayActive = false;
+  _dsmPhotoCast.wasWireless = false;
+  _dsmPhotoCast.userPaused = false;
+  _dsmPhotoCast.reloadingUntil = 0;
+  _dsmPhotoCast.airplayPath = '';
+  _dsmPhotoCast.airplayCrop = '';
+  _dsmPhotoCast.lastSentCrop = '';
+  _dsmPhotoCast.airplayUrl = '';
+  _dsmPhotoCast.airplayCount = 0;
+  _dsmSyncPhotoCastUi();
+  if (!silent) showToast('Foto-AirPlay beendet', 'info');
+}
+
+async function dsmStopPhotoDlna(silent = false) {
+  const dev = _dsmPhotoCast.dlnaDevice;
+  _dsmPhotoCast.dlnaDevice = null;
+  _dsmPhotoCast.dlnaPath = '';
+  _dsmSyncPhotoCastUi();
+  if (dev) {
+    try {
+      await fetch('/api/dlna/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: dev.id, action: 'stop' }),
+      });
+    } catch (_) {}
+  }
+  if (!silent) showToast('TV-Übertragung beendet', 'info');
+}
+
+async function dsmStopPhotoCast(silent = false) {
+  const m = document.getElementById('dsm-photo-tv-menu');
+  if (m) m.remove();
+  const hadAny = Boolean(_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.airplayActive);
+  if (_dsmPhotoCast.airplayActive) dsmStopPhotoAirplay(true);
+  if (_dsmPhotoCast.dlnaDevice) await dsmStopPhotoDlna(true);
+  if (!silent && hadAny) showToast('TV- / AirPlay-Übertragung beendet', 'info');
+}
+
+function dsmOpenHttpForPhotoAirplay() {
+  const host = window.location.hostname || '192.168.0.27';
+  window.location.href = `http://${host}:5005/`;
+}
+
+async function dsmOpenPhotoTvMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const existing = document.getElementById('dsm-photo-tv-menu');
+  if (existing) { existing.remove(); return; }
+  const btn = (ev && ev.currentTarget) || document.getElementById('dsm-img-dlna-btn') || document.getElementById('dsm-ss-tv-btn');
+  if (!btn) return;
+
+  // Aktuelles Foto bereits im Hintergrund für AirPlay vorbauen (sofort fertig bei Klick!)
+  if (_dsmPhotoCast.curPath && _dsmPhotoSupportsAirplay()) {
+    const im = document.getElementById('dsm-img-target');
+    const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
+    _dsmPrewarmAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot);
+  }
+
+  const supportsAirplay = _dsmPhotoSupportsAirplay();
+  let pool = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+  if (pool.length < 2 && Array.isArray(state.currentFiles)) {
+    pool = state.currentFiles.filter(f => typeof _dsmIsImageFile === 'function' && _dsmIsImageFile(f));
+  }
+  const sec = Math.max(2, Math.min(30, Math.round((_dsmImgSlideshowIntervalMs || 5000) / 1000)));
+  const isHttpsLan = window.location.protocol === 'https:' && isRemoteClient();
+
+  // TV-Menü zeigt DLNA-TVs (kein doppeltes AirPlay — AirPlay hat seinen eigenen Direkt-Button wie bei Audio!)
+  const slideCount = Math.min(pool.length, 60);
+  const httpsHintHtml = (supportsAirplay && isHttpsLan)
+    ? `<div class="dsm-dlna-hint">
+         <span>DLNA unten geht direkt über HTTPS. Für Apple-TV-AirPlay bitte HTTP (:5005) nutzen.</span>
+         <button type="button" onclick="dsmOpenHttpForPhotoAirplay()">In HTTP öffnen</button>
+       </div>`
+    : '';
+  const standbySlideHtml = (supportsAirplay && slideCount >= 2)
+    ? `<div class="dsm-dlna-section-lbl">Diashow-Stream (Standby-fähig)</div>
+       <button type="button" class="dsm-dlna-item ${_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'slideshow' ? 'is-active' : ''}" onclick="dsmStartPhotoAirplay('slideshow')">
+         <i class="fa-solid fa-film text-sky-400"></i>
+         <div class="dsm-dlna-item-txt">
+           <div class="dsm-dlna-item-name">Ordner-Diashow (${slideCount} Bilder · ${sec}s)</div>
+           <div class="dsm-dlna-item-sub">Läuft per AirPlay auch bei gesperrtem Bildschirm</div>
+         </div>
+       </button>`
+    : '';
+
+  const menu = document.createElement('div');
+  menu.id = 'dsm-photo-tv-menu';
+  menu.className = 'dsm-dlna-popover';
+  menu.onclick = (e) => e.stopPropagation();
+  menu.innerHTML = `
+    <div class="dsm-dlna-hdr">
+      <span>📺 Foto auf TV anzeigen</span>
+      <button type="button" onclick="dsmRefreshPhotoTvList(true)" title="TVs neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button>
+    </div>
+    <div class="dsm-dlna-list">
+      ${httpsHintHtml}
+      <div class="dsm-dlna-section-lbl">Direkt auf TV (DLNA)</div>
+      <div id="dsm-photo-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div></div>
+      ${standbySlideHtml}
+      ${(_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.airplayActive)
+        ? `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopPhotoCast(false)"><i class="fa-solid fa-plug-circle-xmark"></i><span>Übertragung beenden</span></button>`
+        : ''}
+    </div>`;
+  document.body.appendChild(menu);
+
+  const rect = btn.getBoundingClientRect();
+  const popW = Math.min(300, window.innerWidth - 20);
+  menu.style.position = 'fixed';
+  menu.style.zIndex = '9995';
+  menu.style.width = popW + 'px';
+  menu.style.left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.right - popW)) + 'px';
+  if (rect.top > 300) {
+    menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
+  } else {
+    menu.style.top = (rect.bottom + 8) + 'px';
+  }
+
+  const closeMenu = () => {
+    const m = document.getElementById('dsm-photo-tv-menu');
+    if (m) m.remove();
+    document.removeEventListener('click', closeMenu);
+  };
+  setTimeout(() => document.addEventListener('click', closeMenu), 20);
+
+  await dsmRefreshPhotoTvList(false);
+}
+
+async function dsmRefreshPhotoTvList(force = true) {
+  const listEl = document.getElementById('dsm-photo-dlna-list');
+  if (listEl && force) {
+    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div>';
+  }
+  let tvs = [];
+  try {
+    let r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
+    let d = await r.json();
+    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    if (!tvs.length && !force) {
+      r = await fetch('/api/dlna/devices?refresh=1');
+      d = await r.json();
+      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    }
+  } catch (_) {
+    tvs = [];
+  }
+  if (!listEl) return;
+  if (!tvs.length) {
+    listEl.innerHTML = '<div class="dsm-dlna-empty">Kein DLNA-TV gefunden.<br>TV eingeschaltet &amp; im selben WLAN?</div>';
+    return;
+  }
+  listEl.innerHTML = tvs.map(dev => {
+    const isCur = Boolean(_dsmPhotoCast.dlnaDevice && _dsmPhotoCast.dlnaDevice.id === dev.id);
+    return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartPhotoOnDlna('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')">
+      <i class="fa-solid fa-tv"></i>
+      <div class="dsm-dlna-item-txt">
+        <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
+        <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · 4K Foto-DLNA</div>
+      </div>
+      ${isCur ? '<i class="fa-solid fa-check text-blue-500"></i>' : ''}
+    </button>`;
+  }).join('');
 }
 
 function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
@@ -12586,7 +14411,29 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     if (pctEl) pctEl.textContent = `${Math.round(scale * 100)}%`;
     showPill();
   };
-  const fit = () => {
+  const getCropSpec = () => {
+    const sw = Math.max(80, stage.clientWidth), sh = Math.max(80, stage.clientHeight);
+    const { effW, effH } = _effDims();
+    const imgW = Math.max(1, effW * scale);
+    const imgH = Math.max(1, effH * scale);
+    const x0 = Math.max(0, Math.min(1, (0 - posX) / imgW));
+    const y0 = Math.max(0, Math.min(1, (0 - posY) / imgH));
+    const x1 = Math.max(0, Math.min(1, (sw - posX) / imgW));
+    const y1 = Math.max(0, Math.min(1, (sh - posY) / imgH));
+    const cw = x1 - x0;
+    const ch = y1 - y0;
+    const zoomed = (cw < 0.985 || ch < 0.985) && cw >= 0.04 && ch >= 0.04;
+    return {
+      zoomed,
+      crop: zoomed ? `${x0.toFixed(3)},${y0.toFixed(3)},${x1.toFixed(3)},${y1.toFixed(3)}` : ''
+    };
+  };
+  const notifyTvZoom = (immediate = false) => {
+    if (typeof _dsmSchedulePhotoCastZoomSync === 'function') {
+      _dsmSchedulePhotoCastZoomSync(getCropSpec(), immediate);
+    }
+  };
+  const fit = (silentTv = false) => {
     const pane = document.getElementById('preview-pane');
     const isFs = !!(pane && pane.classList.contains('dsm-fullscreen'));
     const pad = isFs ? 4 : 20;
@@ -12596,10 +14443,11 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posX = (stage.clientWidth - effW * scale) / 2;
     posY = (stage.clientHeight - effH * scale) / 2;
     apply(false);
+    if (!silentTv) notifyTvZoom(false);
   };
   const rotateBy = (delta = 90) => {
     rotation = (rotation + delta + 360) % 360;
-    fit();
+    fit(true);
   };
   const zoomBy = (delta) => {
     const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -12609,6 +14457,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posY = cy - ((cy - posY) / scale) * next;
     scale = next;
     apply(true);
+    notifyTvZoom(false);
   };
   const oneToOne = () => {
     const { effW, effH } = _effDims();
@@ -12616,6 +14465,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posX = (stage.clientWidth - effW) / 2;
     posY = (stage.clientHeight - effH) / 2;
     apply(true);
+    notifyTvZoom(false);
   };
   const onWheel = (e) => {
     e.preventDefault();
@@ -12627,6 +14477,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posY = my - ((my - posY) / scale) * next;
     scale = next;
     apply(false);
+    notifyTvZoom(false);
   };
   const onDown = (e) => {
     if (e.button !== 0) return;
@@ -12642,12 +14493,14 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     apply(false);
   };
   const onUp = () => {
+    if (!dragging) return;
     dragging = false;
     stage.style.cursor = 'grab';
+    notifyTvZoom(false);
   };
   // 2-Finger-Pinch-Zoom + 1-Finger-Verschieben für Bilder auf iPhone / iPad!
   stage.style.touchAction = 'none';
-  let tMode = '', tStartDist = 1, tStartScale = 1, tMidX = 0, tMidY = 0, tBaseX = 0, tBaseY = 0, tLastTap = 0, tMoved = 0;
+  let tMode = '', tWasPinch = false, tStartDist = 1, tStartScale = 1, tMidX = 0, tMidY = 0, tBaseX = 0, tBaseY = 0, tLastTap = 0, tMoved = 0;
   const _tDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
   const onTouchStart = (e) => {
     if (e.target && e.target.closest && e.target.closest('button, .dsm-float-btns, .dsm-zoom-pill, .dsm-ss-bar, .dsm-side-arrow')) return;
@@ -12655,6 +14508,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     if (e.touches.length === 2) {
       if (e.cancelable) e.preventDefault();
       tMode = 'pinch';
+      tWasPinch = true;
       tStartDist = Math.max(10, _tDist(e.touches[0], e.touches[1]));
       tStartScale = scale;
       const rect = stage.getBoundingClientRect();
@@ -12665,6 +14519,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     } else if (e.touches.length === 1) {
       if (e.cancelable) e.preventDefault();
       tMode = 'pan';
+      tWasPinch = false;
       sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
       tBaseX = posX;
@@ -12705,7 +14560,9 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
       return;
     }
     if (e.touches.length === 0) {
-      if (tMode === 'pan' && tMoved < 10) {
+      if (tWasPinch) {
+        notifyTvZoom(false);
+      } else if (tMode === 'pan' && tMoved < 10) {
         const now = Date.now();
         if (now - tLastTap < 290) {
           tLastTap = 0;
@@ -12722,9 +14579,12 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
         if (effW * scale <= sw + 8 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
           if (typeof dsmStepPreview === 'function') dsmStepPreview(dx < 0 ? 1 : -1);
           if (typeof _dsmPokeSlideshowHud === 'function') _dsmPokeSlideshowHud(false);
+        } else {
+          notifyTvZoom(false);
         }
       }
       tMode = '';
+      tWasPinch = false;
     }
   };
 
@@ -12737,12 +14597,12 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
   stage.addEventListener('dblclick', onDbl);
-  const ro = new ResizeObserver(() => fit());
+  const ro = new ResizeObserver(() => fit(true));
   ro.observe(stage);
-  if (img.complete && img.naturalWidth > 0) fit();
-  else img.onload = () => fit();
+  if (img.complete && img.naturalWidth > 0) fit(true);
+  else img.onload = () => fit(true);
   return {
-    fit, zoomBy, oneToOne, rotateBy,
+    fit, zoomBy, oneToOne, rotateBy, getCropSpec,
     destroy: () => {
       clearTimeout(pillTimer);
       ro.disconnect();
@@ -12770,10 +14630,16 @@ function dsmStopVideoPreview() {
       vid.load();
     } catch (_) {}
   }
+  if (_dsmLiveVideoState && (_dsmLiveVideoState.hlsActive || _dsmLiveVideoState.streamActive)) {
+    _dsmLiveVideoState.hlsActive = false;
+    _dsmLiveVideoState.streamActive = false;
+    fetch('/api/video-stop', { method: 'POST' }).catch(() => {});
+  }
 }
 
-let _dsmLiveVideoState = { path: '', allowCloud: false, duration: 0, startOffset: 0 };
+let _dsmLiveVideoState = { path: '', allowCloud: false, duration: 0, startOffset: 0, useHls: false, hlsActive: false, streamActive: false };
 const _dsmVidTv = {
+  playlist: [],
   device: null,
   path: '',
   state: 'STOPPED',
@@ -12787,22 +14653,34 @@ const _dsmVidTv = {
 };
 
 function _dsmGetActiveVideoPlaylist(currentPath = '') {
-  const rows = (typeof dsmGetDisplayRows === 'function' ? dsmGetDisplayRows() : (state.currentFiles || []))
-    .filter(f => f && !f.is_dir && !f._isVirtualFolder && (f.category || '').toLowerCase() === 'video' && !f.is_cloud_placeholder);
-  if (!rows.length) return [];
-  const ticked = rows.filter(f => state.selectedFilePaths && state.selectedFilePaths.has(f.path));
+  if (_dsmVidTv && Array.isArray(_dsmVidTv.playlist) && _dsmVidTv.playlist.length > 0) {
+    if (!currentPath || _dsmVidTv.playlist.some(f => f.path === currentPath)) {
+      return _dsmVidTv.playlist;
+    }
+  }
+  const allVids = (typeof _dsmGetScopeVideoFiles === 'function' ? _dsmGetScopeVideoFiles(_dsmNav.curDir) : [])
+    .filter(f => f && !f.is_cloud_placeholder);
+  if (!allVids.length) return [];
+  const ticked = allVids.filter(f => state.selectedFilePaths && state.selectedFilePaths.has(f.path));
   if (ticked.length > 0 && (!currentPath || ticked.some(f => f.path === currentPath))) {
     return ticked;
   }
-  return rows;
+  return allVids;
 }
 
-function dsmStartVideoPlaylistPlayback() {
-  const list = _dsmGetActiveVideoPlaylist('');
+function dsmStartVideoPlaylistPlayback(folderPath = '') {
+  let list = [];
+  if (folderPath) {
+    list = _dsmGetScopeVideoFiles(folderPath).filter(f => f && !f.is_cloud_placeholder);
+  } else {
+    _dsmVidTv.playlist = [];
+    list = _dsmGetActiveVideoPlaylist('');
+  }
   if (!list.length) {
     showToast('Keine lokal abspielbaren Videos in diesem Ordner gefunden.', 'info');
-    return;
+    return false;
   }
+  _dsmVidTv.playlist = list;
   const first = list[0];
   _dsmVidTv.autoNext = true;
   if (_dsmVidTv.device) {
@@ -12816,6 +14694,20 @@ function dsmStartVideoPlaylistPlayback() {
     _dsmVidTv.autoPlayLocal = true;
     if (!state.previewVisible) togglePreviewPane(true, true);
     selectPreviewRow(first);
+  }
+  return true;
+}
+
+function dsmVideoShowAirplay() {
+  const vid = document.getElementById('dsm-preview-video');
+  if (!vid) return;
+  if (window.location.protocol === 'https:' && isRemoteClient()) {
+    showToast('Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://192.168.0.27:5005) öffnen – oder direkt „TV“ (DLNA) nutzen.', 'info');
+  }
+  if (typeof vid.webkitShowPlaybackTargetPicker === 'function') {
+    try { vid.webkitShowPlaybackTargetPicker(); } catch (_) {
+      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
+    }
   }
 }
 
@@ -13113,20 +15005,72 @@ function _dsmFmtSec(s) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-function dsmSeekLiveVideo(targetSec) {
+let _dsmHlsStartSeq = 0;
+
+function _dsmBrowserSupportsNativeHls() {
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIos) return true;
+  try {
+    const v = document.createElement('video');
+    const can = v.canPlayType('application/vnd.apple.mpegurl');
+    return Boolean(can && !/Chrome|Chromium|Edg/i.test(navigator.userAgent || ''));
+  } catch (_) {
+    return false;
+  }
+}
+
+async function dsmSeekLiveVideo(targetSec) {
   const vid = document.getElementById('dsm-preview-video');
   if (!vid || !_dsmLiveVideoState.path) return;
   const dur = _dsmLiveVideoState.duration || 0;
   const clamped = dur > 0 ? Math.max(0, Math.min(dur - 2, Number(targetSec) || 0)) : Math.max(0, Number(targetSec) || 0);
   _dsmLiveVideoState.startOffset = clamped;
-  const qs = 'path=' + encodeURIComponent(_dsmLiveVideoState.path) + (_dsmLiveVideoState.allowCloud ? '&allow_cloud=1' : '') + (clamped > 0 ? '&start=' + clamped.toFixed(1) : '');
-  const streamUrl = '/api/video-stream?' + qs;
   const overlay = document.getElementById('dsm-video-play-overlay');
   const statusEl = document.getElementById('dsm-video-status');
   const fbEl = document.getElementById('dsm-video-fallback');
   if (overlay) overlay.classList.add('hidden');
   if (fbEl) fbEl.classList.add('hidden');
   if (statusEl) statusEl.classList.remove('hidden');
+
+  // Auf iPhone / iPad / Safari: natives Live-HLS (.m3u8 + .ts) statt chunked MP4 -> spielt MKV/AVI/WMV flüssig inkl. AirPlay!
+  if (_dsmLiveVideoState.useHls) {
+    const mySeq = ++_dsmHlsStartSeq;
+    // iOS-Geste sofort am <video>-Element entsperren, damit vid.play() nach dem 0.5s-HLS-Start sofort losläuft
+    try { vid.play().catch(() => {}); } catch (_) {}
+    try {
+      const r = await fetch('/api/video-hls/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: _dsmLiveVideoState.path,
+          start: clamped,
+          allow_cloud: Boolean(_dsmLiveVideoState.allowCloud),
+        }),
+      });
+      if (mySeq !== _dsmHlsStartSeq) return;
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok || !d.hls_url) {
+        if (statusEl) statusEl.classList.add('hidden');
+        if (fbEl) fbEl.classList.remove('hidden');
+        showToast('Video-Stream fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
+        return;
+      }
+      _dsmLiveVideoState.hlsActive = true;
+      vid.autoplay = true;
+      vid.src = d.hls_url;
+      vid.load();
+      vid.play().catch(() => {});
+    } catch (_) {
+      if (mySeq !== _dsmHlsStartSeq) return;
+      if (statusEl) statusEl.classList.add('hidden');
+      if (fbEl) fbEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  const qs = 'path=' + encodeURIComponent(_dsmLiveVideoState.path) + (_dsmLiveVideoState.allowCloud ? '&allow_cloud=1' : '') + (clamped > 0 ? '&start=' + clamped.toFixed(1) : '');
+  const streamUrl = '/api/video-stream?' + qs;
+  _dsmLiveVideoState.streamActive = true;
   vid.autoplay = true;
   vid.src = streamUrl;
   vid.load();
@@ -13155,6 +15099,9 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
   const streamUrl = '/api/video-stream?' + qs;
   const escP = escapeJs(path);
   const displayName = (fileObj && fileObj.name) || path.split('\\').pop() || '';
+  const cleanVidTitle = displayName.replace(/\.[^.]+$/, '');
+  const vidFolder = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
+  if (typeof _dsmSetMediaPageTitle === 'function') _dsmSetMediaPageTitle(cleanVidTitle, vidFolder, '');
   const mySeq = _previewLoadSeq;
 
   let probe = { needs_transcode: alwaysTranscode, duration: 0, acodec: '', vcodec: '', video_copy_ok: false, reason: '' };
@@ -13174,24 +15121,26 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
     } catch (_) {}
   }
 
-  // Auf iPhone/iPad (Safari AVPlayer): native MP4/M4V/MOV direkt über Range-Route /api/media/<name>.mp4 abspielen (kein chunked Stream!)
+  // Auf iPhone/iPad/Safari: native MP4/M4V/MOV direkt über Range-Route; MKV/AVI/WMV/WEBM/TS IMMER über natives Live-HLS!
+  const useHlsBrowser = _dsmBrowserSupportsNativeHls();
   const iosNativeContainer = isIosDevice && ['mp4', 'm4v', 'mov'].includes(extLow);
-  const needsTranscode = iosNativeContainer ? false : Boolean(probe.needs_transcode);
+  const safariNonNativeContainer = useHlsBrowser && !['mp4', 'm4v', 'mov'].includes(extLow);
+  const needsTranscode = iosNativeContainer ? false : Boolean(probe.needs_transcode || safariNonNativeContainer);
+  const useHls = Boolean(needsTranscode && useHlsBrowser);
   const totalDur = Number(probe.duration || 0);
-  _dsmLiveVideoState = { path, allowCloud: Boolean(allowCloud), duration: totalDur, startOffset: 0 };
+  _dsmLiveVideoState = { path, allowCloud: Boolean(allowCloud), duration: totalDur, startOffset: 0, useHls, hlsActive: false, streamActive: false };
 
   const modeHint = probe.reason && probe.reason.startsWith('audio:')
     ? `Klicke auf Play (${extLow.toUpperCase()} · Ton ${probe.acodec.toUpperCase()} → AAC)`
-    : `Klicke auf Play, um das ${extLow.toUpperCase()}-Video abzuspielen`;
+    : (useHls ? `Klicke auf Play (${extLow.toUpperCase()} → Apple Live-Stream)` : `Klicke auf Play, um das ${extLow.toUpperCase()}-Video abzuspielen`);
 
   const vidPlaylist = _dsmGetActiveVideoPlaylist(path);
   const autoBarBtnHtml = vidPlaylist.length > 1
     ? `<button id="dsm-vid-bar-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2 py-0.5 rounded-lg font-semibold text-[11px] shrink-0 transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}" title="Nächstes Video im Ordner automatisch abspielen">⏭ Auto: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}</button>`
     : '';
 
-  const tvBtnHtml = !isRemoteClient()
-    ? `<button id="dsm-vid-tv-btn" type="button" onclick="dsmToggleVideoTvMenu(event)" class="dsm-vid-tv-btn px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] flex items-center gap-1.5 shrink-0 shadow-sm transition" title="Video direkt auf Samsung Neo QLED / DLNA-TV abspielen"><i class="fa-solid fa-tv"></i><span>TV</span></button>`
-    : '';
+  // Natives <video controls> auf iOS/Safari hat AirPlay bereits eingebaut -> kein doppelter AirPlay-Button darunter!
+  const tvBtnHtml = `<button id="dsm-vid-tv-btn" type="button" onclick="dsmToggleVideoTvMenu(event)" class="dsm-vid-tv-btn px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] flex items-center gap-1.5 shrink-0 shadow-sm transition" title="Video direkt auf Samsung Neo QLED / DLNA-TV abspielen"><i class="fa-solid fa-tv"></i><span>TV</span></button>`;
 
   const seekBarHtml = (needsTranscode && totalDur > 5) ? `
       <div id="dsm-live-seek-bar" class="w-full flex items-center gap-2 px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shrink-0">
@@ -13220,7 +15169,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
         <span>${extLow.toUpperCase()} Live-Stream wird gestartet…</span>
       </div>
       <div class="w-full flex-1 min-h-0 relative flex items-center justify-center">
-        <video id="dsm-preview-video" controls playsinline webkit-playsinline preload="metadata" ${needsTranscode ? `data-stream-url="${streamUrl}"` : `src="${directUrl}"`} class="w-full h-full max-h-full object-contain rounded-lg bg-black shadow-lg"></video>
+        <video id="dsm-preview-video" controls x-webkit-airplay="allow" playsinline webkit-playsinline preload="metadata" ${needsTranscode ? `data-stream-url="${streamUrl}"` : `src="${directUrl}"`} class="w-full h-full max-h-full object-contain rounded-lg bg-black shadow-lg"></video>
         ${needsTranscode ? `
         <div id="dsm-video-play-overlay" onclick="dsmStartTranscodedVideoStream()" class="absolute inset-0 rounded-lg bg-slate-950/85 hover:bg-slate-900/80 transition cursor-pointer flex flex-col items-center justify-center p-4 text-center space-y-3 z-10">
           <button type="button" class="w-16 h-16 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-xl flex items-center justify-center text-2xl transition transform hover:scale-105" title="Video jetzt in der Vorschau abspielen">
@@ -13323,7 +15272,13 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
       } catch (_) {}
       if (!triedTranscode) {
         triedTranscode = true;
+        if (useHlsBrowser) {
+          _dsmLiveVideoState.useHls = true;
+          dsmSeekLiveVideo(_dsmLiveVideoState.startOffset || 0);
+          return;
+        }
         if (statusEl) statusEl.classList.remove('hidden');
+        _dsmLiveVideoState.streamActive = true;
         vid.autoplay = true;
         vid.src = streamUrl;
         vid.load();

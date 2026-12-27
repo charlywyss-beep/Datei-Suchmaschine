@@ -95,15 +95,8 @@
         <span>iPad &amp; iPhone</span>
       </button>
 
-      <!-- Transfer-Hub & Abgleich Anleitung Button -->
-      <button id="btn-transfer-guide" onclick="openTransferGuideModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Anleitung: Transfer-Hub, USB-Stick &amp; Abgleich kniffliger Fälle">
-        <i class="fa-solid fa-book-open"></i>
-        <span class="hidden sm:inline">Transfer-Hub &amp; Sync</span>
-        <span class="hidden 2xl:inline">Anleitung</span>
-      </button>
-
       <!-- GitHub Update Button (Wie in Portfolio-Manager) -->
-      <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Über GitHub aktualisieren">
+      <button id="btn-git-update" onclick="openGitUpdateModal()" class="px-2.5 lg:px-3 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="GitHub &amp; Updates öffnen">
         <i class="fa-brands fa-github text-sm"></i>
         <span id="header-version-tag">{{ version or 'v1.9.35' }}</span>
       </button>
@@ -119,12 +112,6 @@
         <i id="remote-hard-reload-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
         <span id="remote-version-tag">{{ version or 'v1.9.35' }}</span>
       </button>
-
-      <!-- 1x-HTTPS-Setup-Button (NUR sichtbar auf Remote-HTTP, wenn lokaler HTTPS-Server läuft -> schaltet iOS „In Excel/Word öffnen“ frei!) -->
-      <a id="btn-remote-https-setup" href="/api/mobile-setup" class="hidden px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition flex items-center gap-1 shadow-sm whitespace-nowrap" title="Einmalig aktivieren: Dateien auf iPhone/iPad wie in Mail direkt in Excel &amp; Word öffnen">
-        <i class="fa-solid fa-lock text-emerald-400"></i>
-        <span>HTTPS</span>
-      </a>
 
       <!-- Ansicht, 100%-Zoom & Lieblings-Standardansicht -->
       <div class="relative inline-block" id="view-preset-wrap">
@@ -408,112 +395,131 @@
         </div>
       </div>
 
-      <!-- BEREICH 4: Größenfilter direkt 1-zeilig erreichbar + separater aufklappbarer Datumsfilter -->
-      <div class="glass-card ui-section-card rounded-2xl px-4 py-2 border border-slate-800/80 bg-slate-900/60 shadow-xl">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs" id="size-filter-bar">
-          <!-- Links: Dateigröße immer direkt 1-Klick erreichbar (OHNE Datumszeilen zu öffnen!) -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default shrink-0">
-              <i class="fa-solid fa-weight-scale text-indigo-400"></i>
-              <span>Dateigröße:</span>
+      <!-- BEREICH 4: Größen- & Datumsfilter (standardmäßig eingeklappt für mehr Platz!) -->
+      <div id="size-date-filter-card" class="glass-card ui-section-card rounded-2xl px-4 py-2 border border-slate-800/80 bg-slate-900/60 shadow-xl">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            id="btn-toggle-size-date-card"
+            onclick="toggleSizeDateFilterCard()"
+            class="flex-1 min-w-0 flex items-center justify-between gap-2 py-0.5 text-left transition"
+            title="Filter für Dateigröße und Änderungsdatum ein- oder ausblenden"
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <i class="fa-solid fa-sliders text-indigo-400 shrink-0"></i>
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 truncate">Filter: Größe &amp; Datum</span>
+              <span id="size-date-active-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600/20 text-blue-400 border border-blue-500/40 shrink-0">Aktiv</span>
             </span>
-            <div class="fluent-date-box w-[160px]">
-              <span class="fluent-inline-prefix">Ab</span>
-              <input
-                type="text"
-                id="filter-min-size"
-                placeholder="z. B. 500 KB"
-                oninput="onMinSizeInput()"
-                onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
-                class="fluent-date-text"
-              >
-            </div>
-            <button type="button" data-size-preset="100 KB" onclick="toggleMinSizePreset('100 KB')" class="fluent-pill-btn ui-action-btn">&gt; 100 KB</button>
-            <button type="button" data-size-preset="500 KB" onclick="toggleMinSizePreset('500 KB')" class="fluent-pill-btn ui-action-btn">&gt; 500 KB</button>
-            <button type="button" data-size-preset="1 MB" onclick="toggleMinSizePreset('1 MB')" class="fluent-pill-btn ui-action-btn">&gt; 1 MB</button>
-            <button type="button" id="btn-clear-size-filter" onclick="clearAllQuickFilters()" class="hidden fluent-pill-btn ui-action-btn text-slate-400" title="Größen- &amp; Datumsfilter zurücksetzen">
-              <i class="fa-solid fa-xmark text-[10px] mr-1"></i>Zurücksetzen
-            </button>
-          </div>
-
-          <!-- Rechts: Separater Datumsfilter (standardmäßig eingeklappt!) -->
-          <button type="button" id="btn-toggle-quick-filters" onclick="toggleQuickFiltersPanel()" class="fluent-pill-btn ui-action-btn flex items-center gap-1.5 shrink-0" title="Datumsfilter (Zeitraum &amp; Von/Bis) ein- oder ausblenden">
-            <i class="fa-solid fa-calendar-days text-indigo-400"></i>
-            <span id="quick-filters-toggle-label">Datumsfilter</span>
-            <span id="quick-filters-active-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600/20 text-blue-500 border border-blue-500/40">Aktiv</span>
-            <i id="quick-filters-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
+            <i id="size-date-card-chevron" class="fa-solid fa-chevron-down text-[11px] text-slate-400 transition-transform shrink-0"></i>
+          </button>
+          <button type="button" id="btn-clear-size-filter" onclick="clearAllQuickFilters()" class="hidden fluent-pill-btn ui-action-btn text-slate-400 shrink-0" title="Größen- &amp; Datumsfilter zurücksetzen">
+            <i class="fa-solid fa-xmark text-[10px] mr-1"></i>Leeren
           </button>
         </div>
 
-        <!-- Ausklappbarer Datumsfilter (NUR Zeitraum & Änderungsdatum — komplett getrennt von Dateigröße!) -->
-        <div id="fluent-quick-filters" class="hidden space-y-2 text-xs pt-2.5 mt-2 border-t border-slate-800/60">
-          <!-- Zeile 1: Zeitraum -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="w-[112px] shrink-0 font-bold text-slate-300 cursor-default">Zeitraum:</span>
-            <button type="button" data-zeitraum="today" onclick="setQuickTimeframe('today')" class="fluent-pill-btn ui-action-btn">Heute</button>
-            <button type="button" data-zeitraum="week" onclick="setQuickTimeframe('week')" class="fluent-pill-btn ui-action-btn">Diese Woche</button>
-            <button type="button" data-zeitraum="month" onclick="setQuickTimeframe('month')" class="fluent-pill-btn ui-action-btn">Dieser Monat</button>
-            <button type="button" data-zeitraum="year" onclick="setQuickTimeframe('year')" class="fluent-pill-btn ui-action-btn">Dieses Jahr</button>
-          </div>
-
-          <!-- Zeile 2: Änderungsdatum (Von/Bis + Filter leeren) -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="w-[112px] shrink-0 font-bold text-slate-300 cursor-default">Änderungsdatum:</span>
-
-            <!-- Von Datum -->
-            <div class="fluent-date-box w-[180px]">
-              <span class="fluent-inline-prefix">Von</span>
-              <input
-                type="text"
-                id="filter-date-from"
-                placeholder="TT.MM.JJJJ"
-                maxlength="10"
-                oninput="onDateTextChanged()"
-                onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
-                class="fluent-date-text"
-              >
-              <input type="date" id="native-date-from" class="sr-only" tabindex="-1" onchange="syncFromNativeDate('from', this.value)">
-              <button type="button" onclick="openNativeDatePicker('from')" class="fluent-cal-btn" title="Datumsauswahl anzeigen">
-                <i class="fa-regular fa-calendar"></i>
-              </button>
+        <div id="size-date-filter-body" class="hidden pt-2.5 mt-2 border-t border-slate-800/60 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs" id="size-filter-bar">
+            <!-- Links: Dateigröße -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 cursor-default shrink-0">
+                <i class="fa-solid fa-weight-scale text-indigo-400"></i>
+                <span>Dateigröße:</span>
+              </span>
+              <div class="fluent-date-box w-[160px]">
+                <span class="fluent-inline-prefix">Ab</span>
+                <input
+                  type="text"
+                  id="filter-min-size"
+                  placeholder="z. B. 500 KB"
+                  oninput="onMinSizeInput()"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
+                  class="fluent-date-text"
+                >
+              </div>
+              <button type="button" data-size-preset="100 KB" onclick="toggleMinSizePreset('100 KB')" class="fluent-pill-btn ui-action-btn">&gt; 100 KB</button>
+              <button type="button" data-size-preset="500 KB" onclick="toggleMinSizePreset('500 KB')" class="fluent-pill-btn ui-action-btn">&gt; 500 KB</button>
+              <button type="button" data-size-preset="1 MB" onclick="toggleMinSizePreset('1 MB')" class="fluent-pill-btn ui-action-btn">&gt; 1 MB</button>
             </div>
 
-            <!-- Bis Datum -->
-            <div class="fluent-date-box w-[180px]">
-              <span class="fluent-inline-prefix">Bis</span>
-              <input
-                type="text"
-                id="filter-date-to"
-                placeholder="TT.MM.JJJJ"
-                maxlength="10"
-                oninput="onDateTextChanged()"
-                onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
-                class="fluent-date-text"
-              >
-              <input type="date" id="native-date-to" class="sr-only" tabindex="-1" onchange="syncFromNativeDate('to', this.value)">
-              <button type="button" onclick="openNativeDatePicker('to')" class="fluent-cal-btn" title="Datumsauswahl anzeigen">
-                <i class="fa-regular fa-calendar"></i>
-              </button>
-            </div>
-
-            <button type="button" onclick="clearAllQuickFilters()" class="fluent-pill-btn ui-action-btn" title="Alle Datums-, Größen- und Zusatzfilter zurücksetzen">
-              Filter leeren
+            <!-- Rechts: Separater Datumsfilter -->
+            <button type="button" id="btn-toggle-quick-filters" onclick="toggleQuickFiltersPanel()" class="fluent-pill-btn ui-action-btn flex items-center gap-1.5 shrink-0" title="Datumsfilter (Zeitraum &amp; Von/Bis) ein- oder ausblenden">
+              <i class="fa-solid fa-calendar-days text-indigo-400"></i>
+              <span id="quick-filters-toggle-label">Datumsfilter</span>
+              <span id="quick-filters-active-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600/20 text-blue-500 border border-blue-500/40">Aktiv</span>
+              <i id="quick-filters-chevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
             </button>
           </div>
-        </div>
 
-        <!-- Ausklappbare Zusätzliche Filter (Eigene Endungen, Max Größe) -->
-        <div id="advanced-filters" class="hidden pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <!-- Eigene Dateiendungen -->
-          <div class="space-y-1.5">
-            <label class="text-slate-400 font-medium">Benutzerdefinierte Endungen (Kommagetrennt):</label>
-            <input type="text" id="custom-extensions" placeholder="z.B. .pdf, .docx, .png" class="w-full px-3 py-2 bg-slate-950/80 border border-slate-700/80 rounded-lg text-slate-200">
+          <!-- Ausklappbarer Datumsfilter (NUR Zeitraum & Änderungsdatum) -->
+          <div id="fluent-quick-filters" class="hidden space-y-2 text-xs pt-2.5 mt-2 border-t border-slate-800/60">
+            <!-- Zeile 1: Zeitraum -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="w-[112px] shrink-0 font-bold text-slate-300 cursor-default">Zeitraum:</span>
+              <button type="button" data-zeitraum="today" onclick="setQuickTimeframe('today')" class="fluent-pill-btn ui-action-btn">Heute</button>
+              <button type="button" data-zeitraum="week" onclick="setQuickTimeframe('week')" class="fluent-pill-btn ui-action-btn">Diese Woche</button>
+              <button type="button" data-zeitraum="month" onclick="setQuickTimeframe('month')" class="fluent-pill-btn ui-action-btn">Dieser Monat</button>
+              <button type="button" data-zeitraum="year" onclick="setQuickTimeframe('year')" class="fluent-pill-btn ui-action-btn">Dieses Jahr</button>
+            </div>
+
+            <!-- Zeile 2: Änderungsdatum (Von/Bis + Filter leeren) -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="w-[112px] shrink-0 font-bold text-slate-300 cursor-default">Änderungsdatum:</span>
+
+              <!-- Von Datum -->
+              <div class="fluent-date-box w-[180px]">
+                <span class="fluent-inline-prefix">Von</span>
+                <input
+                  type="text"
+                  id="filter-date-from"
+                  placeholder="TT.MM.JJJJ"
+                  maxlength="10"
+                  oninput="onDateTextChanged()"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
+                  class="fluent-date-text"
+                >
+                <input type="date" id="native-date-from" class="sr-only" tabindex="-1" onchange="syncFromNativeDate('from', this.value)">
+                <button type="button" onclick="openNativeDatePicker('from')" class="fluent-cal-btn" title="Datumsauswahl anzeigen">
+                  <i class="fa-regular fa-calendar"></i>
+                </button>
+              </div>
+
+              <!-- Bis Datum -->
+              <div class="fluent-date-box w-[180px]">
+                <span class="fluent-inline-prefix">Bis</span>
+                <input
+                  type="text"
+                  id="filter-date-to"
+                  placeholder="TT.MM.JJJJ"
+                  maxlength="10"
+                  oninput="onDateTextChanged()"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault(); executeSearch();}"
+                  class="fluent-date-text"
+                >
+                <input type="date" id="native-date-to" class="sr-only" tabindex="-1" onchange="syncFromNativeDate('to', this.value)">
+                <button type="button" onclick="openNativeDatePicker('to')" class="fluent-cal-btn" title="Datumsauswahl anzeigen">
+                  <i class="fa-regular fa-calendar"></i>
+                </button>
+              </div>
+
+              <button type="button" onclick="clearAllQuickFilters()" class="fluent-pill-btn ui-action-btn" title="Alle Datums-, Größen- und Zusatzfilter zurücksetzen">
+                Filter leeren
+              </button>
+            </div>
           </div>
 
-          <!-- Maximale Dateigröße -->
-          <div class="space-y-1.5">
-            <label class="text-slate-400 font-medium">Maximale Dateigröße (z. B. 50 MB):</label>
-            <input type="text" id="max-size-input" placeholder="z. B. 50 MB (leer = unbegrenzt)" class="w-full px-3 py-2 bg-slate-950/80 border border-slate-700/80 rounded-lg text-slate-200">
+          <!-- Ausklappbare Zusätzliche Filter (Eigene Endungen, Max Größe) -->
+          <div id="advanced-filters" class="hidden pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <!-- Eigene Dateiendungen -->
+            <div class="space-y-1.5">
+              <label class="text-slate-400 font-medium">Benutzerdefinierte Endungen (Kommagetrennt):</label>
+              <input type="text" id="custom-extensions" placeholder="z.B. .pdf, .docx, .png" class="w-full px-3 py-2 bg-slate-950/80 border border-slate-700/80 rounded-lg text-slate-200">
+            </div>
+
+            <!-- Maximale Dateigröße -->
+            <div class="space-y-1.5">
+              <label class="text-slate-400 font-medium">Maximale Dateigröße (z. B. 50 MB):</label>
+              <input type="text" id="max-size-input" placeholder="z. B. 50 MB (leer = unbegrenzt)" class="w-full px-3 py-2 bg-slate-950/80 border border-slate-700/80 rounded-lg text-slate-200">
+            </div>
           </div>
         </div>
       </div>
@@ -536,35 +542,38 @@
         </div>
 
         <!-- Massen-Aktionen Buttons -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <!-- Speicher-Ordner wählen / ändern & Kopieren/Verschieben -->
+        <div id="results-bulk-actions" class="flex flex-wrap items-center gap-1.5">
+          <!-- Dateien kopieren / verschieben & Speicher-Ordner wählen -->
           <button
             id="btn-choose-target-folder"
             onclick="openTargetFolderModal()"
-            class="ui-action-btn px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold transition flex items-center gap-1.5"
-            title="Speicher-Ordner für ausgewählte Dateien wählen (kopieren, verschieben oder Zielordner ändern)"
+            class="ui-action-btn px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
+            title="Ausgewählte Dateien kopieren, verschieben oder Zielordner wählen"
           >
-            <i class="fa-solid fa-folder-plus text-blue-400"></i>
-            <span>Speicher-Ordner wählen…</span>
-            <span id="badge-target-folder-count" class="hidden px-1.5 py-0.5 rounded-full bg-blue-500/30 text-blue-100 text-[10px] font-bold">0</span>
+            <i class="fa-solid fa-copy text-blue-400 shrink-0"></i>
+            <span class="dsm-lbl-full">Kopieren / Verschieben…</span>
+            <span class="dsm-lbl-short">Kopie / Versch.</span>
+            <span id="badge-target-folder-count" class="dsm-count-pill hidden">0</span>
           </button>
 
           <!-- Brücke: Treffer an 7-Ordner-Pro übergeben (links eingeordnet) -->
           <button
             id="btn-handoff-seven-folder"
             onclick="sendToSevenFolder()"
-            class="ui-action-btn px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition flex items-center gap-1.5"
+            class="ui-action-btn px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition flex items-center gap-1.5 whitespace-nowrap"
             title="Markierte Dateien (oder Treffer) direkt in 7-Ordner-Pro sortieren — startet die App automatisch"
           >
-            <i class="fa-solid fa-folder-tree text-emerald-400"></i>
+            <i class="fa-solid fa-folder-tree text-emerald-400 shrink-0"></i>
             <span>An 7-Ordner-Pro übergeben</span>
-            <span id="badge-seven-folder-count" class="hidden px-1.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 text-[10px] font-bold">0</span>
+            <span id="badge-seven-folder-count" class="dsm-count-pill hidden">0</span>
           </button>
 
           <!-- Massen-Aktion: Ausgewählte Dateien in den Papierkorb löschen -->
-          <button id="btn-delete-selected" onclick="deleteSelectedFiles()" class="ui-action-btn hidden px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm active:scale-95" title="Alle ausgewählten Dateien sicher in den Windows-Papierkorb verschieben">
-            <i class="fa-solid fa-trash-can text-rose-400"></i>
-            <span>Ausgewählte löschen (<span id="delete-selected-count">0</span>)</span>
+          <button id="btn-delete-selected" onclick="deleteSelectedFiles()" class="ui-action-btn hidden px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white border border-rose-500 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm active:scale-95 whitespace-nowrap" title="Alle ausgewählten Dateien sicher in den Windows-Papierkorb verschieben">
+            <i class="fa-solid fa-trash-can text-white shrink-0"></i>
+            <span class="dsm-lbl-full">Ausgewählte löschen</span>
+            <span class="dsm-lbl-short">Löschen</span>
+            <span id="delete-selected-count" class="dsm-count-pill">0</span>
           </button>
         </div>
       </div>
@@ -584,54 +593,65 @@
             <div id="dsm-results-sticky-nav" class="dsm-results-sticky-nav flex flex-col gap-2">
             <!-- Explorer-Ordner-Navigationsleiste (immer 1:1 gekoppelt mit Suchbereich & Favoriten) -->
             <div id="explorer-nav-bar" class="dsm-explorer-bar rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-lg px-3 py-2 flex flex-col gap-2">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <button id="btn-nav-back" type="button" onclick="dsmNavHistory(-1)" disabled class="dsm-nav-arrow" title="Zurück zum vorherigen Ordner">
-                  <i class="fa-solid fa-arrow-left"></i>
-                </button>
-                <button id="btn-nav-fwd" type="button" onclick="dsmNavHistory(1)" disabled class="dsm-nav-arrow" title="Vorwärts">
-                  <i class="fa-solid fa-arrow-right"></i>
-                </button>
-                <button id="btn-nav-up" type="button" onclick="dsmNavUp()" disabled class="dsm-nav-arrow" title="Eine Ordnerebene nach oben">
-                  <i class="fa-solid fa-arrow-up"></i>
-                </button>
-                <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-[160px]" onclick="dsmHandleBreadcrumbBgClick(event)" title="Ordner im Pfad anklicken zum Wechseln — oder freien Bereich / Stift klicken zum Eintippen"></div>
-                <input
-                  type="text"
-                  id="dsm-inline-path-input"
-                  class="hidden flex-1 min-w-[160px] h-8 px-2.5 rounded-lg border border-blue-500 bg-slate-950 text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                  placeholder="Pfad eingeben (z. B. D:\Plex\Musik) + Enter…"
-                  onkeydown="dsmHandleInlinePathKey(event)"
-                  onblur="dsmScheduleCloseInlinePathEdit()"
-                >
-                <button id="btn-nav-apply-path" type="button" onmousedown="event.preventDefault()" onclick="dsmCommitInlinePathEdit()" class="hidden dsm-addr-btn dsm-addr-btn-apply" title="Eingegebenen Pfad sofort öffnen (Enter)">
-                  <i class="fa-solid fa-check text-[11px]"></i>
-                  <span>Öffnen</span>
-                </button>
-                <button id="btn-nav-edit-path" type="button" onmousedown="event.preventDefault()" onclick="dsmToggleInlinePathEdit()" class="dsm-addr-btn" title="Pfad direkt eingeben oder einfügen">
-                  <i class="fa-solid fa-pen text-[11px]"></i>
-                </button>
-                <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Ordner aktualisieren">
-                  <i id="btn-nav-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
-                  <span>Aktualisieren</span>
-                </button>
-                <button id="btn-nav-open-explorer" type="button" onclick="dsmOpenCurrentDirInExplorer()" class="dsm-addr-btn" title="Aktuellen Ordner im Windows Explorer öffnen">
-                  <i class="fa-regular fa-folder-open text-amber-400"></i>
-                  <span>Explorer</span>
-                </button>
-                <button id="btn-nav-copy-path" type="button" onclick="dsmCopyCurrentDirPath()" class="dsm-addr-btn" title="Aktuellen Ordnerpfad in die Zwischenablage kopieren">
-                  <i class="fa-regular fa-copy"></i>
-                  <span>Kopieren</span>
-                </button>
-                <button id="btn-nav-save-fav" type="button" onclick="dsmSaveCurrentDirAsFavorite()" class="dsm-addr-btn" title="Aktuellen Ordner als Favorit speichern (z. B. OneDrive \ 1_Music)">
-                  <i class="fa-solid fa-star text-amber-400"></i>
-                  <span>Favorit</span>
-                </button>
+              <div class="dsm-explorer-main-row flex items-center gap-1.5 flex-wrap">
+                <div id="dsm-desktop-nav-arrows" class="dsm-nav-arrows-group flex items-center gap-1.5 shrink-0">
+                  <button id="btn-nav-back" type="button" onclick="dsmNavHistory(-1)" disabled class="dsm-nav-arrow" title="Zurück zum vorherigen Ordner">
+                    <i class="fa-solid fa-arrow-left"></i>
+                  </button>
+                  <button id="btn-nav-fwd" type="button" onclick="dsmNavHistory(1)" disabled class="dsm-nav-arrow" title="Vorwärts">
+                    <i class="fa-solid fa-arrow-right"></i>
+                  </button>
+                  <button id="btn-nav-up" type="button" onclick="dsmNavUp()" disabled class="dsm-nav-arrow" title="Eine Ordnerebene nach oben">
+                    <i class="fa-solid fa-arrow-up"></i>
+                  </button>
+                </div>
+                <div class="dsm-explorer-path-group flex items-center gap-1.5 flex-1 min-w-[180px]">
+                  <div id="dsm-breadcrumbs" class="dsm-breadcrumbs flex-1 min-w-0" onclick="dsmHandleBreadcrumbBgClick(event)" title="Ordner im Pfad anklicken zum Wechseln — oder freien Bereich / Stift klicken zum Eintippen"></div>
+                  <input
+                    type="text"
+                    id="dsm-inline-path-input"
+                    class="hidden flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-blue-500 bg-slate-950 text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    placeholder="Pfad eingeben (z. B. D:\Plex\Musik) + Enter…"
+                    onkeydown="dsmHandleInlinePathKey(event)"
+                    onblur="dsmScheduleCloseInlinePathEdit()"
+                  >
+                  <button id="btn-nav-apply-path" type="button" onmousedown="event.preventDefault()" onclick="dsmCommitInlinePathEdit()" class="hidden dsm-addr-btn dsm-addr-btn-apply" title="Eingegebenen Pfad sofort öffnen (Enter)">
+                    <i class="fa-solid fa-check text-[11px]"></i>
+                    <span>Öffnen</span>
+                  </button>
+                  <button id="btn-nav-edit-path" type="button" onmousedown="event.preventDefault()" onclick="dsmToggleInlinePathEdit()" class="dsm-addr-btn" title="Pfad direkt eingeben oder einfügen">
+                    <i class="fa-solid fa-pen text-[11px]"></i>
+                  </button>
+                </div>
+                <div id="dsm-explorer-actions-group" class="dsm-explorer-actions-group flex items-center gap-1.5 flex-wrap">
+                  <button id="btn-nav-refresh" type="button" onclick="dsmRefreshCurrentDir()" class="dsm-addr-btn" title="Ordner aktualisieren">
+                    <i id="btn-nav-refresh-icon" class="fa-solid fa-arrows-rotate text-blue-400"></i>
+                    <span>Aktualisieren</span>
+                  </button>
+                  <button id="btn-nav-open-explorer" type="button" onclick="dsmOpenCurrentDirInExplorer()" class="dsm-addr-btn" title="Aktuellen Ordner im Windows Explorer öffnen">
+                    <i class="fa-regular fa-folder-open text-amber-400"></i>
+                    <span>Explorer</span>
+                  </button>
+                  <button id="btn-nav-copy-path" type="button" onclick="dsmCopyCurrentDirPath()" class="dsm-addr-btn" title="Aktuellen Ordnerpfad als Text in die Zwischenablage kopieren">
+                    <i class="fa-regular fa-clipboard"></i>
+                    <span>Pfad kopieren</span>
+                  </button>
+                  <button id="btn-nav-save-fav" type="button" onclick="dsmSaveCurrentDirAsFavorite()" class="dsm-addr-btn" title="Aktuellen Ordner als Favorit speichern (z. B. OneDrive \ 1_Music)">
+                    <i class="fa-solid fa-star text-amber-400"></i>
+                    <span>Favorit</span>
+                  </button>
+                  <button id="btn-nav-all-levels" type="button" onclick="dsmToggleAllLevels()" class="hidden dsm-addr-btn dsm-addr-btn-all-levels" title="Alle Dateien aus sämtlichen Unterordnern in einer einzigen Liste anzeigen">
+                    <i class="fa-solid fa-layer-group text-sky-400 text-[11px]"></i>
+                    <span>Alle Ebenen</span>
+                    <span id="btn-nav-all-levels-cnt" class="dsm-addr-cnt"></span>
+                  </button>
+                </div>
               </div>
               <div id="explorer-subfolders-row" class="hidden dsm-subchips-row"></div>
             </div>
 
-            <!-- Ansichts-Leiste (Spalten, Vorschau, Liste/Kacheln) direkt über Diashow starten / Ergebnisliste -->
-            <div id="results-preview-bar" class="hidden flex flex-wrap items-center justify-end gap-2 px-1">
+            <!-- Ansichts-Leiste (Spalten, Vorschau, Liste/Kacheln) mittig über der Ergebnisliste -->
+            <div id="results-preview-bar" class="hidden flex flex-wrap items-center justify-center gap-2 px-1">
               <!-- Spalten konfigurieren & zurücksetzen -->
               <div class="relative inline-block" id="column-picker-wrap">
                 <button
@@ -678,6 +698,19 @@
                   <i class="fa-solid fa-grip"></i>
                 </button>
               </div>
+            </div>
+
+            <!-- Mobile Pfeiltasten (← → ↑) direkt über der Ergebnisliste (am nächsten am Daumen; Desktop nutzt Leiste oben) -->
+            <div id="dsm-mobile-nav-arrows" class="dsm-mobile-nav-bar" aria-label="Ordner-Navigation">
+              <button id="btn-nav-back-mobile" type="button" onclick="dsmNavHistory(-1)" disabled class="dsm-nav-arrow" title="Zurück zum vorherigen Ordner">
+                <i class="fa-solid fa-arrow-left"></i>
+              </button>
+              <button id="btn-nav-fwd-mobile" type="button" onclick="dsmNavHistory(1)" disabled class="dsm-nav-arrow" title="Vorwärts">
+                <i class="fa-solid fa-arrow-right"></i>
+              </button>
+              <button id="btn-nav-up-mobile" type="button" onclick="dsmNavUp()" disabled class="dsm-nav-arrow" title="Eine Ordnerebene nach oben">
+                <i class="fa-solid fa-arrow-up"></i>
+              </button>
             </div>
             </div> <!-- Ende #dsm-results-sticky-nav -->
 
@@ -1152,76 +1185,147 @@
   </main>
 
   <!-- ========================================== -->
-  <!-- MODAL: SPEICHER-ORDNER WÄHLEN / ÄNDERN    -->
+  <!-- MODAL: DATEIEN KOPIEREN / VERSCHIEBEN      -->
   <!-- ========================================== -->
-  <div id="modal-target-folder" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl">
-      <div class="flex items-start justify-between gap-3">
-        <div>
+  <div id="modal-target-folder" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="dsm-tf-modal glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+      <!-- Kopfzeile -->
+      <div class="dsm-tf-hdr px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-start justify-between gap-3 shrink-0">
+        <div class="min-w-0">
           <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-folder-plus text-blue-400"></i>
-            <span>Speicher-Ordner wählen &amp; zuordnen</span>
+            <i class="fa-solid fa-copy text-blue-400"></i>
+            <span>Dateien kopieren / verschieben</span>
           </h3>
-          <p id="target-folder-modal-subtitle" class="text-xs text-slate-400 mt-1">
-            Zielordner für ausgewählte Datei(en) bestimmen, direkt kopieren oder verschieben.
+          <p id="target-folder-modal-subtitle" class="text-xs text-slate-400 mt-0.5">
+            Wähle Aktion und Zielordner auf dem PC.
           </p>
         </div>
-        <button type="button" onclick="closeTargetFolderModal()" class="text-slate-400 hover:text-white transition p-1">
+        <button type="button" onclick="closeTargetFolderModal()" class="dsm-tf-close-btn w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" title="Schließen">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
-      <!-- Gewünschte Aktion -->
-      <div class="space-y-1.5 text-xs">
-        <span class="font-semibold text-slate-300 block">Aktion:</span>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button type="button" data-tf-mode="copy" onclick="setTargetFolderModalMode('copy')" class="tf-mode-btn px-3 py-2 rounded-lg border text-left font-semibold transition flex items-center gap-2">
-            <i class="fa-regular fa-copy"></i><span>Direkt kopieren</span>
-          </button>
-          <button type="button" data-tf-mode="move" onclick="setTargetFolderModalMode('move')" class="tf-mode-btn px-3 py-2 rounded-lg border text-left font-semibold transition flex items-center gap-2">
-            <i class="fa-solid fa-file-export"></i><span>Direkt verschieben</span>
-          </button>
-          <button type="button" data-tf-mode="assign" onclick="setTargetFolderModalMode('assign')" class="tf-mode-btn px-3 py-2 rounded-lg border text-left font-semibold transition flex items-center gap-2">
-            <i class="fa-solid fa-tag"></i><span>Nur in Tabelle merken</span>
-          </button>
+      <!-- Scrollbarer Inhalt -->
+      <div class="dsm-tf-body flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-3.5">
+        <!-- WAS wird kopiert? -->
+        <div id="tf-what-summary" class="dsm-tf-card dsm-tf-info-card rounded-xl border border-slate-700/80 bg-slate-950/60 p-3 space-y-1">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span id="tf-what-count" class="text-xs font-bold text-white">0 Dateien ausgewählt</span>
+            <span id="tf-what-size" class="text-[11px] font-semibold text-blue-300 font-mono">0 B</span>
+          </div>
+          <div id="tf-what-source" class="text-[11px] text-slate-400 truncate">Quelle: —</div>
+          <div id="tf-what-names" class="text-[11px] text-slate-300 truncate"></div>
         </div>
+
+        <!-- 1. Aktion -->
+        <div class="space-y-1.5 text-xs">
+          <span class="dsm-tf-sec-title font-bold text-slate-300 block">1. Aktion</span>
+          <div class="dsm-tf-mode-grid grid grid-cols-3 gap-2">
+            <button type="button" data-tf-mode="copy" onclick="setTargetFolderModalMode('copy')" class="tf-mode-btn min-h-[38px] px-2.5 py-1.5 rounded-lg border text-center sm:text-left font-semibold transition flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap">
+              <i class="fa-regular fa-copy shrink-0"></i><span>Kopieren</span>
+            </button>
+            <button type="button" data-tf-mode="move" onclick="setTargetFolderModalMode('move')" class="tf-mode-btn min-h-[38px] px-2.5 py-1.5 rounded-lg border text-center sm:text-left font-semibold transition flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-file-export shrink-0"></i><span>Verschieben</span>
+            </button>
+            <button type="button" data-tf-mode="assign" onclick="setTargetFolderModalMode('assign')" class="tf-mode-btn min-h-[38px] px-2.5 py-1.5 rounded-lg border text-center sm:text-left font-semibold transition flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap">
+              <i class="fa-solid fa-tag shrink-0"></i><span>Nur merken</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Zielordner (Wohin?) -->
+        <div id="target-folder-dest-section" class="space-y-2.5 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <label for="target-folder-modal-path" class="dsm-tf-sec-title font-bold text-slate-300">2. Zielordner (Wohin?)</label>
+            <button type="button" id="btn-tf-usb-quick" onclick="pickUsbStickInTargetModal()" class="hidden px-2 py-1 rounded-lg border border-blue-500/40 bg-blue-500/15 text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1">
+              <i class="fa-brands fa-usb"></i><span id="lbl-tf-usb-quick">USB_Stick</span>
+            </button>
+          </div>
+
+          <!-- Schnellziele (Zuletzt genutzt, Favoriten, OneDrive, Laufwerke) -->
+          <div id="tf-quick-targets" class="dsm-tf-quick-row flex sm:flex-wrap flex-nowrap overflow-x-auto gap-1.5 pb-0.5"></div>
+
+          <!-- Zielpfad-Eingabe + Ordner-Browser-Schalter -->
+          <div class="flex items-center gap-1.5">
+            <input
+              type="text"
+              id="target-folder-modal-path"
+              placeholder="Zielordner antippen oder Pfad eingeben (z. B. C:\Users\01\OneDrive\01_Music)"
+              oninput="tfUpdateLivePreview()"
+              class="dsm-tf-input flex-1 min-w-0 h-9 px-3 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+            <button type="button" id="btn-tf-toggle-browser" onclick="tfToggleFolderBrowser()" class="dsm-tf-sec-btn h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition inline-flex items-center gap-1.5 shrink-0" title="PC-Ordner direkt hier durchsuchen (funktioniert auf iPhone, iPad &amp; PC)">
+              <i class="fa-regular fa-folder-open text-amber-400"></i><span>Ordner…</span>
+            </button>
+            <button type="button" id="btn-tf-win-browse" onclick="browseTargetFolderInModal()" class="dsm-tf-sec-btn h-9 w-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition inline-flex items-center justify-center shrink-0" title="Windows-Ordnerdialog öffnen (nur am PC)">
+              <i class="fa-brands fa-windows"></i>
+            </button>
+          </div>
+
+          <!-- Eingebauter PC-Ordner-Browser (funktioniert direkt auf iPhone, iPad & Desktop!) -->
+          <div id="tf-folder-browser" class="dsm-tf-browser hidden rounded-xl border border-slate-700/80 bg-slate-950/70 overflow-hidden">
+            <div class="dsm-tf-fb-hdr px-2.5 py-2 border-b border-slate-800 flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="btn-tf-fb-up" onclick="tfFolderUp()" class="dsm-tf-fb-btn h-7 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1" title="Eine Ebene höher">
+                <i class="fa-solid fa-arrow-up"></i>
+              </button>
+              <button type="button" onclick="tfLoadSubdirs('')" class="dsm-tf-fb-btn h-7 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1" title="Alle Laufwerke &amp; Favoriten anzeigen">
+                <i class="fa-solid fa-house text-blue-400"></i><span>Start</span>
+              </button>
+              <div id="tf-fb-crumbs" class="flex-1 min-w-[120px] flex items-center gap-1 overflow-x-auto text-[11px] font-medium text-slate-300 whitespace-nowrap"></div>
+              <button type="button" id="btn-tf-new-folder" onclick="tfToggleNewFolderRow()" class="dsm-tf-fb-btn h-7 px-2 rounded-lg border border-blue-500/40 bg-blue-500/15 text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0" title="Neuen Unterordner hier erstellen">
+                <i class="fa-solid fa-folder-plus"></i><span>Neu</span>
+              </button>
+            </div>
+            <!-- Inline Neuer-Ordner-Zeile -->
+            <div id="tf-new-folder-row" class="hidden px-2.5 py-2 border-b border-slate-800 bg-slate-900/80 flex items-center gap-1.5">
+              <input type="text" id="tf-new-folder-input" placeholder="Neuer Ordnername…" onkeydown="if(event.key==='Enter'){event.preventDefault();tfCreateNewSubdir();}" class="dsm-tf-input flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <button type="button" onclick="tfCreateNewSubdir()" class="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shrink-0">Erstellen</button>
+              <button type="button" onclick="tfToggleNewFolderRow(false)" class="dsm-tf-fb-btn h-8 w-8 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 inline-flex items-center justify-center shrink-0"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <!-- Ordnerliste -->
+            <div id="tf-fb-list" class="max-h-44 overflow-y-auto divide-y divide-slate-800/70"></div>
+          </div>
+
+          <!-- Smarte Option: Quell-Ordnername als Unterordner im Ziel behalten -->
+          <label id="tf-keep-src-folder-wrap" class="hidden dsm-tf-check-row flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-800 bg-slate-950/40 text-xs text-slate-200 cursor-pointer">
+            <input type="checkbox" id="target-folder-keep-src-sub" onchange="tfUpdateLivePreview()" class="rounded border-slate-600 text-blue-600 focus:ring-blue-500 shrink-0">
+            <span id="tf-keep-src-folder-label" class="min-w-0 truncate">Quellordner als Unterordner im Ziel anlegen</span>
+          </label>
+        </div>
+
+        <!-- 3. 7-Ordner-Kategorien (optional einklappbar) -->
+        <div id="tf-seven-section" class="space-y-2 text-xs">
+          <button type="button" id="btn-tf-seven-toggle" onclick="tfToggleSevenSection()" class="dsm-tf-collapse-btn w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-950/40 text-slate-400 hover:text-slate-200 text-[11px] font-semibold transition">
+            <span><i id="tf-seven-chevron" class="fa-solid fa-chevron-right mr-1.5 text-[10px]"></i>7-Ordner-Kategorie verwenden (optional)</span>
+            <span id="tf-seven-active-badge" class="hidden px-1.5 py-0.5 rounded bg-blue-600/25 text-blue-300 text-[10px]">Aktiv</span>
+          </button>
+          <div id="tf-seven-body" class="hidden space-y-2 pt-0.5">
+            <label class="inline-flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+              <input type="checkbox" id="target-folder-use-sub" onchange="tfUpdateLivePreview()" class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+              <span>Dateien automatisch in 7-Ordner-Unterordner (z. B. <code class="text-slate-300">07_Bilder</code>) ablegen</span>
+            </label>
+            <div id="target-folder-presets" class="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+              <!-- Dynamisch befüllt aus state.sevenFolderOptions -->
+            </div>
+          </div>
+        </div>
+
       </div>
 
-      <!-- Speicher-Ordner Pfad + Durchsuchen + USB_Stick -->
-      <div id="target-folder-dest-section" class="space-y-2 text-xs">
-        <label class="font-semibold text-slate-300 block">Speicher-Ordner (Ziel):</label>
-        <div class="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            id="target-folder-modal-path"
-            placeholder="z. B. E:\USB_Stick oder C:\Users\..."
-            class="flex-1 min-w-[210px] px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-          <button type="button" onclick="browseTargetFolderInModal()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold transition flex items-center gap-1.5" title="Windows-Ordnerauswahl öffnen">
-            <i class="fa-regular fa-folder-open text-amber-400"></i><span>Ordner wählen…</span>
+      <!-- Fixierte Fußzeile: Live-Ziel-Vorschau + Aktionen immer ohne Scrollen sichtbar! -->
+      <div class="dsm-tf-ftr px-4 sm:px-5 py-3 border-t border-slate-800 space-y-2.5 shrink-0">
+        <div id="tf-live-preview" class="dsm-tf-preview rounded-xl border border-blue-500/35 bg-blue-500/10 px-3 py-2 space-y-0.5">
+          <div id="tf-preview-headline" class="text-[11px] font-bold text-blue-300">Vorschau</div>
+          <div id="tf-preview-dest" class="text-[11.5px] font-mono text-white break-all leading-snug">Bitte oben einen Zielordner wählen.</div>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="closeTargetFolderModal()" class="dsm-tf-cancel-btn h-9 px-4 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+            Abbrechen
+          </button>
+          <button type="button" id="btn-tf-confirm" onclick="confirmTargetFolderModal()" class="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-45 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+            <i class="fa-solid fa-check"></i><span>Jetzt kopieren</span>
           </button>
         </div>
-        <label class="inline-flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer pt-1">
-          <input type="checkbox" id="target-folder-use-sub" class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
-          <span>Dateien dort automatisch in 7-Ordner-Unterordner (z. B. <code class="text-slate-300">07_Bilder</code>) ablegen</span>
-        </label>
-      </div>
-
-      <!-- Schnellauswahl 7-Ordner Kategorie / Zielordner -->
-      <div class="space-y-1.5 text-xs">
-        <span class="font-semibold text-slate-300 block">Oder 7-Ordner Ziel-Kategorie schnell wählen:</span>
-        <div id="target-folder-presets" class="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
-          <!-- Dynamisch befüllt aus state.sevenFolderOptions -->
-        </div>
-      </div>
-
-      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
-        <button type="button" onclick="closeTargetFolderModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
-          Abbrechen
-        </button>
-        <button type="button" id="btn-tf-confirm" onclick="confirmTargetFolderModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
-          <i class="fa-solid fa-check"></i><span>Dateien hierher kopieren</span>
-        </button>
       </div>
     </div>
   </div>
@@ -1727,9 +1831,9 @@
             </a>
           </div>
           <div id="mobile-https-box" class="hidden p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-slate-300 space-y-1">
-            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>iPhone/iPad: Direkt in Excel &amp; Word öffnen (HTTPS)</span></div>
+            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>Sichere Verbindung (HTTPS) für iPhone &amp; iPad</span></div>
             <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all block">http://192.168.0.27:5005/api/mobile-setup</a>
-            <div class="text-[10.5px] opacity-85">1× Zertifikat auf dem iPhone installieren → danach öffnet <span id="mobile-https-url-text" class="font-mono"></span> Dateien wie in Mail direkt in Excel, Word &amp; Dateien.</div>
+            <div class="text-[10.5px] opacity-85">1× Zertifikat einrichten → verschlüsselte Verbindung (<span id="mobile-https-url-text" class="font-mono"></span>) ohne Safari-Warnung, für Offline-Musik &amp; direktes App-Öffnen.</div>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300 space-y-1">
             <p><i class="fa-solid fa-cloud text-sky-400 mr-1"></i> <strong>OneDrive Sync:</strong> Auf dem iPad/iPhone die Microsoft OneDrive App nutzen – alle Ordner synchronisieren vollautomatisch!</p>
@@ -1766,179 +1870,106 @@
   </div>
 
   <!-- ========================================== -->
-  <!-- MODAL: TRANSFER-HUB & SYNC ANLEITUNG       -->
+  <!-- MODAL: KURZANLEITUNG & TIPPS               -->
   <!-- ========================================== -->
-  <div id="modal-transfer-guide" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-      
+  <div id="modal-transfer-guide" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="dsm-guide-modal glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden">
+
       <!-- Header -->
-      <div class="p-6 border-b border-slate-800/80 flex items-center justify-between bg-slate-950/70">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center text-xl border border-sky-500/30 shrink-0">
+      <div class="dsm-guide-hdr px-5 py-4 border-b border-slate-800/80 flex items-center justify-between gap-3 bg-slate-950/70 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center text-base border border-blue-500/30 shrink-0">
             <i class="fa-solid fa-book-open"></i>
           </div>
-          <div>
-            <h3 class="text-base font-bold text-white flex items-center gap-2">
-              Transfer-Hub, USB-Stick &amp; Daten-Abgleich Anleitung
-              <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">Profi-Tipps</span>
-            </h3>
-            <p class="text-xs text-slate-400">Lösungen &amp; Best Practices für Zuhause ⇄ Geschäft ⇄ iPad &amp; knifflige Situationen</p>
+          <div class="min-w-0">
+            <h3 class="text-base font-bold text-white">Kurzanleitung &amp; Tipps</h3>
+            <p class="text-xs text-slate-400">iPhone &amp; iPad, Kopieren, USB-Stick, Duplikate und Updates einfach erklärt</p>
           </div>
         </div>
-        <button onclick="closeTransferGuideModal()" class="text-slate-400 hover:text-white transition p-2">
-          <i class="fa-solid fa-xmark text-lg"></i>
+        <button type="button" onclick="closeTransferGuideModal()" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" title="Schließen">
+          <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
       <!-- Scrollbarer Inhalt -->
-      <div class="p-6 overflow-y-auto space-y-5 text-xs text-slate-300 leading-relaxed">
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-3.5 text-xs text-slate-300 leading-relaxed">
 
-        <!-- 1. GRUNDPRINZIP: WAS IST DER TRANSFER-HUB? -->
-        <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+        <!-- 1. IPHONE, IPAD & HINTERGRUNDBETRIEB -->
+        <div class="dsm-guide-card p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
           <h4 class="text-sm font-bold text-white flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs font-mono">1</span>
-            <span>Was ist der Transfer-Hub und wie funktioniert er?</span>
+            <span class="w-6 h-6 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center text-xs font-bold shrink-0">1</span>
+            <span>iPhone, iPad &amp; Hintergrundbetrieb am PC</span>
           </h4>
-          <p class="text-slate-400">
-            Der Transfer-Hub ist ein spezieller Sammelordner (<code class="text-emerald-400 font-mono">Transfer_Zuhause_Geschaeft_iPad</code>), der als zentraler Bahnhof für all Ihre Dokumente dient:
-          </p>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800/80">
-              <span class="font-bold text-indigo-300 block mb-1 flex items-center gap-1.5"><i class="fa-solid fa-house text-xs"></i> PC Zuhause</span>
-              <span class="text-slate-400 text-[11px]">Dateien hineinlegen – sie stehen sofort im Netzwerk, in OneDrive oder auf dem USB-Stick bereit.</span>
-            </div>
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800/80">
-              <span class="font-bold text-purple-300 block mb-1 flex items-center gap-1.5"><i class="fa-solid fa-briefcase text-xs"></i> PC Geschäft</span>
-              <span class="text-slate-400 text-[11px]">Direkt vom USB-Stick oder via OneDrive darauf zugreifen, bearbeiten und zurückspeichern.</span>
-            </div>
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800/80">
-              <span class="font-bold text-emerald-300 block mb-1 flex items-center gap-1.5"><i class="fa-solid fa-tablet-screen-button text-xs"></i> iPad &amp; iPhone</span>
-              <span class="text-slate-400 text-[11px]">Fotos, Scans und PDFs per Web-Upload im Browser ohne Kabel direkt in den Hub beamen.</span>
-            </div>
-          </div>
+          <ul class="space-y-1.5 text-[11.5px] text-slate-300 list-disc pl-5">
+            <li><strong>Verbinden:</strong> Am PC oben rechts auf <strong>„iPad &amp; iPhone“</strong> klicken und den QR-Code scannen (oder die angezeigte Adresse im WLAN in Safari öffnen).</li>
+            <li><strong>PC-Fenster schließen = Server bleibt aktiv:</strong> Wenn du am PC das Fenster über <strong>X</strong> schließt, läuft die App automatisch im <strong>Infobereich neben der Uhr</strong> weiter — iPhone &amp; iPad bleiben verbunden. Ein Klick aufs Symbol öffnet das Fenster wieder; Rechtsklick → <strong>„Komplett beenden“</strong> stoppt den Server ganz.</li>
+            <li><strong>Offline-Musik &amp; sichere Verbindung (HTTPS):</strong> Unter <strong>⚙️ Einstellungen → Sichere Verbindung (HTTPS)</strong> einmalig das Zertifikat aktivieren. Danach spielen gespeicherte Alben im <strong>Offline</strong>-Player auch ohne WLAN (z. B. im Auto).</li>
+          </ul>
         </div>
 
-        <!-- 2. DATEIEN ABGLEICHEN: WIE GEHT DER VERSIONSABGLEICH? -->
-        <div class="p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-2.5">
-          <h4 class="text-sm font-bold text-amber-300 flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs font-mono">2</span>
-            <span>Kann man Dateien abgleichen? Ja: Der Versions- &amp; Duplikate-Abgleich!</span>
-          </h4>
-          <p class="text-slate-300">
-            Haben Sie eine Datei zuhause begonnen und im Geschäft weiterbearbeitet? So gleichen Sie blitzschnell ab:
-          </p>
-          <div class="space-y-2 text-[11px]">
-            <div class="flex items-start gap-2">
-              <i class="fa-solid fa-check text-amber-400 mt-0.5"></i>
-              <div>
-                <strong>Bitgenauer Hash-Abgleich (SHA-256):</strong> Klicken Sie im Menü auf <strong>„Doppel-Eliminierung“</strong>. Die Suchmaschine analysiert den echten Dateiinhalt – nicht nur den Namen. Sie sehen sofort, ob zwei Dateien identisch sind.
-              </div>
-            </div>
-            <div class="flex items-start gap-2">
-              <i class="fa-solid fa-clock-rotate-left text-amber-400 mt-0.5"></i>
-              <div>
-                <strong>Zeitstempel &amp; Versionsprüfung:</strong> Zu jeder Datei wird das genaue Änderungsdatum auf die Sekunde angezeigt.
-              </div>
-            </div>
-            <div class="flex items-start gap-2">
-              <i class="fa-solid fa-wand-magic-sparkles text-amber-400 mt-0.5"></i>
-              <div>
-                <strong>1-Klick-Auswahl „Neueste behalten“:</strong> Mit dem Knopf <code class="bg-slate-900 px-1.5 py-0.5 rounded text-amber-300 border border-slate-700">Neueste behalten (Ältere löschen)</code> markiert das System automatisch die veralteten Kopien und behält Ihren aktuellsten Bearbeitungsstand!
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. KNIFFLIGER FALL 1: GESCHÄFTS-PC OHNE CLOUD / ONEDRIVE GESPERRT -->
-        <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+        <!-- 2. KOPIEREN, VERSCHIEBEN & USB-STICK -->
+        <div class="dsm-guide-card p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
           <h4 class="text-sm font-bold text-white flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center text-xs font-mono">3</span>
-            <span>Kniffliger Fall 1: Firmen-PC verbietet Cloud &amp; kein Python erlaubt</span>
+            <span class="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0">2</span>
+            <span>Dateien kopieren, verschieben &amp; zwischen PCs austauschen</span>
           </h4>
-          <div class="bg-rose-950/20 p-2.5 rounded-lg border border-rose-500/20 text-[11px] text-rose-200">
-            <strong>Das Problem:</strong> Viele Firmen sperren privates OneDrive, Dropbox oder Google Drive in der Firmenfirewall. Zudem hat man oft keine Administratorrechte und Python ist nicht installiert.
-          </div>
-          <p class="text-slate-400 text-[11px]">
-            <strong>Die Lösung: Beide Portable-Apps komplett auf den USB-Stick legen (kein C:\ nötig):</strong>
-          </p>
-          <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-300 pl-1">
-            <li>Legen Sie auf dem USB-Stick am besten zwei Unterordner nebeneinander an (Ordnernamen frei wählbar), genau wie im Arbeitsbereich z.B. <code class="text-emerald-400 font-mono">E:\Tools\Datei-Suchmaschine\Datei-Suchmaschine-Pro.exe</code> und <code class="text-indigo-300 font-mono">E:\Tools\Ordner-Struktur\7-Ordner-Pro.exe</code> — oder klicken Sie in beiden Tools im GitHub-Dialog einfach auf <strong>„Auf USB-Stick ablegen“</strong>.</li>
-            <li>Legen Sie einen Arbeitsordner an, z.B. <code class="text-indigo-300 font-mono">E:\Transfer-Hub</code>.</li>
-            <li>Im Geschäft USB-Stick einstecken und <code class="text-slate-200 font-mono">Datei-Suchmaschine-Pro.exe</code> starten — <em>braucht weder Installation, noch Python, noch Admin-Rechte!</em></li>
-            <li><strong>Automatisches Zusammenspiel:</strong> Sobald Sie hier auf <em>„An 7-Ordner-Pro übergeben“</em> oder <em>„In 7-Ordner-Pro sortieren“</em> klicken, findet und startet die Suchmaschine <code class="text-indigo-300 font-mono">7-Ordner-Pro.exe</code> vom USB-Stick (im selben oder Nachbarordner) <strong>automatisch</strong>.</li>
-            <li><strong>Wann ausnahmsweise nach C:\ kopieren?</strong> Nur falls Ihre Firmen-IT das Ausführen von <code class="text-slate-200">.exe</code>-Dateien direkt vom USB-Stick blockiert (AppLocker) oder der Stick sehr langsam ist — dann beide Ordner einfach in Ihren Benutzerordner z.B. <code class="text-slate-200 font-mono">C:\Users\&lt;Name&gt;\Tools\</code> (oder Desktop, <strong>nicht</strong> <code class="text-slate-200">C:\Program Files</code>) kopieren.</li>
-          </ol>
+          <ul class="space-y-1.5 text-[11.5px] text-slate-300 list-disc pl-5">
+            <li><strong>Kopieren / Verschieben (auch vom iPhone/iPad):</strong> Dateien anhaken → <strong>„Kopieren / Verschieben…“</strong> (am iPhone: <strong>„Kopie / Versch.“</strong>) → Laufwerk (<code>C:</code>, <code>D:</code>, <code>G:</code>) oder Zielordner direkt antippen. Bei ganzen Alben kann der Quell-Ordnername automatisch als Unterordner angelegt werden.</li>
+            <li><strong>Transfer-Hub &amp; USB-Stick:</strong> Für den schnellen Austausch zwischen Zuhause, Geschäft und iPad eignet sich OneDrive (<code>Transfer_Zuhause_Geschaeft_iPad</code>). Für sehr große Dateien (&gt; 25 MB, ohne E-Mail-Limit) oder Firmen-PCs ohne Cloud einfach einen <strong>USB-Stick</strong> nutzen.</li>
+            <li><strong>Ohne Installation im Geschäft:</strong> <code>Datei-Suchmaschine-Pro.exe</code> läuft direkt vom USB-Stick — ohne Installation, ohne Python und ohne Admin-Rechte. Firmen-Laufwerke (z. B. <code>H:\</code>, <code>Z:\</code>) lassen sich über <strong>„Netzwerk-Pfad +“</strong> einbinden.</li>
+          </ul>
         </div>
 
-        <!-- 4. KNIFFLIGER FALL 2: UNTERSCHIEDLICHE BENUTZERNAMEN & PFADE -->
-        <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+        <!-- 3. DUPLIKATE & VERSIONEN ABGLEICHEN -->
+        <div class="dsm-guide-card p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
           <h4 class="text-sm font-bold text-white flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs font-mono">4</span>
-            <span>Kniffliger Fall 2: Unterschiedliche Benutzernamen (C:\Users\01 vs. Firmenlogin)</span>
+            <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs font-bold shrink-0">3</span>
+            <span>Duplikate finden &amp; Dateiversionen abgleichen</span>
           </h4>
-          <p class="text-slate-400 text-[11px]">
-            Zuhause heißt Ihr Windows-Konto <code class="text-indigo-300 font-mono">01</code>, im Geschäft jedoch z.B. <code class="text-indigo-300 font-mono">m.muster</code> oder Sie arbeiten auf Netzlaufwerken (<code class="text-indigo-300 font-mono">H:\</code>, <code class="text-indigo-300 font-mono">Z:\</code>):
-          </p>
-          <div class="space-y-1.5 text-[11px] text-slate-300">
-            <div class="p-2 rounded bg-slate-900 border border-slate-800">
-              <strong class="text-sky-300">Intelligente Pfadauflösung:</strong> Die Suchmaschine passt sich automatisch an den jeweiligen PC an. Auf dem USB-Stick werden Pfade relativ behandelt.
-            </div>
-            <div class="p-2 rounded bg-slate-900 border border-slate-800">
-              <strong class="text-sky-300">Beliebige Firmen-Laufwerke einbinden:</strong> Klicken Sie einfach in das Pfad-Feld oben und geben Sie Ihr Firmen-Laufwerk ein (z.B. <code class="text-slate-200 font-mono">H:\Projekte</code>) oder klicken Sie auf <strong>„Netzwerkpfad hinzufügen“</strong>.
-            </div>
-          </div>
+          <ul class="space-y-1.5 text-[11.5px] text-slate-300 list-disc pl-5">
+            <li>Oben auf <strong>„Doppel-Eliminierung“</strong> wechseln — die App prüft den echten Dateiinhalt (SHA-256), nicht nur den Dateinamen.</li>
+            <li>Mit <strong>„Neueste behalten (Ältere löschen)“</strong> bleiben automatisch deine aktuellsten Versionen erhalten; gelöschte Kopien landen sicher im Windows-Papierkorb.</li>
+          </ul>
         </div>
 
-        <!-- 5. KNIFFLIGER FALL 3: GROSSE DATEIEN OHNE E-MAIL-LIMIT (> 25 MB) -->
-        <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
-          <h4 class="text-sm font-bold text-white flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-mono">5</span>
-            <span>Kniffliger Fall 3: Riesige Dateien ohne E-Mail-Größenbeschränkung</span>
-          </h4>
-          <p class="text-slate-400 text-[11px]">
-            Geschäftliches Outlook oder Firmen-Mailserver verweigern oft Anhänge ab ca. 20 bis 25 MB (z.B. große ZIP-Dateien, CAD-Pläne, Videos, Festplatten-Images):
-          </p>
-          <div class="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/20 text-[11px] text-emerald-300 space-y-1">
-            <p><strong>Unbegrenzte Dateigröße:</strong> Über den USB-Stick oder den lokalen Transfer-Hub gibt es keinerlei Größenlimit. Sie können Dateien mit 5 GB, 20 GB oder mehr ohne Cloud-Beschränkung, ohne Wartezeiten und ohne Qualitätsverlust transportieren.</p>
-          </div>
-        </div>
-
-        <!-- 6. WIE FUNKTIONIERT DAS UPDATE DER .EXE AUF DEM USB-STICK? -->
-        <div class="p-4 rounded-xl bg-indigo-950/20 border border-indigo-500/30 space-y-2.5">
+        <!-- 4. UPDATES FÜR PC & USB-STICK -->
+        <div class="dsm-guide-card dsm-guide-update-card p-3.5 rounded-xl bg-indigo-950/25 border border-indigo-500/35 space-y-2.5">
           <h4 class="text-sm font-bold text-indigo-300 flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs font-mono">6</span>
-            <span>Wie ist es mit Updates beim USB-Stick (.exe)?</span>
+            <span class="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs font-bold shrink-0">4</span>
+            <span>Updates für PC &amp; USB-Stick (Wo ist das GitHub-Fenster?)</span>
           </h4>
-          <p class="text-slate-300 text-[11px]">
-            Das Aktualisieren auf einem USB-Stick ist kinderleicht und funktioniert völlig ohne Git, ohne Python und ohne Installations-Assistent:
+          <p class="text-[11.5px] text-slate-300">
+            Das <strong>GitHub-/Update-Fenster</strong> öffnest du am PC auf zwei Wegen: oben rechts auf den Versions-Button <strong>„<i class="fa-brands fa-github"></i> v1.9.xxx“</strong> klicken <strong>oder</strong> über <strong>⚙️ Einstellungen → Updates prüfen</strong>.
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <span class="font-bold text-indigo-300 block mb-1">Schritt 1: Download</span>
-              <span class="text-slate-400">Im GitHub-Fenster auf „Neueste .exe herunterladen“ klicken oder direkt von GitHub laden.</span>
+            <div class="dsm-guide-step p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="font-bold text-indigo-300 block mb-1">1. Update-Fenster öffnen</span>
+              <span class="text-slate-400">Am PC oben rechts auf <strong>v1.9.xxx</strong> oder in den <strong>Einstellungen</strong> auf <strong>„Updates prüfen“</strong> klicken.</span>
             </div>
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <span class="font-bold text-indigo-300 block mb-1">Schritt 2: Ersetzen</span>
-              <span class="text-slate-400">Die neue <code class="text-slate-200">Datei-Suchmaschine-Pro.exe</code> (bzw. <code class="text-slate-200">7-Ordner-Pro.exe</code>) auf dem USB-Stick überschreiben.</span>
+            <div class="dsm-guide-step p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="font-bold text-indigo-300 block mb-1">2. Aktualisieren / Laden</span>
+              <span class="text-slate-400">Auf <strong>„Jetzt aktualisieren“</strong> klicken (Direkt-Update) oder die <code>.exe</code> für den USB-Stick herunterladen &amp; ersetzen.</span>
             </div>
-            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-              <span class="font-bold text-indigo-300 block mb-1">Schritt 3: Fertig!</span>
-              <span class="text-slate-400">Einstellungen (<code class="text-emerald-400 font-mono">config.json</code> &amp; <code class="text-emerald-400 font-mono">window_state.json</code>) bleiben erhalten!</span>
+            <div class="dsm-guide-step p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="font-bold text-indigo-300 block mb-1">3. Alles bleibt erhalten</span>
+              <span class="text-slate-400">Favoriten, Pfade &amp; Einstellungen liegen in <code>config.json</code> neben der <code>.exe</code> und gehen nie verloren.</span>
             </div>
           </div>
-          <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800/80 text-[11px] text-slate-400">
-            <i class="fa-solid fa-shield-halved text-emerald-400 mr-1.5"></i>
-            <strong>Sicherheits-Garantie:</strong> Alle gespeicherten Favoriten, Suchbegriffe und Mail-Einstellungen liegen in der Datei <code class="text-indigo-300 font-mono">config.json</code> neben der .exe. Da Sie nur die .exe austauschen, geht absolut nichts verloren.
+          <div id="guide-open-git-wrap" class="pt-0.5">
+            <button type="button" onclick="closeTransferGuideModal(); openGitUpdateModal();" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-sm">
+              <i class="fa-brands fa-github"></i>
+              <span>GitHub-/Update-Fenster jetzt öffnen</span>
+            </button>
           </div>
         </div>
 
       </div>
 
       <!-- Footer Action -->
-      <div class="p-4 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between">
-        <span class="text-[11px] text-slate-500">Diese Anleitung ist jederzeit über den Button „Transfer-Hub &amp; Sync Anleitung“ im Kopfbereich aufrufbar.</span>
-        <button onclick="closeTransferGuideModal()" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition shadow-md shadow-indigo-600/30">
-          Verstanden &amp; Schließen
+      <div class="dsm-guide-ftr px-5 py-3 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-3 shrink-0">
+        <span class="text-[11px] text-slate-400">Jederzeit aufrufbar unter <strong>⚙️ Einstellungen → Kurzanleitung &amp; Tipps</strong>.</span>
+        <button type="button" onclick="closeTransferGuideModal()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition shadow-sm shrink-0">
+          Schließen
         </button>
       </div>
 
@@ -2028,20 +2059,20 @@
     </div>
   </div>
 
-  <div id="modal-settings" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+  <div id="modal-settings" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="dsm-settings-modal glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="dsm-settings-hdr px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
         <h3 class="text-base font-bold text-white flex items-center gap-2">
           <i class="fa-solid fa-gear text-indigo-400"></i>
           <span>Einstellungen &amp; Optionen</span>
         </h3>
-        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white transition">
+        <button type="button" onclick="closeSettingsModal()" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" title="Schließen">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
-      <!-- Settings Sections -->
-      <div class="space-y-3.5 text-xs">
+      <!-- Scrollbare Settings Sections -->
+      <div class="dsm-settings-body flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3.5 text-xs">
         <!-- 1. Erscheinungsbild / Design -->
         <div class="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
           <span class="font-semibold text-slate-200 block">Erscheinungsbild / Farb-Design:</span>
@@ -2055,6 +2086,44 @@
               <span>Helles Design (Light)</span>
             </button>
           </div>
+        </div>
+
+        <!-- 1b. Sichere Verbindung (HTTPS) für iPhone & iPad -->
+        <div id="settings-https-card" class="hidden p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-lock text-emerald-400"></i>
+              <span>Sichere Verbindung (HTTPS) — iPhone &amp; iPad</span>
+            </span>
+            <span id="settings-https-status-badge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-slate-300 border border-slate-700">HTTP</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Verschlüsselte Verbindung im Heimnetz ohne Safari-Warnung — aktiviert den Offline-Musik-Player (ohne WLAN) und das direkte Öffnen von Dateien in iPhone-/iPad-Apps.
+          </p>
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <a id="btn-settings-https-setup" href="/api/mobile-setup" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-sm">
+              <i class="fa-solid fa-shield-halved"></i>
+              <span>HTTPS einrichten / aktivieren</span>
+            </a>
+            <span id="settings-https-url-label" class="text-[11px] font-mono text-slate-400 break-all"></span>
+          </div>
+        </div>
+
+        <!-- 1c. Kurzanleitung & Tipps -->
+        <div id="settings-guide-card" class="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+          <div class="min-w-0 flex-1">
+            <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-book-open text-sky-400"></i>
+              <span>Kurzanleitung &amp; Tipps</span>
+            </span>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              Übersicht zu iPhone/iPad, Hintergrundbetrieb, Kopieren, USB-Stick, Duplikaten &amp; Updates.
+            </p>
+          </div>
+          <button type="button" onclick="closeSettingsModal(); openTransferGuideModal();" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-sm shrink-0">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Anleitung öffnen</span>
+          </button>
         </div>
 
         <!-- 2. Cloud Speicherorte (OneDrive & iCloud) -->
@@ -2151,8 +2220,8 @@
         </div>
       </div>
 
-      <div class="flex justify-end pt-2 border-t border-slate-800">
-        <button onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">
+      <div class="dsm-settings-ftr px-5 py-3 border-t border-slate-800 flex justify-end shrink-0">
+        <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
           Schließen
         </button>
       </div>
@@ -2483,6 +2552,26 @@
     <div id="dsm-ipo-tracklist" class="dsm-ipo-tracklist"></div>
   </div>
 
+  <!-- Zeilen-Aktionsmenü (Große, fingerfreundliche Aktionen für Ordner & Dateien auf iPhone/Mobil) -->
+  <div id="modal-row-actions" class="hidden dsm-row-sheet-overlay" role="dialog" aria-modal="true" aria-labelledby="row-action-title" onclick="if (event.target === this) dsmCloseRowActionSheet()">
+    <div class="dsm-row-sheet-card" onclick="event.stopPropagation()">
+      <div class="dsm-row-sheet-head">
+        <div id="row-action-thumb" class="dsm-row-sheet-thumb"></div>
+        <div class="min-w-0 flex-1">
+          <div id="row-action-title" class="dsm-row-sheet-title">—</div>
+          <div id="row-action-sub" class="dsm-row-sheet-sub"></div>
+        </div>
+        <button type="button" onclick="dsmCloseRowActionSheet()" class="dsm-row-sheet-close" title="Schließen" aria-label="Schließen">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="row-action-buttons" class="dsm-row-sheet-body"></div>
+      <div class="dsm-row-sheet-foot">
+        <button type="button" onclick="dsmCloseRowActionSheet()" class="dsm-row-sheet-cancel">Abbrechen</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Persistenter Mini-Player (erscheint beim Zurückgehen in Kachel-/Listenansicht während Musik weiterläuft) -->
   <div id="dsm-mini-player" class="dsm-mini-player hidden" role="region" aria-label="Aktuelle Wiedergabe">
     <div class="dsm-mini-main" onclick="dsmReopenPlayingAudio()" title="Vollständigen Musik-Player öffnen">
@@ -2503,6 +2592,9 @@
 
   <!-- Persistente Medien-Engine für Musik-Player (Audio + AirPlay TV-Cover-Stream auf Apple TV & QLED) -->
   <video id="dsm-global-audio" preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="position:fixed; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;"></video>
+
+  <!-- Persistente Medien-Engine für Foto-AirPlay (Standbild-MP4 & Ordner-Diashow auf Apple TV & AirPlay-2-TVs) -->
+  <video id="dsm-photo-airplay-video" loop preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="position:fixed; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;"></video>
 
   <!-- Scripts -->
   <script src="/static/js/app.js?v={{ asset_v or version or 'v1.8.0' }}"></script>
