@@ -6438,6 +6438,94 @@ html.light #settings-guide-card span.font-semibold {
   color: #0f172a !important;
 }
 
+/* App teilen / Weitergeben in Einstellungen (Dark & Light Fluent) */
+.dsm-share-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+.dsm-share-btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+.dsm-share-btn-primary:hover {
+  background: #1d4ed8;
+}
+.dsm-share-btn-emerald {
+  background: #059669;
+  color: #ffffff;
+}
+.dsm-share-btn-emerald:hover {
+  background: #047857;
+}
+.dsm-share-btn-neutral {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+.dsm-share-btn-neutral:hover {
+  background: #334155;
+}
+html.light #settings-share-card {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light #settings-share-card span.font-semibold {
+  color: #0f172a !important;
+}
+html.light #settings-share-card p {
+  color: #475569 !important;
+}
+html.light #settings-share-card .dsm-share-badge {
+  background: #f0f9ff !important;
+  color: #0369a1 !important;
+  border-color: #bae6fd !important;
+}
+html.light #settings-share-exe-url {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #1d4ed8 !important;
+}
+html.light .dsm-share-btn-neutral {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-share-btn-neutral:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light #settings-share-steps {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #settings-share-steps strong {
+  color: #0f172a !important;
+}
+html.light #settings-share-steps code {
+  background: #f1f5f9;
+  color: #0f172a;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+html.light .dsm-share-mac-hint {
+  background: #f0f9ff !important;
+  border-color: #bae6fd !important;
+  color: #0369a1 !important;
+}
+
 /* ============================================================================
    V1.9.106: EINHEITLICHE ZÄHLER-BADGES (OHNE KLAMMERN), 1-ZEILIGE MOBIL-BUTTONS
    & LIGHT-FLUENT KURZANLEITUNG
@@ -7911,5 +7999,241 @@ html.light #btn-iphone-upload-all {
 html.light #dsm-iphone-action-bar {
   background-color: #f0f9ff !important;
   border-color: #7dd3fc !important;
+}
+
+/* ============================================================================
+   V2.0.1: EINHEITLICHES DESKTOP-PILLEN-SYSTEM (EXAKT 2 GRÖSSEN & 1 DESIGN)
+   - Stufe 1 (Fixe Haupt-Pillen):     34px Höhe · 9px Radius · 12px Schrift
+   - Stufe 2 (Favoriten & History):   28px Höhe · 8px Radius · 11.5px Schrift
+   (Nur Desktop >= 769px — iPhone/iPad-Layout bleibt komplett unberührt!)
+   ============================================================================ */
+@media (min-width: 769px) {
+  /* --- STUFE 1: FIXE PILLEN (34px, r=9px) --- */
+  #scope-selector-group .scope-btn,
+  #cloud-shortcuts > .loc-btn,
+  #cloud-shortcuts > .loc-chip-wrap,
+  #location-shortcuts > .loc-btn,
+  #location-shortcuts > .loc-chip-wrap,
+  #btn-add-network,
+  #btn-handoff-folder-seven,
+  #category-filter-group .cat-pill,
+  #explorer-nav-bar .dsm-addr-btn:not(.hidden),
+  #explorer-nav-bar .dsm-nav-arrow:not(.hidden),
+  #explorer-nav-bar .dsm-breadcrumbs:not(.hidden),
+  #explorer-nav-bar #dsm-inline-path-input:not(.hidden),
+  #header-right-actions > button:not(.hidden),
+  #header-right-actions #btn-view-preset-menu:not(.hidden),
+  #header-top-icons > button:not(.hidden),
+  #btn-scope-refresh:not(.hidden),
+  button[onclick*="toggleAdvancedFilters"]:not(.hidden),
+  #view-search .fluent-pill-btn:not(.hidden) {
+    height: 34px !important;
+    min-height: 34px !important;
+    border-radius: 9px !important;
+    box-sizing: border-box !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+  }
+
+  /* Einheitliche Innenabstände & Textausrichtung für Stufe 1 */
+  #scope-selector-group .scope-btn:not(.hidden),
+  #cloud-shortcuts > .loc-btn:not(.hidden),
+  #location-shortcuts > .loc-btn:not(.hidden),
+  #btn-add-network:not(.hidden),
+  #btn-handoff-folder-seven:not(.hidden),
+  #explorer-nav-bar .dsm-addr-btn:not(.hidden) {
+    padding: 0 12px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-weight: 600 !important;
+  }
+  #explorer-nav-bar #btn-nav-edit-path {
+    width: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+  #explorer-nav-bar .dsm-nav-arrow {
+    width: 34px !important;
+    padding: 0 !important;
+  }
+  #header-top-icons > button,
+  #btn-local-reset-reload,
+  #btn-scope-refresh {
+    width: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+  #category-filter-group .cat-pill {
+    padding: 0 11px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    font-weight: 600 !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap,
+  #location-shortcuts > .loc-chip-wrap {
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: stretch !important;
+    overflow: hidden !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button,
+  #location-shortcuts > .loc-chip-wrap > button {
+    height: 100% !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child,
+  #location-shortcuts > .loc-chip-wrap > button:first-child {
+    padding: 0 9px 0 11px !important;
+    gap: 6px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:last-child,
+  #location-shortcuts > .loc-chip-wrap > button:last-child {
+    padding: 0 8px !important;
+  }
+
+  /* Einheitliche Rahmen- & Flächenoptik für Stufe 1 im Dark-Modus */
+  html.dark #explorer-nav-bar .dsm-addr-btn:not(.dsm-addr-btn-apply),
+  html:not(.light) #explorer-nav-bar .dsm-addr-btn:not(.dsm-addr-btn-apply) {
+    background-color: rgba(15, 23, 42, 0.72) !important;
+    border-color: #334155 !important;
+    color: #e2e8f0 !important;
+  }
+  html.dark #explorer-nav-bar .dsm-addr-btn:not(.dsm-addr-btn-apply):hover,
+  html:not(.light) #explorer-nav-bar .dsm-addr-btn:not(.dsm-addr-btn-apply):hover {
+    background-color: #1e293b !important;
+    border-color: #475569 !important;
+    color: #ffffff !important;
+  }
+  html.dark #explorer-nav-bar .dsm-addr-btn-all-levels.active,
+  html:not(.light) #explorer-nav-bar .dsm-addr-btn-all-levels.active {
+    background: rgba(37, 99, 235, 0.28) !important;
+    border-color: #3b82f6 !important;
+    color: #ffffff !important;
+  }
+
+  /* Einheitliche Fluent-Optik für Stufe 1 im Light-Modus */
+  html.light #scope-selector-group .scope-btn:not(.active),
+  html.light #category-filter-group .cat-pill:not(.active),
+  html.light #location-shortcuts > .loc-btn:not(.is-active-loc),
+  html.light #explorer-nav-bar .dsm-addr-btn:not(.active):not(.dsm-addr-btn-apply) {
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  }
+  html.light #scope-selector-group .scope-btn:not(.active):hover,
+  html.light #category-filter-group .cat-pill:not(.active):hover,
+  html.light #location-shortcuts > .loc-btn:not(.is-active-loc):hover,
+  html.light #explorer-nav-bar .dsm-addr-btn:not(.active):not(.dsm-addr-btn-apply):hover {
+    background-color: #eff6ff !important;
+    border-color: #2563eb !important;
+    color: #1d4ed8 !important;
+  }
+  html.light #scope-selector-group .scope-btn.active,
+  html.light #category-filter-group .cat-pill.active,
+  html.light #explorer-nav-bar .dsm-addr-btn-all-levels.active {
+    background: #eff6ff !important;
+    border: 1.5px solid #2563eb !important;
+    color: #1d4ed8 !important;
+    box-shadow: 0 1px 4px rgba(37, 99, 235, 0.14) !important;
+    font-weight: 700 !important;
+  }
+  html.light #explorer-nav-bar #btn-nav-favorite.active {
+    background: #fef3c7 !important;
+    border: 1.5px solid #f59e0b !important;
+    color: #92400e !important;
+    font-weight: 700 !important;
+  }
+  html.light #category-filter-group .cat-pill.active span {
+    color: #1d4ed8 !important;
+  }
+  html.light #unified-favorites-list .fav-chip-folder > button:first-child,
+  html.light #unified-favorites-list .fav-chip-folder > button:first-child span {
+    color: #92400e !important;
+  }
+  html.light #unified-favorites-list .fav-chip-folder > button:last-child {
+    color: #b45309 !important;
+  }
+
+  /* --- STUFE 2: KLEINE DYNAMISCHE PILLEN (Favoriten, Such-History & Unterordner: 28px, r=8px) --- */
+  #unified-favorites-list > .loc-chip-wrap,
+  #recent-searches-list > div,
+  #recent-searches-row > button,
+  #explorer-subfolders-row .dsm-subchip {
+    height: 28px !important;
+    min-height: 28px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+    font-size: 11.5px !important;
+    line-height: 1 !important;
+  }
+  #unified-favorites-list > .loc-chip-wrap,
+  #recent-searches-list > div {
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: stretch !important;
+    overflow: hidden !important;
+  }
+  #unified-favorites-list > .loc-chip-wrap > button,
+  #recent-searches-list > div > button {
+    height: 100% !important;
+    font-size: 11.5px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  #unified-favorites-list > .loc-chip-wrap > button:first-child,
+  #recent-searches-list > div > button:first-child {
+    padding-left: 9px !important;
+    padding-right: 8px !important;
+    gap: 5px !important;
+  }
+  #unified-favorites-list > .loc-chip-wrap > button:not(:first-child),
+  #recent-searches-list > div > button:not(:first-child) {
+    padding-left: 7px !important;
+    padding-right: 7px !important;
+  }
+  #recent-searches-row > button {
+    padding: 0 10px !important;
+    border: 1px solid #334155 !important;
+    background-color: rgba(15, 23, 42, 0.7) !important;
+    color: #94a3b8 !important;
+    font-weight: 600 !important;
+  }
+  #recent-searches-row > button:hover {
+    border-color: rgba(248, 113, 113, 0.5) !important;
+    background-color: rgba(239, 68, 68, 0.14) !important;
+    color: #fca5a5 !important;
+  }
+  html.light #recent-searches-row > button.ui-action-btn,
+  html.light #recent-searches-row > button {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #475569 !important;
+  }
+  html.light #recent-searches-row > button.ui-action-btn:hover,
+  html.light #recent-searches-row > button:hover {
+    background-color: #fef2f2 !important;
+    border-color: #fca5a5 !important;
+    color: #dc2626 !important;
+  }
+  html.light #recent-searches-list > div {
+    background-color: #ffffff !important;
+    border-color: #cbd5e1 !important;
+  }
+  html.light #recent-searches-list > div > button:first-child {
+    color: #0f172a !important;
+  }
+  html.light #recent-searches-list > div > button:not(:first-child) {
+    border-left-color: #e2e8f0 !important;
+  }
 }
 

@@ -873,7 +873,7 @@
             id="dup-target-dir-input"
             type="text"
             class="dsm-dup-path-input flex-1 min-w-[220px] h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 focus:outline-none focus:border-blue-500"
-            placeholder="Ordnerpfad für Duplikat-Prüfung (z. B. C:\Users\01\OneDrive\01_Music)…"
+            placeholder="Ordnerpfad für Duplikat-Prüfung (z. B. C:\Users\Name\OneDrive\Musik)…"
             onkeydown="if (event.key === 'Enter') startDuplicateScanFromCurrentPath()"
           >
           <button type="button" onclick="dsmBrowseDupDir()" class="dsm-dup-pill h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition" title="Anderen Ordner über Windows-Auswahldialog wählen">
@@ -1250,7 +1250,7 @@
             <input
               type="text"
               id="target-folder-modal-path"
-              placeholder="Zielordner antippen oder Pfad eingeben (z. B. C:\Users\01\OneDrive\01_Music)"
+              placeholder="Zielordner antippen oder Pfad eingeben (z. B. C:\Users\Name\OneDrive\Musik)"
               oninput="tfUpdateLivePreview()"
               class="dsm-tf-input flex-1 min-w-0 h-9 px-3 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
@@ -1826,13 +1826,13 @@
           <div>
             <span class="text-slate-400 block mb-1">Direkte Adresse im WLAN:</span>
             <a id="mobile-network-link" href="#" target="_blank" class="text-indigo-400 font-mono font-bold hover:underline flex items-center gap-1.5 break-all">
-              <span>http://192.168.0.27:5005</span>
+              <span>http://&lt;PC-IP&gt;:5005</span>
               <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
             </a>
           </div>
           <div id="mobile-https-box" class="hidden p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-slate-300 space-y-1">
             <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>Sichere Verbindung (HTTPS) für iPhone &amp; iPad</span></div>
-            <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all block">http://192.168.0.27:5005/api/mobile-setup</a>
+            <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all block">http://&lt;PC-IP&gt;:5005/api/mobile-setup</a>
             <div class="text-[10.5px] opacity-85">1× Zertifikat einrichten → verschlüsselte Verbindung (<span id="mobile-https-url-text" class="font-mono"></span>) ohne Safari-Warnung, für Offline-Musik &amp; direktes App-Öffnen.</div>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300 space-y-1">
@@ -1994,7 +1994,7 @@
       <div class="space-y-3 text-xs">
         <div>
           <label class="block text-slate-400 font-medium mb-1">Pfad zum geschäftlichen OneDrive / SharePoint:</label>
-          <input type="text" id="input-business-onedrive" placeholder="C:\Users\01\OneDrive - FirmenName" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-xs">
+          <input type="text" id="input-business-onedrive" placeholder="C:\Users\Name\OneDrive - FirmenName" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-mono text-xs">
           <span class="text-[10px] text-slate-500 block mt-1">Hier den lokalen Pfad Ihres Geschäfts-OneDrive (z.B. Microsoft 365 Business) eintragen.</span>
         </div>
         <div class="rounded-xl border border-purple-500/30 bg-purple-500/10 p-3 space-y-1 text-[11px] text-slate-300">
@@ -2002,7 +2002,7 @@
           <ol class="list-decimal pl-4 space-y-0.5">
             <li>Windows-Taskleiste: OneDrive-Wolke (unten rechts) anklicken → ⚙ <b>Einstellungen</b> → <b>Konto</b> → <b>Konto hinzufügen</b>.</li>
             <li>Mit dem <b>Geschäfts- oder Schulkonto</b> (Firmen-E-Mail) anmelden und den Ordner wählen.</li>
-            <li>Danach erscheint ein Ordner wie <span class="font-mono">C:\Users\01\OneDrive - Firmenname</span> — diesen Pfad oben eintragen und speichern.</li>
+            <li>Danach erscheint ein Ordner wie <span class="font-mono">C:\Users\Name\OneDrive - Firmenname</span> — diesen Pfad oben eintragen und speichern.</li>
           </ol>
           <div class="text-slate-400">Die Suchmaschine liest nur den lokal synchronisierten Ordner; die Anmeldung selbst macht der Windows-OneDrive-Client.</div>
         </div>
@@ -2126,17 +2126,60 @@
           </button>
         </div>
 
+        <!-- 1d. App teilen / Weitergeben -->
+        <div id="settings-share-card" class="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-share-nodes text-blue-400"></i>
+              <span>App teilen / Weitergeben</span>
+            </span>
+            <span class="dsm-share-badge px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30">Windows 10/11 · Portable EXE</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Freunde brauchen nur die eine Datei <code>Datei-Suchmaschine-Pro.exe</code> — keine Installation, kein Python, keinerlei persönliche Daten von dir enthalten.
+          </p>
+          <div id="settings-share-exe-url" class="dsm-share-url-box px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 font-mono text-[10.5px] text-sky-300 select-all break-all">
+            https://github.com/charlywyss-beep/Datei-Suchmaschine/raw/main/Datei-Suchmaschine-Pro.exe
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-share-copy-link" type="button" onclick="dsmCopyShareDownloadLink()" class="dsm-share-btn dsm-share-btn-primary">
+              <i class="fa-solid fa-link"></i>
+              <span>Download-Link kopieren</span>
+            </button>
+            <button id="btn-share-copy-invite" type="button" onclick="dsmCopyShareInviteText()" class="dsm-share-btn dsm-share-btn-emerald">
+              <i class="fa-solid fa-paper-plane"></i>
+              <span>Einladung + Anleitung kopieren</span>
+            </button>
+            <button id="btn-share-toggle-steps" type="button" onclick="dsmToggleShareSteps()" class="dsm-share-btn dsm-share-btn-neutral">
+              <i class="fa-solid fa-list-ol"></i>
+              <span id="lbl-share-toggle-steps">Ablauf anzeigen ▾</span>
+            </button>
+          </div>
+          <div id="settings-share-steps" class="hidden dsm-share-steps-box p-3 rounded-lg bg-slate-900/90 border border-slate-800 space-y-2 text-[11px] text-slate-300 leading-relaxed">
+            <ol class="list-decimal pl-4 space-y-1.5">
+              <li><strong>Link oder EXE senden:</strong> Den Download-Link oben kopieren (oder die Datei <code>Datei-Suchmaschine-Pro.exe</code> per USB/OneDrive weitergeben).</li>
+              <li><strong>Erster Start unter Windows:</strong> EXE doppelklicken → bei Windows SmartScreen <strong>„Weitere Informationen“ → „Trotzdem ausführen“</strong> klicken → bei der Windows-Firewall <strong>„Privates Netzwerk“</strong> zulassen.</li>
+              <li><strong>Sofort startklar:</strong> Die App erkennt automatisch Laufwerke, Cloud-Ordner und die WLAN-IP des neuen PCs. Für iPhone/iPad oben rechts auf <strong>„iPad &amp; iPhone“</strong> klicken und QR-Code scannen.</li>
+              <li><strong>Optional (nur für MKV am iPhone &amp; Foto-AirPlay):</strong> Einmalig <code>winget install Gyan.FFmpeg</code> in PowerShell ausführen.</li>
+            </ol>
+            <div class="dsm-share-mac-hint p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-200">
+              <i class="fa-brands fa-apple mr-1"></i>
+              <strong>Hinweis für Mac:</strong> Eine Windows-<code>.exe</code> startet nicht direkt auf macOS. Läuft die App auf einem Windows-PC im selben WLAN, kann ein Mac sie jedoch sofort im Safari-Browser über <code>http://&lt;PC-IP&gt;:5005</code> mitbenutzen.
+            </div>
+          </div>
+        </div>
+
         <!-- 2. Cloud Speicherorte (OneDrive & iCloud) -->
         <div class="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
           <span class="font-semibold text-slate-200 block">Cloud Speicherorte:</span>
           <div class="space-y-2">
             <div class="flex items-center justify-between text-slate-400">
               <span>OneDrive Privat:</span>
-              <span class="font-mono text-slate-300">C:\Users\01\OneDrive</span>
+              <span id="settings-onedrive-personal-path" class="font-mono text-slate-300">Automatisch erkannt</span>
             </div>
             <div class="flex items-center justify-between text-slate-400">
               <span class="flex items-center gap-1.5"><i class="fa-brands fa-apple text-sky-400"></i> iCloud Drive:</span>
-              <span class="font-mono text-slate-300">C:\Users\01\iCloudDrive</span>
+              <span id="settings-icloud-path" class="font-mono text-slate-300">Automatisch erkannt</span>
             </div>
             <div class="flex items-center justify-between text-slate-400">
               <span class="flex items-center gap-1.5"><i class="fa-brands fa-google-drive text-emerald-400"></i> Google Drive:</span>

@@ -990,7 +990,7 @@ function renderLocationShortcuts() {
   }
 
   const odBiz = state.onedriveInfo?.business;
-  const bizPath = odBiz?.path || 'C:\\Users\\01\\OneDrive - Geschaeft';
+  const bizPath = odBiz?.path || '';
   const bizWrapper = document.createElement('div');
   bizWrapper.className = 'loc-chip-wrap inline-flex rounded-lg border border-purple-800/80 bg-purple-950/60 p-0.5';
   bizWrapper.setAttribute('data-loc-path', odBiz?.exists ? bizPath : '');
@@ -5126,8 +5126,90 @@ function toggleTheme() {
 
 function openSettingsModal() {
   updateSettingsThemeBtns();
+  const odEl = document.getElementById('settings-onedrive-personal-path');
+  if (odEl && state.onedriveInfo?.personal?.path) {
+    odEl.textContent = state.onedriveInfo.personal.path;
+  }
+  const icEl = document.getElementById('settings-icloud-path');
+  if (icEl) {
+    const icPath = state.onedriveInfo?.icloud?.path || state.icloudPath || '';
+    if (icPath) icEl.textContent = icPath;
+  }
+  const urlEl = document.getElementById('settings-share-exe-url');
+  if (urlEl) urlEl.textContent = dsmGetShareExeUrl();
   const el = document.getElementById('modal-settings');
   if (el) el.classList.remove('hidden');
+}
+
+function dsmGetShareExeUrl() {
+  const remoteInput = document.getElementById('git-remote-input');
+  const raw = (remoteInput && remoteInput.value ? remoteInput.value.trim() : '')
+    || 'https://github.com/charlywyss-beep/Datei-Suchmaschine.git';
+  const base = raw.replace(/\.git$/i, '').replace(/\/+$/, '');
+  return `${base}/raw/main/Datei-Suchmaschine-Pro.exe`;
+}
+
+async function dsmCopyTextSafe(text) {
+  const str = String(text || '');
+  if (!str) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+      await navigator.clipboard.writeText(str);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, str.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function dsmCopyShareDownloadLink() {
+  const url = dsmGetShareExeUrl();
+  const ok = await dsmCopyTextSafe(url);
+  showToast(ok ? 'Download-Link kopiert — einfach in WhatsApp oder E-Mail einfügen!' : 'Link markiert — bitte manuell kopieren.', ok ? 'success' : 'info');
+}
+
+async function dsmCopyShareInviteText() {
+  const url = dsmGetShareExeUrl();
+  const msg = [
+    'Hallo! Hier kannst du meine Datei-Suchmaschine Pro (Windows 10/11) direkt testen — ohne Installation:',
+    '',
+    'Download:',
+    url,
+    '',
+    'Kurzanleitung (3 Schritte):',
+    '1. Datei-Suchmaschine-Pro.exe herunterladen und doppelklicken.',
+    '2. Beim ersten Start bei Windows SmartScreen auf „Weitere Informationen“ -> „Trotzdem ausführen“ klicken und bei der Firewall „Privates Netzwerk“ zulassen.',
+    '3. Fertig! Für iPhone/iPad einfach oben rechts auf „iPad & iPhone“ klicken und den QR-Code scannen.',
+    '',
+    'Optional (nur für MKV-Filme am iPhone oder Foto-AirPlay): einmalig in PowerShell „winget install Gyan.FFmpeg“ ausführen.',
+    '',
+    'Hinweis für Mac:',
+    'Die .exe startet direkt nur unter Windows 10/11. Läuft die App auf einem Windows-PC im selben WLAN, kannst du sie am Mac aber sofort ohne Installation in Safari über http://<PC-IP>:5005 nutzen.'
+  ].join('\n');
+  const ok = await dsmCopyTextSafe(msg);
+  showToast(ok ? 'Einladung inkl. 3-Schritte-Anleitung kopiert!' : 'Konnte nicht automatisch kopiert werden.', ok ? 'success' : 'error');
+}
+
+function dsmToggleShareSteps() {
+  const box = document.getElementById('settings-share-steps');
+  const lbl = document.getElementById('lbl-share-toggle-steps');
+  if (!box) return;
+  const open = box.classList.toggle('hidden') === false;
+  if (lbl) lbl.textContent = open ? 'Ablauf ausblenden ▴' : 'Ablauf anzeigen ▾';
 }
 
 function closeSettingsModal() {
@@ -10148,7 +10230,8 @@ function dsmMusicShowAirplay() {
   const el = _dsmAudioEl();
   if (!el) return;
   if (window.location.protocol === 'https:' && isRemoteClient()) {
-    showToast('Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://192.168.0.27:5005) öffnen – TVs blockieren lokale HTTPS-Zertifikate.', 'info');
+    const httpHost = window.location.hostname || 'PC-IP';
+    showToast(`Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://${httpHost}:5005) öffnen – TVs blockieren lokale HTTPS-Zertifikate.`, 'info');
   }
   // Bereits beim Öffnen der AirPlay-Auswahl TV-Cover-MP4 am PC vorbauen (fertig, bevor TV gewählt ist!)
   if (_dsmMusic.currentPath) {
@@ -14144,7 +14227,8 @@ async function dsmStartPhotoAirplay(mode = 'single') {
   if (!_dsmPhotoCast.curPath) return;
 
   if (window.location.protocol === 'https:' && isRemoteClient()) {
-    showToast('Hinweis: Apple TV akzeptiert lokale AirPlay-Streams nur über HTTP (http://192.168.0.27:5005) — für HTTPS bitte DLNA-TV wählen.', 'info');
+    const httpHost = window.location.hostname || 'PC-IP';
+    showToast(`Hinweis: Apple TV akzeptiert lokale AirPlay-Streams nur über HTTP (http://${httpHost}:5005) — für HTTPS bitte DLNA-TV wählen.`, 'info');
   }
 
   // Falls DLNA aktiv war, erst trennen
@@ -14257,7 +14341,7 @@ async function dsmStopPhotoCast(silent = false) {
 }
 
 function dsmOpenHttpForPhotoAirplay() {
-  const host = window.location.hostname || '192.168.0.27';
+  const host = window.location.hostname || 'localhost';
   window.location.href = `http://${host}:5005/`;
 }
 
@@ -14702,7 +14786,8 @@ function dsmVideoShowAirplay() {
   const vid = document.getElementById('dsm-preview-video');
   if (!vid) return;
   if (window.location.protocol === 'https:' && isRemoteClient()) {
-    showToast('Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://192.168.0.27:5005) öffnen – oder direkt „TV“ (DLNA) nutzen.', 'info');
+    const httpHost = window.location.hostname || 'PC-IP';
+    showToast(`Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://${httpHost}:5005) öffnen – oder direkt „TV“ (DLNA) nutzen.`, 'info');
   }
   if (typeof vid.webkitShowPlaybackTargetPicker === 'function') {
     try { vid.webkitShowPlaybackTargetPicker(); } catch (_) {

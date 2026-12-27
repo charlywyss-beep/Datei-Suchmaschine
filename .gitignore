@@ -4,6 +4,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 open_queue.json
+config.json
+version.txt
 build/
 dist/
 *.spec
