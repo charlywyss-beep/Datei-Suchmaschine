@@ -1854,8 +1854,8 @@
             <img id="qr-code-img" src="" alt="QR Code" class="w-36 h-36 object-contain">
           </div>
           <div id="mobile-qr-mode-switch" class="hidden inline-flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-700/80 text-[11px]">
-            <button type="button" id="btn-qr-mode-https" onclick="setMobileQrMode('https')" class="px-2.5 py-1 rounded-md font-semibold bg-emerald-600 text-white transition">🔒 HTTPS :5443</button>
-            <button type="button" id="btn-qr-mode-setup" onclick="setMobileQrMode('setup')" class="px-2.5 py-1 rounded-md font-semibold text-slate-300 hover:text-white transition">1× Zertifikat</button>
+            <button type="button" id="btn-qr-mode-http" onclick="setMobileQrMode('http')" class="px-2.5 py-1 rounded-md font-semibold bg-emerald-600 text-white transition whitespace-nowrap">HTTP :5005</button>
+            <button type="button" id="btn-qr-mode-https" onclick="setMobileQrMode('https')" class="px-2.5 py-1 rounded-md font-semibold text-slate-300 hover:text-white transition whitespace-nowrap">🔒 HTTPS :5443</button>
           </div>
           <p id="mobile-qr-caption" class="text-[11px] text-slate-400">Mit Kamera vom <strong>iPad</strong> oder <strong>iPhone</strong> scannen</p>
         </div>
@@ -1863,17 +1863,16 @@
         <!-- Rechte Spalte: Direkte URL & Info -->
         <div class="space-y-3 text-xs">
           <div>
-            <span id="mobile-network-label" class="text-slate-400 block mb-1">Direkte Adresse im WLAN (HTTPS):</span>
+            <span id="mobile-network-label" class="text-slate-400 block mb-1">Direkte Adresse im WLAN (HTTP · AirPlay):</span>
             <a id="mobile-network-link" href="#" target="_blank" class="text-emerald-400 font-mono font-bold hover:underline flex items-center gap-1.5 break-all">
-              <span>https://&lt;PC-IP&gt;:5443</span>
+              <span>http://&lt;PC-IP&gt;:5005</span>
               <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
             </a>
           </div>
           <div id="mobile-https-box" class="hidden p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-slate-300 space-y-1.5">
-            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-lock"></i><span>1 App für zu Hause &amp; unterwegs (ohne Internet)</span></div>
-            <div class="text-[10.5px] opacity-90">Über <span id="mobile-https-url-text" class="font-mono text-emerald-300"></span> startet am iPhone im Auto / Flugmodus automatisch der <strong>Offline-Musik-Player</strong>.</div>
-            <div class="text-[10.5px] opacity-80">Neues iPhone/iPad? Einmalig Zertifikat einrichten: <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all">http://&lt;PC-IP&gt;:5005/api/mobile-setup</a></div>
-            <div class="text-[10px] text-slate-400">Fallback ohne Zertifikat (nur Heim-WLAN): <a id="mobile-http-fallback-link" href="#" target="_blank" class="font-mono underline hover:text-slate-200">http://&lt;PC-IP&gt;:5005</a></div>
+            <div class="font-bold text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-tv"></i><span>HTTP :5005 für AirPlay (Apple TV &amp; QLED)</span></div>
+            <div class="text-[10.5px] opacity-90">Standard über <a id="mobile-http-fallback-link" href="#" target="_blank" class="font-mono text-emerald-300 underline">http://&lt;PC-IP&gt;:5005</a> – direktes AirPlay für Bilder, Musik &amp; Videos.</div>
+            <div class="text-[10px] text-slate-400">Optional HTTPS (<span id="mobile-https-url-text" class="font-mono text-slate-300"></span>) für Offline-Start im Flugmodus · Zertifikat: <a id="mobile-https-setup-link" href="#" target="_blank" class="text-emerald-300 font-mono underline break-all">http://&lt;PC-IP&gt;:5005/api/mobile-setup</a></div>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300 space-y-1">
             <p><i class="fa-solid fa-cloud text-sky-400 mr-1"></i> <strong>OneDrive Sync:</strong> Auf dem iPad/iPhone die Microsoft OneDrive App nutzen – alle Ordner synchronisieren vollautomatisch!</p>
@@ -2128,24 +2127,34 @@
           </div>
         </div>
 
-        <!-- 1b. Sichere Verbindung (HTTPS) für iPhone & iPad -->
-        <div id="settings-https-card" class="hidden p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
+        <!-- 1b. Verbindungs-Modus HTTP :5005 <-> HTTPS :5443 (iPhone & iPad) -->
+        <div id="settings-https-card" class="hidden p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <span class="font-semibold text-slate-200 flex items-center gap-1.5">
-              <i class="fa-solid fa-lock text-emerald-400"></i>
-              <span>Sichere Verbindung (HTTPS) — iPhone &amp; iPad</span>
+              <i class="fa-solid fa-arrows-left-right text-blue-400"></i>
+              <span>Verbindungs-Modus · iPhone &amp; iPad</span>
             </span>
-            <span id="settings-https-status-badge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-slate-300 border border-slate-700">HTTP</span>
+            <span id="settings-https-status-badge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-slate-300 border border-slate-700">HTTP :5005</span>
           </div>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
-            Verschlüsselte Verbindung im Heimnetz ohne Safari-Warnung — aktiviert den Offline-Musik-Player (ohne WLAN) und das direkte Öffnen von Dateien in iPhone-/iPad-Apps.
+          <div id="settings-conn-switch-wrap" class="dsm-conn-switch-grid hidden">
+            <button type="button" id="btn-conn-mode-http" onclick="dsmSwitchConnectionMode('http')" class="dsm-conn-mode-btn">
+              <span class="dsm-conn-mode-main"><i class="fa-solid fa-tv"></i><span>HTTP :5005</span></span>
+              <span class="dsm-conn-mode-sub">AirPlay · TV</span>
+            </button>
+            <button type="button" id="btn-conn-mode-https" onclick="dsmSwitchConnectionMode('https')" class="dsm-conn-mode-btn">
+              <span class="dsm-conn-mode-main"><i class="fa-solid fa-lock"></i><span>HTTPS :5443</span></span>
+              <span class="dsm-conn-mode-sub">Offline · Auto</span>
+            </button>
+          </div>
+          <p id="settings-conn-hint" class="text-[11px] text-slate-400 leading-relaxed">
+            <strong>TV-Wiedergabe</strong> (QLED, Apple TV &amp; Soundbar) läuft direkt über den <strong>TV</strong>-Button in beiden Modi · <strong>HTTPS :5443</strong> zusätzlich für Offline-Musik im Auto / Flugmodus.
           </p>
-          <div class="flex flex-wrap items-center gap-2 pt-0.5">
-            <a id="btn-settings-https-setup" href="/api/mobile-setup" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <a id="btn-settings-https-setup" href="/api/mobile-setup" class="text-[11px] font-semibold text-blue-400 hover:underline inline-flex items-center gap-1.5">
               <i class="fa-solid fa-shield-halved"></i>
-              <span>HTTPS einrichten / aktivieren</span>
+              <span>Zertifikat für neues Gerät einrichten</span>
             </a>
-            <span id="settings-https-url-label" class="text-[11px] font-mono text-slate-400 break-all"></span>
+            <span id="settings-https-url-label" class="text-[10.5px] font-mono text-slate-400 break-all"></span>
           </div>
         </div>
 
@@ -2507,7 +2516,7 @@
     </div>
   </div>
 
-  <!-- Modal: Offline-Musik-Speicher (iPhone / iPad — max. 10 Alben / einstellbares GB-Limit) -->
+  <!-- Modal: Offline-Musik-Speicher (iPhone / iPad — max. 20 Alben / einstellbares GB-Limit) -->
   <div id="modal-offline-music" class="hidden fixed inset-0 z-[9996] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="if (event.target === this) dsmCloseOfflineMusicModal()">
     <div class="dsm-offline-modal w-full max-w-xl max-h-[90dvh] rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
       <div class="dsm-offline-modal-hdr flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
@@ -2526,15 +2535,15 @@
       <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
         <!-- HTTP-Hinweis für iOS PWA / Service Worker -->
         <div id="offline-https-warning" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-center justify-between gap-3">
-          <span><strong>Hinweis:</strong> Für dauerhaftes Offline-Starten ohne WLAN auf iPhone/iPad bitte über <strong>HTTPS</strong> öffnen.</span>
-          <a href="/api/mobile-setup" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold whitespace-nowrap shrink-0">HTTPS öffnen</a>
+          <span><strong>Hinweis:</strong> Für dauerhaftes Offline-Starten ohne WLAN bitte zu <strong>HTTPS :5443</strong> wechseln.</span>
+          <button type="button" onclick="dsmSwitchConnectionMode('https', { openOffline: true })" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold whitespace-nowrap shrink-0 transition">Zu HTTPS :5443</button>
         </div>
 
         <!-- Speicher-Kontingent -->
         <div class="dsm-offline-card rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-xs font-bold text-slate-100 dsm-offline-stats">
-              <span id="offline-quota-albums">0 / 10 Alben</span>
+              <span id="offline-quota-albums">0 / 20 Alben</span>
               <span class="text-slate-400 font-normal ml-1.5" id="offline-quota-bytes">0 MB von 2 GB belegt</span>
             </div>
             <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400 font-semibold">
@@ -2635,7 +2644,7 @@
             </svg>
             <span>AirPlay</span>
           </button>
-          <button type="button" id="dsm-ipo-autonext" class="dsm-ipo-pill is-on" onclick="dsmInPageOfflineToggleAutoNext()">⏭ Auto-Weiter: An</button>
+          <button type="button" id="dsm-ipo-autonext" class="dsm-ipo-pill is-on" onclick="dsmInPageOfflineToggleAutoNext()">⏭ Auto-Weiter</button>
         </div>
       </div>
     </div>
@@ -2662,9 +2671,44 @@
     </div>
   </div>
 
-  <!-- Persistenter Mini-Player (erscheint beim Zurückgehen in Kachel-/Listenansicht während Musik weiterläuft) -->
+  <!-- Modal: Einmalige 4-stellige Apple-TV-Kopplung (PIN erscheint auf dem TV) -->
+  <div id="modal-atv-pair" class="hidden fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) dsmCloseAtvPairModal(true)">
+    <div class="dsm-atv-pair-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center shrink-0">
+            <i class="fa-brands fa-apple text-lg"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="atv-pair-title" class="text-sm font-bold text-white truncate">Apple TV koppeln</h3>
+            <p class="text-[11px] text-slate-400">Einmalige Verbindung im Heim-WLAN</p>
+          </div>
+        </div>
+        <button type="button" onclick="dsmCloseAtvPairModal(true)" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" title="Abbrechen">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <p id="atv-pair-status" class="text-xs text-slate-300 leading-relaxed">
+        Auf deinem Apple TV erscheint jetzt ein <strong>4-stelliger Code</strong>. Bitte hier eingeben:
+      </p>
+      <input id="atv-pair-pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" placeholder="0000" class="dsm-atv-pin-input w-full text-center font-mono text-2xl font-bold tracking-[0.55em] py-3 px-4 rounded-xl bg-slate-950 border border-slate-700 text-white focus:border-blue-500 focus:outline-none" onkeydown="if (event.key === 'Enter') { event.preventDefault(); dsmSubmitAtvPairPin(); }">
+      <div id="atv-pair-error" class="hidden text-xs font-medium text-rose-400"></div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" id="btn-atv-pair-retry" onclick="dsmRetryAtvPair()" class="dsm-atv-cancel-btn px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition inline-flex items-center gap-1.5">
+          <i class="fa-solid fa-arrows-rotate text-[11px]"></i>
+          <span>Neuer Code</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="dsmCloseAtvPairModal(true)" class="dsm-atv-cancel-btn px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">Abbrechen</button>
+          <button type="button" id="btn-atv-pair-submit" onclick="dsmSubmitAtvPairPin()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-sm">Verbinden</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Persistenter Mini-Player (erscheint beim Zurückgehen in Kachel-/Listenansicht während Musik oder Foto-AirPlay/TV aktiv ist) -->
   <div id="dsm-mini-player" class="dsm-mini-player hidden" role="region" aria-label="Aktuelle Wiedergabe">
-    <div class="dsm-mini-main" onclick="dsmReopenPlayingAudio()" title="Vollständigen Musik-Player öffnen">
+    <div class="dsm-mini-main" onclick="dsmMiniPlayerReopen()" title="Vollständige Vorschau öffnen">
       <img id="dsm-mini-cover" class="dsm-mini-cover" src="/static/default-cover.gif" alt="" onerror="this.src='/static/default-cover.gif'">
       <div class="dsm-mini-info">
         <div id="dsm-mini-title" class="dsm-mini-title">—</div>
@@ -2672,16 +2716,25 @@
       </div>
     </div>
     <div class="dsm-mini-actions">
-      <button type="button" class="dsm-mini-btn" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel"><i class="fa-solid fa-backward-step"></i></button>
-      <button type="button" id="dsm-mini-play" class="dsm-mini-btn is-play" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause"><i class="fa-solid fa-play"></i></button>
-      <button type="button" class="dsm-mini-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step"></i></button>
-      <button type="button" class="dsm-mini-btn is-stop" onclick="dsmMusicStop()" title="Wiedergabe stoppen"><i class="fa-solid fa-xmark"></i></button>
+      <button type="button" class="dsm-mini-btn dsm-mini-audio-only" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel"><i class="fa-solid fa-backward-step"></i></button>
+      <button type="button" id="dsm-mini-play" class="dsm-mini-btn is-play dsm-mini-audio-only" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause"><i class="fa-solid fa-play"></i></button>
+      <button type="button" class="dsm-mini-btn dsm-mini-audio-only" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step"></i></button>
+      <button type="button" id="dsm-mini-airplay" class="dsm-mini-btn is-play dsm-mini-photo-only hidden" onclick="dsmPhotoOpenAirplayPicker()" title="AirPlay-Ziel wechseln">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
+          <polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <button type="button" class="dsm-mini-btn is-stop" onclick="dsmMiniPlayerStop()" title="Wiedergabe / AirPlay beenden"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="dsm-mini-prog-track"><div id="dsm-mini-prog-fill" class="dsm-mini-prog-fill"></div></div>
   </div>
 
-  <!-- Persistente Medien-Engine für Musik-Player (Audio + AirPlay TV-Cover-Stream auf Apple TV & QLED) -->
+  <!-- Persistente Medien-Engine für Online-Musik-Player (Audio + AirPlay TV-Cover-Stream auf Apple TV & QLED) -->
   <video id="dsm-global-audio" preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="position:fixed; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;"></video>
+
+  <!-- Dediziertes reines Audio-Element für Offline-Musik (Blob-Audio direkt ohne Video-AirPlay-Handoff) -->
+  <audio id="dsm-offline-audio" preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="display:none"></audio>
 
   <!-- Persistente Medien-Engine für Foto-AirPlay (Standbild-MP4 & Ordner-Diashow auf Apple TV & AirPlay-2-TVs) -->
   <video id="dsm-photo-airplay-video" loop preload="auto" x-webkit-airplay="allow" playsinline webkit-playsinline style="position:fixed; left:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;"></video>

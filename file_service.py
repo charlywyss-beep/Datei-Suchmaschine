@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.6"
+APP_VERSION = "v2.0.01"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -998,6 +998,7 @@ def fast_search(
         fwt_has_audio = False
         fwt_has_image = False
         fwt_has_video = False
+        child_dirs = []
 
         try:
             with os.scandir(current_dir) as entries:
@@ -1023,7 +1024,7 @@ def fast_search(
                             continue
                         if "\\.gemini\\antigravity-" in full_entry_path:
                             continue
-                        stack.append((entry.path, root_len))
+                        child_dirs.append((entry.path, root_len))
 
                         # Im Kombinationsmodus (z. B. Ordner + Audio) KEINE beliebigen leeren/fremden Ordner ausgeben!
                         if folder_with_types:
@@ -1187,6 +1188,11 @@ def fast_search(
                         count += 1
         except (PermissionError, OSError):
             continue
+
+        # Unterordner alphabetisch (A->Z) statt rückwärts (Z->A) traversieren!
+        if child_dirs:
+            child_dirs.sort(key=lambda item: item[0].lower(), reverse=True)
+            stack.extend(child_dirs)
 
         # Im Kombinationsmodus (Ordner + Dateityp): GENAU 1 Ergebniszeile pro Ordner, der passende Dateien enthält!
         if folder_with_types and fwt_count > 0 and count < max_results:

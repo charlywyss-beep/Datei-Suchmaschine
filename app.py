@@ -4,7 +4,7 @@ import time
 import threading
 import mimetypes
 import urllib.parse
-from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, abort, make_response
+from flask import Flask, Response, render_template, request, jsonify, send_file, send_from_directory, abort, make_response
 
 # Wenn von PyInstaller kompiliert: Vorlagen und Static aus dem Bundle laden
 if getattr(sys, 'frozen', False):
@@ -939,6 +939,8 @@ def search():
 
     return jsonify({
         "count": len(results),
+        "max_results": max_results,
+        "truncated": bool(len(results) >= max_results),
         "total_bytes": total_bytes,
         "total_size_formatted": file_service.format_size(total_bytes),
         "elapsed_seconds": elapsed,
@@ -1913,29 +1915,20 @@ def api_video_stop():
     return jsonify({"ok": True})
 
 
-@app.route("/api/video-hls/start", methods=["POST"])
-def api_video_hls_start():
-    """Startet einen schnellen Live-HLS-Remux/Stream (.m3u8 + 2s-.ts) für MKV/AVI/WMV auf iPhone/iPad/Safari."""
+def _start_video_hls_internal(path: str, allow_cloud: bool = False, start_sec: float = 0.0):
+    """Startet einen schnellen Live-HLS-Remux/Stream (.m3u8 + 2s-.ts) für MKV/AVI/WMV auf iPhone/iPad/Apple TV."""
     import secrets
     import subprocess
     import tempfile
 
-    data = request.get_json(silent=True) or {}
-    path = (data.get("path") or "").strip()
-    allow_cloud = bool(data.get("allow_cloud"))
-    try:
-        start_sec = max(0.0, float(data.get("start") or 0.0))
-    except Exception:
-        start_sec = 0.0
-
     if not path or not os.path.isfile(path):
-        return jsonify({"ok": False, "error": "Video nicht gefunden"}), 404
+        return None, 404, "Video nicht gefunden"
     if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
-        return jsonify({"ok": False, "error": "Cloud-Datei (kein automatischer Download)", "is_cloud_placeholder": True}), 423
+        return None, 423, "Cloud-Datei (kein automatischer Download)"
 
     ff_exe, vcodec = _find_ffmpeg_and_encoder()
     if not ff_exe or not vcodec:
-        return jsonify({"ok": False, "error": "FFmpeg nicht verfügbar"}), 501
+        return None, 501, "FFmpeg nicht verfügbar"
 
     probe = _probe_video_streams(path)
     _kill_active_video_procs()
@@ -1989,7 +1982,6 @@ def api_video_hls_start():
     with _HLS_LOCK:
         _HLS_SESSIONS[sid] = {"dir": sdir, "proc": proc, "ts": time.time()}
 
-    # Kurz warten, bis index.m3u8 und mindestens 1 .ts-Segment bereitliegen (meist 0.25–0.9s)
     ready = False
     deadline = time.time() + 10.0
     while time.time() < deadline:
@@ -2014,14 +2006,31 @@ def api_video_hls_start():
         except Exception:
             pass
         _cleanup_hls_sessions(keep_sid=None)
-        return jsonify({"ok": False, "error": err_msg or "HLS-Stream konnte nicht gestartet werden"}), 500
+        return None, 500, err_msg or "HLS-Stream konnte nicht gestartet werden"
 
-    return jsonify({
-        "ok": True,
+    return {
         "sid": sid,
         "hls_url": f"/api/video-hls/{sid}/index.m3u8",
         "duration": probe.get("duration") or 0.0,
-    })
+    }, 200, ""
+
+
+@app.route("/api/video-hls/start", methods=["POST"])
+def api_video_hls_start():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    allow_cloud = bool(data.get("allow_cloud"))
+    try:
+        start_sec = max(0.0, float(data.get("start") or 0.0))
+    except Exception:
+        start_sec = 0.0
+    res, status, err = _start_video_hls_internal(path, allow_cloud=allow_cloud, start_sec=start_sec)
+    if status != 200 or not res:
+        payload = {"ok": False, "error": err}
+        if status == 423:
+            payload["is_cloud_placeholder"] = True
+        return jsonify(payload), status
+    return jsonify({"ok": True, **res})
 
 
 @app.route("/api/video-hls/<sid>/<filename>", methods=["GET"])
@@ -2985,14 +2994,27 @@ def _parse_photo_crop(crop_str):
         return None, ""
 
 
-def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, canvas_16x9: bool = False, rotate_deg: int = 0, crop=None):
-    """Öffnet ein Foto EXIF-korrekt, dreht optional, wendet optionalen Zoom-Ausschnitt an und passt es für DLNA-TV (4K) oder AirPlay-MP4 (1920x1080) an."""
+_PHOTO_PIL_CACHE = {}  # (abs_path, mtime_ns, size, rot) -> RGB PIL.Image (max 3 Einträge für Blitz-Zoom!)
+_PHOTO_PIL_CACHE_ORDER = []
+_PHOTO_PIL_CACHE_LOCK = threading.Lock()
+
+
+def _get_cached_oriented_pil(img_path: str, rotate_deg: int = 0):
+    """Lädt & orientiert ein Foto einmalig im RAM (LRU=3), damit Live-Zoom & Pan ohne erneutes JPEG/HEIC-Decodieren blitzschnell laufen."""
     from PIL import Image, ImageOps
     try:
         import pillow_heif
         pillow_heif.register_heif_opener()
     except Exception:
         pass
+
+    st = os.stat(img_path)
+    rot = int(rotate_deg or 0) % 360
+    ckey = (os.path.abspath(img_path), st.st_mtime_ns, st.st_size, rot)
+    with _PHOTO_PIL_CACHE_LOCK:
+        cached = _PHOTO_PIL_CACHE.get(ckey)
+        if cached is not None:
+            return cached
 
     with Image.open(img_path) as raw:
         im = ImageOps.exif_transpose(raw)
@@ -3006,7 +3028,6 @@ def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, ca
         else:
             im = im.copy()
 
-    rot = int(rotate_deg or 0) % 360
     if rot == 90:
         im = im.transpose(Image.Transpose.ROTATE_270)
     elif rot == 180:
@@ -3014,7 +3035,28 @@ def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, ca
     elif rot == 270:
         im = im.transpose(Image.Transpose.ROTATE_90)
 
+    # Auf max. 3840px begrenzen, damit RAM klein bleibt & Zoom-Crops trotzdem UHD-scharf sind
+    if im.width > 3840 or im.height > 3840:
+        im.thumbnail((3840, 3840), Image.Resampling.BICUBIC)
+
+    with _PHOTO_PIL_CACHE_LOCK:
+        _PHOTO_PIL_CACHE[ckey] = im
+        if ckey in _PHOTO_PIL_CACHE_ORDER:
+            _PHOTO_PIL_CACHE_ORDER.remove(ckey)
+        _PHOTO_PIL_CACHE_ORDER.append(ckey)
+        while len(_PHOTO_PIL_CACHE_ORDER) > 3:
+            old_k = _PHOTO_PIL_CACHE_ORDER.pop(0)
+            _PHOTO_PIL_CACHE.pop(old_k, None)
+    return im
+
+
+def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, canvas_16x9: bool = False, rotate_deg: int = 0, crop=None):
+    """Öffnet ein Foto EXIF-korrekt (RAM-gecacht), dreht optional, wendet optionalen Zoom-Ausschnitt an und passt es für DLNA-TV (4K) oder AirPlay-MP4 (1920x1080) an."""
+    from PIL import Image, ImageOps
+
+    im = _get_cached_oriented_pil(img_path, rotate_deg=rotate_deg)
     crop_box, _ = _parse_photo_crop(crop) if isinstance(crop, str) else ((crop if crop else None), "")
+    resample = Image.Resampling.BICUBIC if crop_box else Image.Resampling.LANCZOS
     if crop_box:
         x0, y0, x1, y1 = crop_box
         w, h = im.width, im.height
@@ -3023,13 +3065,15 @@ def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, ca
         bx1 = max(bx0 + 2, min(w, int(round(x1 * w))))
         by1 = max(by0 + 2, min(h, int(round(y1 * h))))
         im = im.crop((bx0, by0, bx1, by1))
+    else:
+        im = im.copy()
 
     if canvas_16x9:
         tw, th = int(max_w), int(max_h)
         if crop_box:
-            im = ImageOps.contain(im, (tw, th), Image.Resampling.LANCZOS)
+            im = ImageOps.contain(im, (tw, th), resample)
         else:
-            im.thumbnail((tw, th), Image.Resampling.LANCZOS)
+            im.thumbnail((tw, th), resample)
         canvas = Image.new("RGB", (tw, th), (0, 0, 0))
         x = (tw - im.width) // 2
         y = (th - im.height) // 2
@@ -3037,9 +3081,9 @@ def _render_tv_photo_pil(img_path: str, max_w: int = 3840, max_h: int = 2160, ca
         return canvas
 
     if crop_box and im.width < 1920 and im.height < 1080:
-        im = ImageOps.contain(im, (1920, 1080), Image.Resampling.LANCZOS)
+        im = ImageOps.contain(im, (1920, 1080), resample)
     elif im.width > max_w or im.height > max_h:
-        im.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+        im.thumbnail((max_w, max_h), resample)
     return im
 
 
@@ -3121,13 +3165,13 @@ def _build_airplay_photo_mp4(img_path: str, allow_cloud: bool = False, rotate_de
 
     st = os.stat(img_path)
     rot = int(rotate_deg or 0) % 360
-    dur = max(3, min(60, int(duration_sec or 15)))
+    dur = max(3, min(600, int(duration_sec or 15)))
     crop_box, crop_norm = _parse_photo_crop(crop)
     photo_title = os.path.splitext(os.path.basename(img_path))[0] or "Foto"
     if crop_box:
         photo_title = f"{photo_title} (Zoom)"
     folder_title = os.path.basename(os.path.dirname(img_path)) or ""
-    key_raw = f"ap_photo_v2|{os.path.abspath(img_path)}|{st.st_mtime_ns}|{st.st_size}|rot={rot}|dur={dur}|crop={crop_norm}"
+    key_raw = f"ap_photo_v7|{os.path.abspath(img_path)}|{st.st_mtime_ns}|{st.st_size}|rot={rot}|dur={dur}|crop={crop_norm}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_photo")
     os.makedirs(cache_dir, exist_ok=True)
@@ -3145,6 +3189,7 @@ def _build_airplay_photo_mp4(img_path: str, allow_cloud: bool = False, rotate_de
         if os.path.isfile(final_mp4) and os.path.getsize(final_mp4) > 1024:
             return final_mp4, 200
         poster_bmp = os.path.join(cache_dir, f"ap_{key}_{os.getpid()}.bmp")
+        seg_mp4 = os.path.join(cache_dir, f"ap_{key}_{os.getpid()}.seg.mp4")
         tmp_mp4 = os.path.join(cache_dir, f"ap_{key}_{os.getpid()}.tmp.mp4")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
@@ -3152,37 +3197,118 @@ def _build_airplay_photo_mp4(img_path: str, allow_cloud: bool = False, rotate_de
             canvas.save(poster_bmp, format="BMP")
             silent_wav = _ensure_silent_wav(cache_dir, duration_sec=2)
 
-            # 10 fps liefert exakte Laufzeit (00:00:03.00 / 05.00 / 10.00 / 15.00) und ruhigen TV-Fortschrittsbalken ohne Ruckeln
-            if vcodec == "libx264":
-                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "16", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
-            elif vcodec == "h264_mf":
-                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "92", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
-            else:
-                video_args = ["-c:v", vcodec, "-b:v", "3000k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+            if crop_box and dur >= 20:
+                # BLITZ-ZOOM für Apple TV: 5s @ 5fps (~360ms Encode, 1 Keyframe ~500 KB) x4 = 20s (~2 MB statt 22 MB):
+                # startet sofort im PLAYING-Modus (kein 2fps-Zögern!), gestochen scharf in Full HD!
+                seg_dur = 5
+                loops = max(1, (dur + seg_dur - 1) // seg_dur)
+                if vcodec == "libx264":
+                    video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "19", "-g", "25", "-pix_fmt", "yuv420p", "-r", "5"]
+                elif vcodec == "h264_mf":
+                    video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "78", "-g", "25", "-pix_fmt", "yuv420p", "-r", "5"]
+                else:
+                    video_args = ["-c:v", vcodec, "-b:v", "1800k", "-g", "25", "-pix_fmt", "yuv420p", "-r", "5"]
 
-            cmd = [
-                ff_exe, "-y", "-hide_banner", "-loglevel", "error",
-                "-loop", "1", "-framerate", "10", "-t", str(dur), "-i", poster_bmp,
-                "-stream_loop", "-1", "-t", str(dur), "-i", silent_wav,
-                "-map", "0:v:0", "-map", "1:a:0",
-                *video_args,
-                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                "-c:a", acodec, "-b:a", "64k",
-                "-metadata", f"title={photo_title}",
-                "-metadata", f"artist={folder_title}",
-                "-shortest",
-                "-movflags", "+faststart",
-                tmp_mp4,
-            ]
-            res = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=flags)
-            if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
+                cmd_zoom = [
+                    ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                    "-loop", "1", "-framerate", "5", "-t", str(seg_dur), "-i", poster_bmp,
+                    "-an",
+                    *video_args,
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-metadata", f"title={photo_title}",
+                    "-metadata", f"artist={folder_title}",
+                    "-movflags", "+faststart",
+                    seg_mp4 if loops > 1 else tmp_mp4,
+                ]
+                res = subprocess.run(cmd_zoom, capture_output=True, timeout=30, creationflags=flags)
+                if res.returncode != 0:
+                    return None, 500
+                if loops > 1:
+                    cmd_zloop = [
+                        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                        "-stream_loop", str(loops - 1), "-i", seg_mp4,
+                        "-c", "copy",
+                        "-metadata", f"title={photo_title}",
+                        "-metadata", f"artist={folder_title}",
+                        "-movflags", "+faststart",
+                        tmp_mp4,
+                    ]
+                    res2 = subprocess.run(cmd_zloop, capture_output=True, timeout=30, creationflags=flags)
+                    if res2.returncode != 0:
+                        return None, 500
+            elif dur >= 60:
+                # Kompakter Apple-TV-Standbild-Stream (180s = 3 Min., 15s @ 4fps x12 -> nur ~5-6 MB auch bei Detailfotos
+                # statt 22 MB!): startet sofort im PLAYING-Modus (0 Stalls, kein Ladekreis bei RAM-Vorladung!).
+                seg_dur = 15
+                loops = max(1, (dur + seg_dur - 1) // seg_dur)
+                if vcodec == "libx264":
+                    video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "18", "-g", "60", "-pix_fmt", "yuv420p", "-r", "4"]
+                elif vcodec == "h264_mf":
+                    video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "82", "-g", "60", "-pix_fmt", "yuv420p", "-r", "4"]
+                else:
+                    video_args = ["-c:v", vcodec, "-b:v", "2000k", "-g", "60", "-pix_fmt", "yuv420p", "-r", "4"]
+
+                cmd_seg = [
+                    ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                    "-loop", "1", "-framerate", "4", "-t", str(seg_dur), "-i", poster_bmp,
+                    "-an",
+                    *video_args,
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-metadata", f"title={photo_title}",
+                    "-metadata", f"artist={folder_title}",
+                    "-movflags", "+faststart",
+                    seg_mp4 if loops > 1 else tmp_mp4,
+                ]
+                res = subprocess.run(cmd_seg, capture_output=True, timeout=30, creationflags=flags)
+                if res.returncode != 0:
+                    return None, 500
+                if loops > 1:
+                    cmd_loop = [
+                        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                        "-stream_loop", str(loops - 1), "-i", seg_mp4,
+                        "-c", "copy",
+                        "-metadata", f"title={photo_title}",
+                        "-metadata", f"artist={folder_title}",
+                        "-movflags", "+faststart",
+                        tmp_mp4,
+                    ]
+                    res2 = subprocess.run(cmd_loop, capture_output=True, timeout=30, creationflags=flags)
+                    if res2.returncode != 0:
+                        return None, 500
+            else:
+                # 10 fps liefert exakte Laufzeit (00:00:03.00 / 05.00 / 10.00 / 15.00) und ruhigen Fortschrittsbalken
+                if vcodec == "libx264":
+                    video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "16", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+                elif vcodec == "h264_mf":
+                    video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "92", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+                else:
+                    video_args = ["-c:v", vcodec, "-b:v", "3000k", "-g", "10", "-pix_fmt", "yuv420p", "-r", "10"]
+
+                cmd = [
+                    ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                    "-loop", "1", "-framerate", "10", "-t", str(dur), "-i", poster_bmp,
+                    "-stream_loop", "-1", "-t", str(dur), "-i", silent_wav,
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    *video_args,
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-c:a", acodec, "-b:a", "64k",
+                    "-metadata", f"title={photo_title}",
+                    "-metadata", f"artist={folder_title}",
+                    "-shortest",
+                    "-movflags", "+faststart",
+                    tmp_mp4,
+                ]
+                res = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=flags)
+                if res.returncode != 0:
+                    return None, 500
+            if not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
                 return None, 500
             os.replace(tmp_mp4, final_mp4)
             try:
                 cached = [
                     os.path.join(cache_dir, fn)
                     for fn in os.listdir(cache_dir)
-                    if fn.startswith("ap_") and fn.endswith(".mp4") and ".tmp." not in fn
+                    if fn.startswith("ap_") and fn.endswith(".mp4") and ".tmp." not in fn and ".seg." not in fn
                 ]
                 if len(cached) > 25:
                     cached.sort(key=lambda p: os.path.getmtime(p))
@@ -3197,7 +3323,7 @@ def _build_airplay_photo_mp4(img_path: str, allow_cloud: bool = False, rotate_de
         except Exception:
             return None, 500
         finally:
-            for cp in (poster_bmp, tmp_mp4):
+            for cp in (poster_bmp, seg_mp4, tmp_mp4):
                 try:
                     if os.path.isfile(cp):
                         os.remove(cp)
@@ -3341,6 +3467,363 @@ def _build_airplay_slideshow_mp4(img_paths: list, sec_per_photo: int = 5, allow_
                     pass
 
 
+_PHOTO_LIVE_LOCK = threading.Lock()
+_PHOTO_LIVE_BY_DEV = {}  # device_id -> _PhotoLiveStream
+_PHOTO_LIVE_BY_SID = {}  # sid -> _PhotoLiveStream
+_PHOTO_LIVE_WATCHER_STARTED = False
+
+
+class _PhotoLiveStream:
+    """Kontinuierlicher Full-HD Live-HLS-Fotokanal (0,3s-Segmente) für Apple TV & Samsung QLED:
+    Bildwechsel, Zoom, Drehen & Ordnerwechsel tauschen nur das RAM-Frame -> NULL Ladekreis, NULL Schwarzbild!"""
+
+    def __init__(self, device_id: str, protocol: str):
+        from uuid import uuid4
+        self.sid = uuid4().hex[:10]
+        self.device_id = str(device_id)
+        self.protocol = str(protocol)
+        self.dir_path = ""
+        self.m3u8_path = ""
+        self.proc = None
+        self._frame_bytes = b""
+        self._frame_lock = threading.Lock()
+        self._wake_ev = threading.Event()
+        self._stop_ev = threading.Event()
+        self._feeder_thread = None
+        self.started_at = time.time()
+        self.last_fetch_ts = 0.0
+        self.last_update_ts = self.started_at
+        self.fetch_count = 0
+
+    def is_alive(self) -> bool:
+        return (
+            not self._stop_ev.is_set()
+            and self.proc is not None
+            and self.proc.poll() is None
+        )
+
+    def is_actively_consumed(self, max_idle: float = 12.0) -> bool:
+        if not self.is_alive():
+            return False
+        now = time.time()
+        if self.last_fetch_ts > 0.0:
+            return (now - self.last_fetch_ts) <= max_idle
+        return (now - self.started_at) <= 8.0
+
+    def set_frame(self, rgb_bytes: bytes) -> bool:
+        if not self.is_alive() or not rgb_bytes:
+            return False
+        with self._frame_lock:
+            self._frame_bytes = rgb_bytes
+            self.last_update_ts = time.time()
+        self._wake_ev.set()
+        return True
+
+    def _feed_loop(self):
+        proc = self.proc
+        if proc is None or proc.stdin is None:
+            return
+        try:
+            # 12 Startframes (= 4x 0,3s Segmente) sofort vorfüllen -> blitzschneller TV-Start!
+            with self._frame_lock:
+                frame = self._frame_bytes
+            for _ in range(12):
+                if self._stop_ev.is_set():
+                    return
+                proc.stdin.write(frame)
+            proc.stdin.flush()
+
+            next_t = time.monotonic()
+            while not self._stop_ev.is_set():
+                next_t += 0.1
+                with self._frame_lock:
+                    frame = self._frame_bytes
+                proc.stdin.write(frame)
+                proc.stdin.flush()
+                dt = next_t - time.monotonic()
+                if dt > 0:
+                    if self._wake_ev.wait(dt):
+                        self._wake_ev.clear()
+                        # Bei Bildwechsel/Zoom sofort nächstes Frame einleiten, ohne schneller als Echtzeit wegzulaufen
+                        now_m = time.monotonic()
+                        if next_t > now_m:
+                            next_t = max(now_m, next_t - 0.08)
+        except Exception:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+
+    def start(self, initial_rgb_bytes: bytes) -> bool:
+        import shutil
+        import subprocess
+        import tempfile
+
+        ff_exe, vcodec = _find_ffmpeg_and_encoder()
+        if not ff_exe or not vcodec or not initial_rgb_bytes:
+            return False
+
+        root_dir = os.path.join(tempfile.gettempdir(), "dsm_photo_live")
+        os.makedirs(root_dir, exist_ok=True)
+        # Verwaiste Alt-Ordner (> 30 Min.) aufräumen
+        try:
+            now = time.time()
+            active_dirs = set()
+            with _PHOTO_LIVE_LOCK:
+                for ch in _PHOTO_LIVE_BY_SID.values():
+                    if ch.dir_path:
+                        active_dirs.add(os.path.abspath(ch.dir_path))
+            for fn in os.listdir(root_dir):
+                fp = os.path.join(root_dir, fn)
+                if os.path.isdir(fp) and os.path.abspath(fp) not in active_dirs:
+                    if (now - os.path.getmtime(fp)) > 1800:
+                        shutil.rmtree(fp, ignore_errors=True)
+        except Exception:
+            pass
+
+        self.dir_path = os.path.join(root_dir, f"ch_{self.sid}")
+        os.makedirs(self.dir_path, exist_ok=True)
+        self.m3u8_path = os.path.join(self.dir_path, "index.m3u8")
+        seg_pat = os.path.join(self.dir_path, "seg_%05d.ts")
+
+        with self._frame_lock:
+            self._frame_bytes = initial_rgb_bytes
+
+        if vcodec == "h264_mf":
+            enc_args = ["-c:v", "h264_mf", "-scenario", "live_streaming", "-rate_control", "quality", "-quality", "84", "-bf", "0"]
+        elif vcodec == "libx264":
+            enc_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "18", "-bf", "0"]
+        elif vcodec == "h264_nvenc":
+            enc_args = ["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-cq", "20", "-bf", "0"]
+        else:
+            enc_args = ["-c:v", vcodec, "-bf", "0", "-b:v", "6M"]
+
+        cmd = [
+            ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x1080", "-r", "10", "-i", "pipe:0",
+            "-an", *enc_args,
+            "-g", "3", "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-f", "hls", "-hls_time", "0.3", "-hls_list_size", "4", "-hls_delete_threshold", "20",
+            "-hls_flags", "delete_segments+append_list+omit_endlist+independent_segments+temp_file",
+            "-hls_segment_filename", seg_pat, self.m3u8_path,
+        ]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            self.proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
+        except Exception:
+            self.stop()
+            return False
+
+        self.started_at = time.time()
+        self.last_update_ts = self.started_at
+        self._feeder_thread = threading.Thread(target=self._feed_loop, daemon=True)
+        self._feeder_thread.start()
+
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if not self.is_alive():
+                self.stop()
+                return False
+            if os.path.isfile(self.m3u8_path):
+                try:
+                    with open(self.m3u8_path, "r", encoding="utf-8", errors="ignore") as mf:
+                        if mf.read().count(".ts") >= 3:
+                            return True
+                except Exception:
+                    pass
+            time.sleep(0.04)
+
+        self.stop()
+        return False
+
+    def stop(self):
+        import shutil
+        self._stop_ev.set()
+        self._wake_ev.set()
+        proc = self.proc
+        self.proc = None
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if self.dir_path and os.path.isdir(self.dir_path):
+            shutil.rmtree(self.dir_path, ignore_errors=True)
+
+
+def _ensure_photo_live_watcher():
+    global _PHOTO_LIVE_WATCHER_STARTED
+    with _PHOTO_LIVE_LOCK:
+        if _PHOTO_LIVE_WATCHER_STARTED:
+            return
+        _PHOTO_LIVE_WATCHER_STARTED = True
+
+    def _watch():
+        while True:
+            time.sleep(5.0)
+            to_stop = []
+            now = time.time()
+            with _PHOTO_LIVE_LOCK:
+                items = list(_PHOTO_LIVE_BY_DEV.items())
+            for dev_id, ch in items:
+                if not ch.is_alive():
+                    to_stop.append(dev_id)
+                    continue
+                idle = now - (ch.last_fetch_ts or ch.started_at)
+                if ch.protocol == "airplay":
+                    with _ATV_LOCK:
+                        sess = _ATV_SESSIONS.get(dev_id)
+                    if sess is None or not sess._is_alive() or not sess.is_photo or not getattr(sess, "is_live_photo", False):
+                        if (now - ch.started_at) > 6.0:
+                            to_stop.append(dev_id)
+                            continue
+                    else:
+                        is_paused = bool(
+                            sess.state == "PAUSED_PLAYBACK"
+                            or (sess.ev_channel and str(getattr(sess.ev_channel, "last_state", "") or "").lower() == "paused")
+                        )
+                        if idle > (600.0 if is_paused else 45.0):
+                            to_stop.append(dev_id)
+                else:
+                    if idle > 45.0:
+                        to_stop.append(dev_id)
+            for dev_id in to_stop:
+                _stop_photo_live_channel(dev_id)
+
+    threading.Thread(target=_watch, daemon=True).start()
+
+
+def _get_photo_live_channel(device_id: str):
+    with _PHOTO_LIVE_LOCK:
+        return _PHOTO_LIVE_BY_DEV.get(str(device_id or ""))
+
+
+def _stop_photo_live_channel(device_id: str):
+    ch = None
+    with _PHOTO_LIVE_LOCK:
+        ch = _PHOTO_LIVE_BY_DEV.pop(str(device_id or ""), None)
+        if ch is not None:
+            _PHOTO_LIVE_BY_SID.pop(ch.sid, None)
+    if ch is not None:
+        ch.stop()
+
+
+def _stop_all_photo_live_channels():
+    with _PHOTO_LIVE_LOCK:
+        chs = list(_PHOTO_LIVE_BY_DEV.values())
+        _PHOTO_LIVE_BY_DEV.clear()
+        _PHOTO_LIVE_BY_SID.clear()
+    for ch in chs:
+        try:
+            ch.stop()
+        except Exception:
+            pass
+
+
+def _start_photo_live_channel(device_id: str, protocol: str, initial_rgb: bytes):
+    _ensure_photo_live_watcher()
+    _stop_photo_live_channel(device_id)
+    ch = _PhotoLiveStream(device_id, protocol)
+    if not ch.start(initial_rgb):
+        return None
+    with _PHOTO_LIVE_LOCK:
+        _PHOTO_LIVE_BY_DEV[str(device_id)] = ch
+        _PHOTO_LIVE_BY_SID[ch.sid] = ch
+    return ch
+
+
+def _render_tv_photo_rgb_bytes(img_path: str, allow_cloud: bool = False, rotate_deg: int = 0, crop: str = ""):
+    if not img_path or not os.path.isfile(img_path):
+        return None, 404
+    if not allow_cloud and file_service.is_cloud_placeholder_or_stream(img_path):
+        return None, 423
+    try:
+        canvas = _render_tv_photo_pil(img_path, max_w=1920, max_h=1080, canvas_16x9=True, rotate_deg=rotate_deg, crop=crop)
+        return canvas.tobytes(), 200
+    except Exception:
+        return None, 500
+
+
+def _prewarm_next_photo_pil(data: dict, cur_path: str, allow_cloud: bool, crop_param: str):
+    """Lädt das nächste Foto geräuschlos in den RAM-PIL-Cache (OneDrive & Laufwerk D: -> sofortiger 25ms-Wechsel)."""
+    _, cn_active = _parse_photo_crop(crop_param)
+    next_path = (data.get("next_path") or "").strip()
+    next_allow_cloud = bool(data.get("next_allow_cloud", allow_cloud))
+    if cn_active or not next_path or next_path == cur_path or not os.path.isfile(next_path):
+        return
+
+    def _bg():
+        try:
+            if not next_allow_cloud and file_service.is_cloud_placeholder_or_stream(next_path):
+                return
+            _get_cached_oriented_pil(next_path, rotate_deg=0)
+        except Exception:
+            pass
+
+    threading.Thread(target=_bg, daemon=True).start()
+
+
+@app.route("/api/photo-live/<sid>/<path:filename>", methods=["GET", "HEAD"])
+def api_photo_live_file(sid: str, filename: str):
+    from flask import Response
+    with _PHOTO_LIVE_LOCK:
+        ch = _PHOTO_LIVE_BY_SID.get(str(sid or ""))
+    if ch is None or not ch.dir_path:
+        return abort(404)
+    fn = os.path.basename(filename or "")
+    if fn != filename or not (fn.endswith(".m3u8") or fn.endswith(".ts")):
+        return abort(404)
+    ch.last_fetch_ts = time.time()
+    ch.fetch_count += 1
+    fp = os.path.join(ch.dir_path, fn)
+    raw = None
+    for _ in range(3):
+        if os.path.isfile(fp):
+            try:
+                with open(fp, "rb") as f:
+                    raw = f.read()
+                if raw:
+                    break
+            except Exception:
+                pass
+        time.sleep(0.015)
+    if not raw:
+        return abort(404)
+    if fn.endswith(".m3u8"):
+        raw = raw.replace(b"#EXT-X-TARGETDURATION:0", b"#EXT-X-TARGETDURATION:1")
+        mime = "application/vnd.apple.mpegurl"
+    else:
+        mime = "video/mp2t"
+    return Response(
+        raw,
+        status=200,
+        mimetype=mime,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "transferMode.dlna.org": "Streaming",
+            "contentFeatures.dlna.org": "DLNA.ORG_OP=00;DLNA.ORG_CI=1",
+        },
+    )
+
+
 @app.route("/api/dlna-photo/<path:filename>", methods=["GET"])
 def api_dlna_photo(filename=None):
     path = request.args.get("path") or ""
@@ -3362,7 +3845,7 @@ def api_airplay_photo(filename=None):
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     rot = int(request.args.get("rot") or 0)
-    dur = max(3, min(60, int(request.args.get("dur") or 15)))
+    dur = max(3, min(600, int(request.args.get("dur") or 15)))
     crop = request.args.get("crop") or ""
     mp4_path, status = _build_airplay_photo_mp4(path, allow_cloud=allow_cloud, rotate_deg=rot, duration_sec=dur, crop=crop)
     if status == 200 and mp4_path:
@@ -3379,7 +3862,7 @@ def api_airplay_photo_prepare():
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     rot = int(request.args.get("rot") or 0)
-    dur = max(3, min(60, int(request.args.get("dur") or 15)))
+    dur = max(3, min(600, int(request.args.get("dur") or 15)))
     if not path or not os.path.isfile(path):
         return jsonify({"ok": False}), 404
     if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
@@ -4102,7 +4585,1068 @@ def _cast_get_session(dev: dict) -> _CastSession:
         return sess
 
 
+# ============================================================================
+# V2.0.12: APPLE TV DIREKT-CASTING VOM PC (PYATV AIRPLAY 2 OVER LOCAL HTTP)
+# Funktioniert auch wenn iPhone/iPad per HTTPS (:5443) verbunden ist!
+# ============================================================================
+_ATV_LOCK = threading.Lock()
+_ATV_CACHE = {"ts": 0.0, "devices": {}}
+_ATV_SESSIONS = {}
+_ATV_PAIRING = {}
+_ATV_LOOP = None
+_ATV_THREAD = None
+
+
+def _atv_ensure_loop():
+    global _ATV_LOOP, _ATV_THREAD
+    with _ATV_LOCK:
+        if _ATV_LOOP is not None and _ATV_LOOP.is_running():
+            return _ATV_LOOP
+        ready = threading.Event()
+
+        def _runner():
+            global _ATV_LOOP
+            import asyncio
+            loop = asyncio.SelectorEventLoop() if hasattr(asyncio, "SelectorEventLoop") else asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            _ATV_LOOP = loop
+            ready.set()
+            loop.run_forever()
+
+        _ATV_THREAD = threading.Thread(target=_runner, daemon=True, name="dsm-atv-loop")
+        _ATV_THREAD.start()
+        ready.wait(timeout=3.0)
+        return _ATV_LOOP
+
+
+def _atv_run(coro, timeout: float = 18.0):
+    import asyncio
+    loop = _atv_ensure_loop()
+    fut = asyncio.run_coroutine_threadsafe(coro, loop)
+    return fut.result(timeout=timeout)
+
+
+def _atv_load_creds_map() -> dict:
+    try:
+        cfg = file_service.load_config() or {}
+        m = cfg.get("airplay_credentials")
+        return dict(m) if isinstance(m, dict) else {}
+    except Exception:
+        return {}
+
+
+def _atv_save_cred(identifier: str, ip: str, credentials: str):
+    try:
+        cfg = file_service.load_config() or {}
+        m = cfg.get("airplay_credentials")
+        if not isinstance(m, dict):
+            m = {}
+        if identifier:
+            m[str(identifier)] = str(credentials)
+        if ip:
+            m[str(ip)] = str(credentials)
+        cfg["airplay_credentials"] = m
+        file_service.save_config(cfg)
+    except Exception as e:
+        logger.warning(f"AirPlay-Credentials speichern fehlgeschlagen: {e}")
+
+
+def _atv_get_saved_cred(dev: dict) -> str:
+    m = _atv_load_creds_map()
+    ident = str(dev.get("identifier") or "")
+    ip = str(dev.get("ip") or "")
+    return str(m.get(ident) or m.get(ip) or "").strip()
+
+
+def _atv_discover_devices(force_refresh: bool = False):
+    import hashlib
+    import time
+
+    with _ATV_LOCK:
+        if not force_refresh and (time.time() - _ATV_CACHE["ts"]) < 15.0 and _ATV_CACHE["devices"]:
+            creds_map = _atv_load_creds_map()
+            out = []
+            for d in _ATV_CACHE["devices"].values():
+                has_cred = bool(creds_map.get(d["identifier"]) or creds_map.get(d["ip"]))
+                d["paired"] = has_cred
+                d["needs_pairing"] = bool(d.get("pairing_mandatory") and not has_cred)
+                out.append(d)
+            return out
+
+    try:
+        import pyatv
+        from pyatv.const import PairingRequirement, Protocol
+    except Exception as e:
+        logger.debug(f"pyatv nicht verfügbar: {e}")
+        return []
+
+    async def _scan():
+        import asyncio
+        return await pyatv.scan(asyncio.get_running_loop(), timeout=2.5, protocol=Protocol.AirPlay)
+
+    try:
+        found = _atv_run(_scan(), timeout=6.0) or []
+    except Exception as e:
+        logger.debug(f"pyatv scan fehlgeschlagen: {e}")
+        return []
+
+    creds_map = _atv_load_creds_map()
+    discovered = {}
+    for cfg in found:
+        try:
+            svc = cfg.get_service(Protocol.AirPlay)
+            if not svc:
+                continue
+            ip = str(cfg.address)
+            ident = str(cfg.identifier or ip)
+            dev_id = "atv_" + hashlib.md5(ident.encode("utf-8", "replace")).hexdigest()[:10]
+            model_str = ""
+            try:
+                di = cfg.device_info
+                m_raw = str(getattr(di, "model_str", "") or getattr(di, "raw_model", "") or "")
+                os_ver = str(getattr(di, "version", "") or "")
+                os_name = str(getattr(di, "operating_system", "") or "")
+                if "tvos" in os_name.lower() or "appletv" in m_raw.lower() or "apple tv" in m_raw.lower():
+                    model_str = m_raw if "apple" in m_raw.lower() else f"Apple TV ({m_raw})" if m_raw else "Apple TV"
+                    if os_ver:
+                        model_str = f"{model_str} · tvOS {os_ver}"
+                else:
+                    model_str = m_raw or "AirPlay TV"
+            except Exception:
+                model_str = "Apple TV"
+            mandatory = bool(svc.pairing == PairingRequirement.Mandatory)
+            has_cred = bool(creds_map.get(ident) or creds_map.get(ip))
+            name_low = f"{cfg.name or ''} {model_str}".lower()
+            is_speaker = any(k in name_low for k in ("soundbar", "homepod", "speaker", "sonos", "bose", "hw-q", "hw-s"))
+            try:
+                from pyatv.protocols.airplay.utils import AirPlayFlags, parse_features
+                feats = parse_features(str((svc.properties or {}).get("features", "0x0")))
+                has_video = bool(AirPlayFlags.SupportsAirPlayVideoV1 in feats or AirPlayFlags.SupportsAirPlayVideoV2 in feats)
+                if not has_video:
+                    is_speaker = True
+            except Exception:
+                pass
+            discovered[dev_id] = {
+                "id": dev_id,
+                "protocol": "airplay",
+                "kind": "speaker" if is_speaker else "tv",
+                "name": str(cfg.name or "Apple TV"),
+                "model": model_str,
+                "ip": ip,
+                "port": int(svc.port or 7000),
+                "identifier": ident,
+                "pairing_mandatory": mandatory,
+                "paired": has_cred,
+                "needs_pairing": bool(mandatory and not has_cred),
+                "atv_config": cfg,
+            }
+        except Exception:
+            continue
+
+    with _ATV_LOCK:
+        _ATV_CACHE["ts"] = time.time()
+        _ATV_CACHE["devices"] = discovered
+        return list(discovered.values())
+
+
+def _make_atv_event_channel_cls():
+    """Erzeugt die AirPlay-2-EventChannel-Klasse (empfängt readyToPlay, playbackState & playbackInfo)."""
+    import asyncio
+    import plistlib
+    from pyatv.protocols.airplay.channels import BaseEventChannel
+    from pyatv.support.http import HttpResponse
+
+    class _AtvEventChannel(BaseEventChannel):
+        def __init__(self, output_key, input_key):
+            super().__init__(output_key, input_key)
+            self._pending = {}
+            self._responses = {}
+            self.ready_event = asyncio.Event()
+            self.item_ended = False
+            self.last_state = None
+
+        async def wait_response(self, msg_id: int, timeout: float = 3.0):
+            ev = asyncio.Event()
+            self._pending[str(msg_id)] = ev
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=timeout)
+                return self._responses.pop(str(msg_id), None)
+            except asyncio.TimeoutError:
+                self._pending.pop(str(msg_id), None)
+                return None
+
+        def handle_received(self) -> None:
+            while self.buffer:
+                try:
+                    request, _, self.buffer = self.parse_request(self.buffer)
+                    if request is None:
+                        break
+                    if request.body:
+                        try:
+                            outer = plistlib.loads(request.body)
+                        except Exception:
+                            outer = None
+                        if isinstance(outer, dict) and isinstance(outer.get("params"), dict) and "data" in outer["params"]:
+                            try:
+                                inner = plistlib.loads(outer["params"]["data"])
+                            except Exception:
+                                inner = None
+                            if isinstance(inner, dict):
+                                if inner.get("kind") == "response" and "messageID" in inner:
+                                    mid = str(inner["messageID"])
+                                    ev = self._pending.pop(mid, None)
+                                    if ev is not None:
+                                        self._responses[mid] = inner
+                                        ev.set()
+                                elif inner.get("name") == "readyToPlay":
+                                    self.ready_event.set()
+                                elif inner.get("name") == "itemPlayedToEnd":
+                                    self.item_ended = True
+                                elif inner.get("type") == "playbackState":
+                                    params = inner.get("params")
+                                    st_name = (params.get("playbackState") if isinstance(params, dict) else None) or inner.get("name")
+                                    if st_name:
+                                        self.last_state = str(st_name)
+                                    if inner.get("name") == "stopped" and inner.get("reason") == "ended":
+                                        self.item_ended = True
+
+                    headers = {"Content-Length": "0", "Audio-Latency": "0"}
+                    if "Server" in request.headers:
+                        headers["Server"] = request.headers["Server"]
+                    if "CSeq" in request.headers:
+                        headers["CSeq"] = request.headers["CSeq"]
+                    self.send(
+                        self.format_response(
+                            HttpResponse(request.protocol, request.version, 200, "OK", headers, b"")
+                        )
+                    )
+                except Exception:
+                    break
+
+    return _AtvEventChannel
+
+
+class _AtvSession:
+    """Persistente AirPlay-2-Steuerverbindung vom PC direkt zum Apple TV (Bilder, Videos & Audio)."""
+
+    def __init__(self, dev: dict):
+        self.dev = dev
+        self.conn = None
+        self.rtsp = None
+        self.verifier = None
+        self.timing_transport = None
+        self.ev_transport = None
+        self.ev_channel = None
+        self.feedback_task = None
+        self.session_id = ""
+        self.stream_id = None
+        self.cseq = 10
+        self.msg_id = 1
+        self.current_item_uuid = ""
+        self.prequeued_uuid = ""
+        self.prequeued_url = ""
+        self.use_cmd_protocol = True
+        self.state = "STOPPED"
+        self.position = 0.0
+        self.duration = 0.0
+        self.is_photo = False
+        self.is_live_photo = False
+        self.photo_started_at = 0.0
+        self.photo_dur_sec = 180.0
+        self.lock = None
+
+    def _get_lock(self):
+        import asyncio
+        if self.lock is None:
+            self.lock = asyncio.Lock()
+        return self.lock
+
+    async def _close_locked(self):
+        if self.feedback_task:
+            try:
+                self.feedback_task.cancel()
+            except Exception:
+                pass
+            self.feedback_task = None
+        if self.ev_transport:
+            try:
+                self.ev_transport.close()
+            except Exception:
+                pass
+            self.ev_transport = None
+        self.ev_channel = None
+        if self.timing_transport:
+            try:
+                self.timing_transport.close()
+            except Exception:
+                pass
+            self.timing_transport = None
+        if self.conn:
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self.conn = None
+        self.rtsp = None
+        self.verifier = None
+        self.stream_id = None
+        self.current_item_uuid = ""
+        self.prequeued_uuid = ""
+        self.prequeued_url = ""
+        self.state = "STOPPED"
+        self.position = 0.0
+        self.duration = 0.0
+        self.is_photo = False
+        self.is_live_photo = False
+
+    def _is_alive(self) -> bool:
+        if self.conn is None or self.rtsp is None:
+            return False
+        tr = getattr(self.conn, "transport", None)
+        if tr is None or tr.is_closing():
+            return False
+        if self.use_cmd_protocol:
+            if self.ev_transport is None or self.ev_transport.is_closing() or self.stream_id is None:
+                return False
+        return True
+
+    async def _feedback_loop(self):
+        import asyncio
+        while True:
+            await asyncio.sleep(2.0)
+            if self.conn is None:
+                break
+            lock = self._get_lock()
+            if lock.locked():
+                continue
+            async with lock:
+                if self.rtsp is None or self.conn is None:
+                    break
+                tr = getattr(self.conn, "transport", None)
+                if tr is None or tr.is_closing():
+                    break
+                try:
+                    await self.rtsp.feedback()
+                except Exception:
+                    pass
+                # Bei lang laufendem Standbild (MP4-Fallback) vor Ablauf unauffällig auf 0:00 zurückspulen.
+                # Beim kontinuierlichen Live-HLS-Fotokanal (is_live_photo=True) läuft der Stream endlos ohne Seek!
+                if (
+                    self.is_photo
+                    and not self.is_live_photo
+                    and self.use_cmd_protocol
+                    and self.current_item_uuid
+                    and self.photo_started_at > 0
+                    and (time.time() - self.photo_started_at) >= max(14.0, self.photo_dur_sec - min(25.0, self.photo_dur_sec * 0.25))
+                    and (self.ev_channel is None or str(self.ev_channel.last_state or "").lower() != "paused")
+                ):
+                    try:
+                        await self._send_cmd_locked({
+                            "type": "seek",
+                            "time": {"flags": 1, "value": 0, "timescale": 1000, "epoch": 0},
+                            "item": {"uuid": self.current_item_uuid},
+                        })
+                        self.photo_started_at = time.time()
+                    except Exception:
+                        pass
+
+    async def _ensure_connected_locked(self):
+        import asyncio
+        from uuid import uuid4
+        from pyatv.auth.hap_channel import setup_channel
+        from pyatv.auth.hap_pairing import TRANSIENT_CREDENTIALS, parse_credentials
+        from pyatv.protocols.airplay.auth import hap as _ap_hap
+        from pyatv.protocols.airplay.auth import verify_connection
+        from pyatv.protocols.raop.protocols import TimingServer
+        from pyatv.support.http import decode_bplist_from_body, http_connect
+        from pyatv.support.rtsp import RtspSession
+
+        if self._is_alive():
+            return
+
+        await self._close_locked()
+        creds_str = _atv_get_saved_cred(self.dev)
+        if self.dev.get("pairing_mandatory") and not creds_str:
+            raise PermissionError("PAIRING_REQUIRED")
+
+        try:
+            _ap_hap._AIRPLAY_HEADERS["X-Apple-Client-Name"] = "Datei-Suchmaschine Pro"
+        except Exception:
+            pass
+
+        creds_obj = parse_credentials(creds_str) if creds_str else TRANSIENT_CREDENTIALS
+        self.conn = await http_connect(self.dev["ip"], int(self.dev.get("port") or 7000))
+        try:
+            self.verifier = await verify_connection(creds_obj, self.conn)
+        except Exception as e:
+            await self._close_locked()
+            emsg = str(e).lower()
+            if "401" in emsg or "403" in emsg or "470" in emsg or "auth" in emsg or "cred" in emsg:
+                raise PermissionError("PAIRING_REQUIRED") from e
+            raise
+
+        self.rtsp = RtspSession(self.conn)
+        loop = asyncio.get_running_loop()
+        local_addr = (self.conn.local_ip, 0)
+        transport, tserver = await loop.create_datagram_endpoint(TimingServer, local_addr=local_addr)
+        self.timing_transport = transport
+
+        self.session_id = str(uuid4()).upper()
+        self.cseq = 10
+        self.msg_id = 1
+        self.current_item_uuid = ""
+        self.prequeued_uuid = ""
+        self.prequeued_url = ""
+
+        setup_resp = await self.rtsp.setup(
+            body={
+                "deviceID": "AA:BB:CC:DD:EE:FF",
+                "sessionUUID": self.session_id,
+                "sessionCorrelationUUID": str(uuid4()).upper(),
+                "timingPort": tserver.port,
+                "timingProtocol": "NTP",
+                "isMultiSelectAirPlay": True,
+                "groupContainsGroupLeader": False,
+                "macAddress": "AA:BB:CC:DD:EE:FF",
+                "model": "iPhone14,3",
+                "name": "Datei-Suchmaschine Pro",
+                "osBuildVersion": "20F66",
+                "osName": "iPhone OS",
+                "osVersion": "16.5",
+                "senderSupportsRelay": False,
+                "sourceVersion": "870.14.1",
+                "statsCollectionEnabled": False,
+            }
+        )
+        s_body = decode_bplist_from_body(setup_resp) if setup_resp and setup_resp.body else {}
+        event_port = int(s_body.get("eventPort") or 0) if isinstance(s_body, dict) else 0
+
+        if event_port > 0:
+            ev_cls = _make_atv_event_channel_cls()
+            retries = 5
+            ev_tr = None
+            ev_ch = None
+            while ev_tr is None:
+                try:
+                    ev_tr, ev_ch = await setup_channel(
+                        ev_cls,
+                        self.verifier,
+                        self.conn.remote_ip,
+                        event_port,
+                        "Events-Salt",
+                        "Events-Read-Encryption-Key",
+                        "Events-Write-Encryption-Key",
+                    )
+                except (ConnectionRefusedError, OSError):
+                    retries -= 1
+                    if retries <= 0:
+                        raise
+                    await asyncio.sleep(0.6)
+            self.ev_transport = ev_tr
+            self.ev_channel = ev_ch
+
+        self.feedback_task = asyncio.create_task(self._feedback_loop())
+        try:
+            await self.rtsp.info()
+        except Exception:
+            pass
+        try:
+            await self.rtsp.record()
+        except Exception:
+            pass
+
+        # Modernes AirPlay-2-Steuerprotokoll (tvOS 17/18/26/27: Remote-Control-Stream type=130, controlType=1)
+        self.use_cmd_protocol = False
+        self.stream_id = None
+        try:
+            us_resp = await self.rtsp.setup(
+                body={
+                    "streams": [
+                        {
+                            "clientUUID": str(uuid4()).upper(),
+                            "clientTypeUUID": "A6B27562-B43A-4F2D-B75F-82391E250194",
+                            "channelID": "AA:BB:CC:DD:EE:FF-RCS-1",
+                            "controlType": 1,
+                            "type": 130,
+                        }
+                    ]
+                }
+            )
+            us_body = decode_bplist_from_body(us_resp) if us_resp and us_resp.body else {}
+            streams = us_body.get("streams") if isinstance(us_body, dict) else None
+            if streams and isinstance(streams, list) and "streamID" in streams[0]:
+                self.stream_id = streams[0]["streamID"]
+                self.use_cmd_protocol = True
+        except Exception as e:
+            logger.debug(f"Apple TV RCS-Stream Fallback auf Legacy /play: {e}")
+            self.use_cmd_protocol = False
+
+    async def _send_cmd_locked(self, data: dict):
+        import plistlib
+        if not self.conn or self.stream_id is None:
+            raise RuntimeError("Apple TV Steuerkanal nicht verbunden")
+        self.cseq += 1
+        headers = {
+            "User-Agent": "AirPlay/870.14.1",
+            "Content-Type": "application/x-apple-binary-plist",
+            "X-Apple-ProtocolVersion": "1",
+            "X-Apple-Session-ID": self.session_id,
+            "X-Apple-StreamID": str(self.stream_id),
+            "CSeq": str(self.cseq),
+        }
+        outer = {
+            "params": {
+                "data": plistlib.dumps(data, fmt=plistlib.FMT_BINARY, sort_keys=False)
+            }
+        }
+        resp = await self.conn.post(
+            "/command",
+            headers=headers,
+            body=plistlib.dumps(outer, fmt=plistlib.FMT_BINARY),
+            allow_error=True,
+        )
+        if resp.code in (401, 403, 470):
+            raise PermissionError("PAIRING_REQUIRED")
+        if resp.code >= 400:
+            raise RuntimeError(f"Apple TV Antwort HTTP {resp.code}")
+        return resp
+
+    @staticmethod
+    def _cmtime_to_sec(val) -> float:
+        if isinstance(val, dict):
+            try:
+                ts = float(val.get("timescale") or 1)
+                if ts <= 0:
+                    return 0.0
+                return max(0.0, float(val.get("value") or 0) / ts)
+            except Exception:
+                return 0.0
+        try:
+            return max(0.0, float(val or 0))
+        except Exception:
+            return 0.0
+
+    async def _poll_playback_info_locked(self):
+        import asyncio
+        if not self._is_alive():
+            return {}
+        if self.use_cmd_protocol and self.ev_channel is not None:
+            mid = self.msg_id
+            self.msg_id += 1
+            waiter = asyncio.create_task(self.ev_channel.wait_response(mid, timeout=2.5))
+            await self._send_cmd_locked({"type": "playbackInfo", "kind": "request", "messageID": mid})
+            resp = await waiter
+            info = resp.get("info") if isinstance(resp, dict) else None
+            if isinstance(info, dict):
+                dur = self._cmtime_to_sec(info.get("duration"))
+                pos = self._cmtime_to_sec(info.get("position"))
+                st = str(info.get("playbackState") or "").lower()
+                if dur > 0:
+                    self.duration = dur
+                self.position = pos
+                if st == "playing":
+                    self.state = "PLAYING"
+                elif st == "paused":
+                    self.state = "PAUSED_PLAYBACK"
+                elif st == "loading":
+                    self.state = "TRANSITIONING"
+                elif st == "stopped" or self.ev_channel.item_ended or not st:
+                    self.state = "STOPPED"
+                return info
+            if self.ev_channel.item_ended or self.ev_channel.last_state == "stopped":
+                self.state = "STOPPED"
+            return {}
+
+        # Legacy Fallback
+        from pyatv.support.http import decode_bplist_from_body
+        resp = await self.rtsp.connection.get("/playback-info", allow_error=True)
+        if resp and resp.code < 400 and resp.body:
+            parsed = decode_bplist_from_body(resp)
+            if isinstance(parsed, dict):
+                dur = float(parsed.get("duration") or 0.0)
+                pos = float(parsed.get("position") or 0.0)
+                rate = float(parsed.get("rate") or 0.0)
+                self.duration = dur
+                self.position = pos
+                if dur > 0:
+                    self.state = "PLAYING" if rate > 0.05 else "PAUSED_PLAYBACK"
+                elif not self.is_photo:
+                    self.state = "STOPPED"
+                return parsed
+        return {}
+
+    async def _send_play_url_once_locked(self, url: str, seek_sec: float = 0.0, freeze_still: bool = False, photo_dur_sec: float = 180.0, is_live_photo: bool = False):
+        import asyncio
+        import plistlib
+        from uuid import uuid4
+
+        await self._ensure_connected_locked()
+
+        if self.use_cmd_protocol:
+            prev_uuid = self.current_item_uuid
+
+            # SCHNELLWECHSEL OHNE LADEKREIS: Falls dieses Foto bereits im Hintergrund ins Apple-TV-RAM
+            # vorgepuffert wurde (prequeued_url == url), reicht removePlayQueueItem(prev_uuid) ->
+            # sofortiger 10ms-Schnitt ohne loading-Zustand und ohne Ladekreis am Fernseher!
+            if prev_uuid and self.prequeued_uuid and self.prequeued_url == url:
+                next_uuid = self.prequeued_uuid
+                self.prequeued_uuid = ""
+                self.prequeued_url = ""
+                if self.ev_channel is not None:
+                    self.ev_channel.ready_event.clear()
+                    self.ev_channel.item_ended = False
+
+                await self._send_cmd_locked({
+                    "type": "removePlayQueueItem",
+                    "item": {"uuid": prev_uuid},
+                })
+                self.current_item_uuid = next_uuid
+                await self._send_cmd_locked({
+                    "type": "setProperty",
+                    "value": True,
+                    "property": "isInterestedInDateRange",
+                    "item": {"uuid": next_uuid},
+                })
+                await self._send_cmd_locked({
+                    "type": "setProperty",
+                    "value": 1 if freeze_still else 0,
+                    "property": "actionAtItemEnd",
+                })
+                cur_ev_st = str(getattr(self.ev_channel, "last_state", "") or "").lower() if self.ev_channel else ""
+                if cur_ev_st != "playing":
+                    await self._send_cmd_locked({"type": "setRate", "rate": 1.0})
+
+                self.is_photo = bool(freeze_still)
+                self.is_live_photo = bool(is_live_photo)
+                self.state = "PLAYING"
+                self.position = float(seek_sec or 0.0)
+                if freeze_still:
+                    self.photo_started_at = time.time()
+                    self.photo_dur_sec = float(photo_dur_sec or 180.0)
+                return
+
+            # Altes vorgepuffertes Bild (z. B. bei Zurück-Sprung, Zoom oder Wechsel zu Video) erst aus Queue entfernen
+            if self.prequeued_uuid:
+                old_pre = self.prequeued_uuid
+                self.prequeued_uuid = ""
+                self.prequeued_url = ""
+                try:
+                    await self._send_cmd_locked({
+                        "type": "removePlayQueueItem",
+                        "item": {"uuid": old_pre},
+                    })
+                except Exception:
+                    pass
+
+            new_uuid = str(uuid4()).upper()
+            if self.ev_channel is not None:
+                self.ev_channel.ready_event.clear()
+                self.ev_channel.item_ended = False
+                self.ev_channel.last_state = "loading"
+
+            insert_cmd = {
+                "type": "insertPlayQueueItem",
+                "item": {
+                    "uuid": new_uuid,
+                    "mediaType": "file",
+                    "Content-Location": url,
+                },
+            }
+            if prev_uuid:
+                insert_cmd["afterItem"] = {"uuid": prev_uuid}
+            await self._send_cmd_locked(insert_cmd)
+            if prev_uuid:
+                try:
+                    await self._send_cmd_locked({
+                        "type": "removePlayQueueItem",
+                        "item": {"uuid": prev_uuid},
+                    })
+                except Exception:
+                    pass
+            self.current_item_uuid = new_uuid
+
+            await self._send_cmd_locked({
+                "type": "setProperty",
+                "value": True,
+                "property": "isInterestedInDateRange",
+                "item": {"uuid": new_uuid},
+            })
+            await self._send_cmd_locked({
+                "type": "setProperty",
+                "value": 1 if freeze_still else 0,
+                "property": "actionAtItemEnd",
+            })
+            await self._send_cmd_locked({"type": "setRate", "rate": 1.0})
+
+            self.is_photo = bool(freeze_still)
+            self.is_live_photo = bool(is_live_photo)
+            self.state = "PLAYING"
+            self.position = float(seek_sec or 0.0)
+
+            if self.ev_channel is not None:
+                try:
+                    await asyncio.wait_for(self.ev_channel.ready_event.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    pass
+
+            if freeze_still:
+                # Wichtig für tvOS: NICHT setRate(0.0) senden!
+                # Im laufenden Zustand (rate=1.0) blendet Apple TV den Fortschrittsbalken komplett aus
+                # (erscheint nur, wenn man bewusst die Apple-TV-Fernbedienung drückt!).
+                self.photo_started_at = time.time()
+                self.photo_dur_sec = float(photo_dur_sec or 180.0)
+                self.state = "PLAYING"
+            elif seek_sec > 0.5:
+                try:
+                    await self._send_cmd_locked({
+                        "type": "seek",
+                        "time": {
+                            "flags": 1,
+                            "value": int(round(float(seek_sec) * 1000)),
+                            "timescale": 1000,
+                            "epoch": 0,
+                        },
+                        "item": {"uuid": new_uuid},
+                    })
+                except Exception:
+                    pass
+            return
+
+        # Legacy AirPlay Fallback (ältere Empfänger ohne RCS type=130)
+        from pyatv.protocols.raop.protocols.airplayv2 import HEADERS as AP2_HEADERS
+        hdrs = dict(AP2_HEADERS)
+        hdrs["X-Apple-Session-ID"] = self.session_id or str(uuid4()).lower()
+        body = {
+            "Content-Location": url,
+            "Start-Position-Seconds": float(max(0.0, seek_sec)),
+            "uuid": str(uuid4()),
+            "streamType": 1,
+            "mediaType": "file",
+            "volume": 1.0,
+            "rate": 1.0,
+        }
+        resp = await self.rtsp.connection.post(
+            "/play",
+            headers=hdrs,
+            body=plistlib.dumps(body, fmt=plistlib.FMT_BINARY),
+            allow_error=True,
+        )
+        if resp.code in (401, 403, 470):
+            raise PermissionError("PAIRING_REQUIRED")
+        if resp.code >= 400:
+            raise RuntimeError(f"Apple TV Antwort HTTP {resp.code}")
+        await self.rtsp.exchange("PUT", uri="/setProperty?isInterestedInDateRange", body={"value": True}, allow_error=True)
+        await self.rtsp.exchange("PUT", uri="/setProperty?actionAtItemEnd", body={"value": 1 if freeze_still else 0}, allow_error=True)
+        await self.rtsp.exchange("POST", uri="/rate?value=1.000000", allow_error=True)
+        self.is_photo = bool(freeze_still)
+        self.state = "PLAYING"
+        self.position = float(seek_sec or 0.0)
+        if freeze_still:
+            await asyncio.sleep(0.8)
+            await self.rtsp.exchange("POST", uri="/rate?value=0.000000", allow_error=True)
+
+    async def prequeue_next(self, url: str, expected_cur_uuid: str = ""):
+        """Puffert das nächste Foto lautlos im Apple-TV-RAM hinter dem aktuellen Bild vor (Null-Ladekreis-Wechsel!)."""
+        from uuid import uuid4
+        async with self._get_lock():
+            if not self._is_alive() or not self.use_cmd_protocol or not self.is_photo or not self.current_item_uuid:
+                return False
+            if expected_cur_uuid and self.current_item_uuid != expected_cur_uuid:
+                return False
+            if self.prequeued_url == url and self.prequeued_uuid:
+                return True
+            if self.prequeued_uuid:
+                old_pre = self.prequeued_uuid
+                self.prequeued_uuid = ""
+                self.prequeued_url = ""
+                try:
+                    await self._send_cmd_locked({
+                        "type": "removePlayQueueItem",
+                        "item": {"uuid": old_pre},
+                    })
+                except Exception:
+                    pass
+            new_pre_uuid = str(uuid4()).upper()
+            try:
+                await self._send_cmd_locked({
+                    "type": "insertPlayQueueItem",
+                    "afterItem": {"uuid": self.current_item_uuid},
+                    "item": {
+                        "uuid": new_pre_uuid,
+                        "mediaType": "file",
+                        "Content-Location": url,
+                    },
+                })
+                self.prequeued_uuid = new_pre_uuid
+                self.prequeued_url = url
+                return True
+            except Exception:
+                return False
+
+    async def play_url(self, url: str, seek_sec: float = 0.0, freeze_still: bool = False, photo_dur_sec: float = 180.0, is_live_photo: bool = False):
+        async with self._get_lock():
+            try:
+                await self._send_play_url_once_locked(url, seek_sec=seek_sec, freeze_still=freeze_still, photo_dur_sec=photo_dur_sec, is_live_photo=is_live_photo)
+            except PermissionError:
+                await self._close_locked()
+                raise
+            except Exception:
+                await self._close_locked()
+                await self._send_play_url_once_locked(url, seek_sec=seek_sec, freeze_still=freeze_still, photo_dur_sec=photo_dur_sec, is_live_photo=is_live_photo)
+
+    async def control(self, action: str, seconds: float = 0.0):
+        async with self._get_lock():
+            if action == "stop":
+                _stop_photo_live_channel(self.dev.get("id") or "")
+                if self._is_alive():
+                    try:
+                        if self.use_cmd_protocol:
+                            if self.prequeued_uuid:
+                                await self._send_cmd_locked({
+                                    "type": "removePlayQueueItem",
+                                    "item": {"uuid": self.prequeued_uuid},
+                                })
+                                self.prequeued_uuid = ""
+                                self.prequeued_url = ""
+                            if self.current_item_uuid:
+                                await self._send_cmd_locked({
+                                    "type": "removePlayQueueItem",
+                                    "item": {"uuid": self.current_item_uuid},
+                                })
+                            await self._send_cmd_locked({"type": "setRate", "rate": 0.0})
+                        elif self.rtsp:
+                            await self.rtsp.exchange("POST", uri="/stop", allow_error=True)
+                    except Exception:
+                        pass
+                await self._close_locked()
+                return True
+            if not self._is_alive():
+                return False
+            if self.use_cmd_protocol:
+                if action == "pause":
+                    await self._send_cmd_locked({"type": "setRate", "rate": 0.0})
+                    self.state = "PAUSED_PLAYBACK"
+                    return True
+                if action == "play":
+                    await self._send_cmd_locked({"type": "setRate", "rate": 1.0})
+                    self.state = "PLAYING"
+                    return True
+                if action == "seek":
+                    sec = max(0.0, float(seconds or 0.0))
+                    payload = {
+                        "type": "seek",
+                        "time": {
+                            "flags": 1,
+                            "value": int(round(sec * 1000)),
+                            "timescale": 1000,
+                            "epoch": 0,
+                        },
+                    }
+                    if self.current_item_uuid:
+                        payload["item"] = {"uuid": self.current_item_uuid}
+                    await self._send_cmd_locked(payload)
+                    self.position = sec
+                    return True
+                return False
+
+            # Legacy Fallback
+            if action == "pause":
+                resp = await self.rtsp.exchange("POST", uri="/rate?value=0.000000", allow_error=True)
+                if resp and resp.code < 400:
+                    self.state = "PAUSED_PLAYBACK"
+                    return True
+                return False
+            if action == "play":
+                resp = await self.rtsp.exchange("POST", uri="/rate?value=1.000000", allow_error=True)
+                if resp and resp.code < 400:
+                    self.state = "PLAYING"
+                    return True
+                return False
+            if action == "seek":
+                sec = max(0.0, float(seconds or 0.0))
+                resp = await self.rtsp.exchange("POST", uri=f"/scrub?position={sec:.2f}", allow_error=True)
+                if resp and resp.code < 400:
+                    self.position = sec
+                    return True
+                return False
+            return False
+
+    async def get_status(self):
+        async with self._get_lock():
+            if not self._is_alive():
+                return {"ok": True, "state": "STOPPED", "position": 0, "duration": 0, "volume": None}
+            if self.is_photo:
+                # Direkte Echtzeit-Abfrage über playbackInfo (10ms im LAN) + EventChannel-Fallback:
+                # liefert immer den exakten Apple-TV-Zustand (playing / paused / stopped), auch nach
+                # mehrfachem Pause -> Play auf der Apple-TV-Fernbedienung und nach beliebig vielen Fotowechseln!
+                info = {}
+                try:
+                    info = await self._poll_playback_info_locked()
+                except Exception:
+                    info = {}
+                if not info:
+                    st_raw = str(getattr(self.ev_channel, "last_state", "") or "").lower() if self.ev_channel else ""
+                    if st_raw == "paused":
+                        self.state = "PAUSED_PLAYBACK"
+                    elif st_raw == "playing":
+                        self.state = "PLAYING"
+                    elif st_raw == "loading":
+                        self.state = "TRANSITIONING"
+                    elif st_raw == "stopped" or (self.ev_channel and self.ev_channel.item_ended):
+                        self.state = "STOPPED"
+                if self.state == "STOPPED" and self.is_live_photo:
+                    _stop_photo_live_channel(self.dev.get("id") or "")
+                return {
+                    "ok": True,
+                    "state": self.state,
+                    "position": int(round(self.position)),
+                    "duration": int(round(self.duration)),
+                    "volume": None,
+                }
+            try:
+                await self._poll_playback_info_locked()
+            except Exception:
+                await self._close_locked()
+                return {"ok": True, "state": "STOPPED", "position": 0, "duration": 0, "volume": None}
+            return {
+                "ok": True,
+                "state": self.state,
+                "position": int(round(self.position)),
+                "duration": int(round(self.duration)),
+                "volume": None,
+            }
+
+
+def _atv_get_session(dev: dict) -> _AtvSession:
+    dev_id = dev["id"]
+    with _ATV_LOCK:
+        sess = _ATV_SESSIONS.get(dev_id)
+        if sess is None:
+            sess = _AtvSession(dev)
+            _ATV_SESSIONS[dev_id] = sess
+        else:
+            sess.dev = dev
+        return sess
+
+
+@app.route("/api/airplay/pair/start", methods=["POST"])
+def api_airplay_pair_start():
+    data = request.get_json(silent=True) or {}
+    dev_id = (data.get("device_id") or "").strip()
+    dev = _dlna_get_device(dev_id)
+    if not dev or dev.get("protocol") != "airplay":
+        return jsonify({"ok": False, "error": "Apple TV nicht gefunden (eingeschaltet & im selben WLAN?)"}), 404
+    try:
+        import pyatv
+        from pyatv.const import Protocol
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"AirPlay-Modul nicht verfügbar: {e}"}), 501
+
+    async def _begin():
+        import asyncio
+        try:
+            from pyatv.protocols.airplay.auth import hap as _ap_hap
+            _ap_hap._AIRPLAY_HEADERS["X-Apple-Client-Name"] = "Datei-Suchmaschine Pro"
+        except Exception:
+            pass
+        old = _ATV_PAIRING.pop(dev_id, None)
+        if old:
+            try:
+                await old["pairing"].close()
+            except Exception:
+                pass
+        p = await pyatv.pair(
+            dev["atv_config"],
+            Protocol.AirPlay,
+            asyncio.get_running_loop(),
+            name="Datei-Suchmaschine Pro",
+        )
+        await p.begin()
+        _ATV_PAIRING[dev_id] = {"pairing": p, "dev": dev}
+        return bool(p.device_provides_pin)
+
+    try:
+        provides_pin = _atv_run(_begin(), timeout=15.0)
+        return jsonify({"ok": True, "device_id": dev_id, "device_name": dev["name"], "device_provides_pin": provides_pin})
+    except Exception as e:
+        logger.warning(f"Apple TV pair/start Fehler: {e}")
+        return jsonify({"ok": False, "error": f"Kopplung konnte nicht gestartet werden: {e}"}), 502
+
+
+@app.route("/api/airplay/pair/finish", methods=["POST"])
+def api_airplay_pair_finish():
+    data = request.get_json(silent=True) or {}
+    dev_id = (data.get("device_id") or "").strip()
+    pin = "".join(ch for ch in str(data.get("pin") or "") if ch.isdigit())
+    if len(pin) < 4:
+        return jsonify({"ok": False, "error": "Bitte den 4-stelligen Code vom TV eingeben."}), 400
+
+    async def _finish():
+        entry = _ATV_PAIRING.pop(dev_id, None)
+        if not entry:
+            raise RuntimeError("Kopplung abgelaufen – tippe auf ‚Neuer Code‘.")
+        p = entry["pairing"]
+        dev = entry["dev"]
+        try:
+            p.pin(pin)
+            await p.finish()
+            if not p.has_paired or not p.service or not p.service.credentials:
+                raise RuntimeError("Code wurde vom Apple TV nicht akzeptiert – tippe auf ‚Neuer Code‘.")
+            creds = str(p.service.credentials)
+            _atv_save_cred(dev.get("identifier") or "", dev.get("ip") or "", creds)
+            dev["paired"] = True
+            dev["needs_pairing"] = False
+            return True
+        finally:
+            try:
+                await p.close()
+            except Exception:
+                pass
+
+    try:
+        _atv_run(_finish(), timeout=15.0)
+        return jsonify({"ok": True, "paired": True})
+    except Exception as e:
+        logger.warning(f"Apple TV pair/finish Fehler: {e}")
+        msg = str(e) or "Kopplung fehlgeschlagen"
+        if "connection" in msg.lower() or "timeout" in msg.lower() or "eof" in msg.lower():
+            msg = "Code abgelaufen – bitte ‚Neuer Code‘ tippen und direkt eingeben."
+        return jsonify({"ok": False, "restart_needed": True, "error": msg}), 400
+
+
+@app.route("/api/airplay/pair/cancel", methods=["POST"])
+def api_airplay_pair_cancel():
+    data = request.get_json(silent=True) or {}
+    dev_id = (data.get("device_id") or "").strip()
+
+    async def _cancel():
+        entry = _ATV_PAIRING.pop(dev_id, None)
+        if entry:
+            try:
+                await entry["pairing"].close()
+            except Exception:
+                pass
+
+    try:
+        _atv_run(_cancel(), timeout=5.0)
+    except Exception:
+        pass
+    return jsonify({"ok": True})
+
+
 def _dlna_get_device(dev_id: str):
+    if (dev_id or "").startswith("atv_"):
+        with _ATV_LOCK:
+            dev = _ATV_CACHE["devices"].get(dev_id)
+        if dev:
+            has_cred = bool(_atv_get_saved_cred(dev))
+            dev["paired"] = has_cred
+            dev["needs_pairing"] = bool(dev.get("pairing_mandatory") and not has_cred)
+            return dev
+        for d in _atv_discover_devices(force_refresh=True):
+            if d["id"] == dev_id:
+                return d
+        return None
     if (dev_id or "").startswith("cast_"):
         with _CAST_LOCK:
             dev = _CAST_CACHE["devices"].get(dev_id)
@@ -4158,11 +5702,22 @@ def _dlna_soap_call(control_url: str, service_type: str, action: str, inner_xml:
 
 @app.route("/api/dlna/devices", methods=["GET"])
 def api_dlna_devices():
+    from concurrent.futures import ThreadPoolExecutor
+
     refresh = request.args.get("refresh") in ("1", "true", "yes")
-    dlna_devs = _dlna_discover_devices(force_refresh=refresh)
-    cast_devs = _cast_discover_devices(force_refresh=refresh)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_dlna = pool.submit(_dlna_discover_devices, refresh)
+        f_cast = pool.submit(_cast_discover_devices, refresh)
+        f_atv = pool.submit(_atv_discover_devices, refresh)
+        dlna_devs = f_dlna.result() or []
+        cast_devs = f_cast.result() or []
+        atv_devs = f_atv.result() or []
+
     out = []
+    seen_ips = set()
     for d in dlna_devs:
+        if d.get("ip"):
+            seen_ips.add(d["ip"])
         out.append({
             "id": d["id"],
             "name": d["name"],
@@ -4172,7 +5727,28 @@ def api_dlna_devices():
             "protocol": "dlna",
             "has_volume": bool(d.get("rc_control")),
         })
+    cast_ips = {d["ip"] for d in cast_devs if d.get("ip")}
+    for d in atv_devs:
+        if d.get("ip") in seen_ips or d.get("ip") in cast_ips:
+            continue
+        if d.get("ip"):
+            seen_ips.add(d["ip"])
+        out.append({
+            "id": d["id"],
+            "name": d["name"],
+            "model": d["model"],
+            "ip": d["ip"],
+            "kind": d.get("kind") or "tv",
+            "protocol": "airplay",
+            "paired": bool(d.get("paired")),
+            "needs_pairing": bool(d.get("needs_pairing")),
+            "has_volume": False,
+        })
     for d in cast_devs:
+        if d.get("ip") in seen_ips:
+            continue
+        if d.get("ip"):
+            seen_ips.add(d["ip"])
         out.append({
             "id": d["id"],
             "name": d["name"],
@@ -4224,6 +5800,106 @@ def api_dlna_play():
     crop_param = str(data.get("crop") or "").strip()
     skip_stop = bool(data.get("skip_stop"))
 
+    # Bei Wechsel von Fotos auf Video oder Audio eventuellen Live-Fotokanal sauber beenden
+    if not is_image:
+        _stop_photo_live_channel(dev_id)
+
+    # Apple TV Direkt-AirPlay vom PC (lokales HTTP :5005 -> Apple TV, klappt auch über HTTPS-App!)
+    if dev.get("protocol") == "airplay":
+        if dev.get("needs_pairing"):
+            return jsonify({
+                "ok": False,
+                "pairing_required": True,
+                "device_id": dev["id"],
+                "device_name": dev["name"],
+                "error": "Apple TV einmalig mit 4-stelligem Code koppeln.",
+            }), 401
+        sess = _atv_get_session(dev)
+        try:
+            if is_image:
+                ff_exe, vcodec = _find_ffmpeg_and_encoder()
+                if not ff_exe or not vcodec:
+                    return jsonify({"ok": False, "error": "FFmpeg fehlt auf dem PC (benötigt für Fotos auf Apple TV)"}), 501
+
+                rgb_bytes, st = _render_tv_photo_rgb_bytes(path, allow_cloud=allow_cloud, rotate_deg=rotate_deg, crop=crop_param)
+                if st == 423:
+                    return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+                if st != 200 or not rgb_bytes:
+                    return jsonify({"ok": False, "error": "Foto konnte nicht für Apple TV aufbereitet werden"}), 500
+
+                # KONTINUIERLICHER LIVE-FOTOKANAL: Läuft der Kanal bereits auf diesem Apple TV,
+                # tauschen wir nur das RAM-Frame -> NULL Apple-TV-Kommando, NULL Ladekreis, ~0,4s Live-Update!
+                live_ch = _get_photo_live_channel(dev_id)
+                atv_paused = bool(
+                    sess.state == "PAUSED_PLAYBACK"
+                    or (sess.ev_channel and str(getattr(sess.ev_channel, "last_state", "") or "").lower() == "paused")
+                )
+                if (
+                    live_ch is not None
+                    and live_ch.is_alive()
+                    and sess._is_alive()
+                    and sess.is_photo
+                    and sess.is_live_photo
+                    and (live_ch.is_actively_consumed(max_idle=15.0) or atv_paused)
+                ):
+                    live_ch.set_frame(rgb_bytes)
+                    if atv_paused:
+                        try:
+                            _atv_run(sess.control("play"), timeout=5.0)
+                        except Exception:
+                            pass
+                    _prewarm_next_photo_pil(data, path, allow_cloud, crop_param)
+                    return jsonify({"ok": True, "device_name": dev["name"], "mode": "airplay2_live_hls_swap"})
+
+                live_ch = _start_photo_live_channel(dev_id, "airplay", rgb_bytes)
+                if live_ch is None:
+                    return jsonify({"ok": False, "error": "Live-Fotokanal für Apple TV konnte nicht gestartet werden"}), 500
+                stream_url = f"http://{local_ip}:5005/api/photo-live/{live_ch.sid}/index.m3u8"
+                try:
+                    _atv_run(sess.play_url(stream_url, seek_sec=0.0, freeze_still=True, is_live_photo=True), timeout=25.0)
+                except Exception:
+                    _stop_photo_live_channel(dev_id)
+                    raise
+                _prewarm_next_photo_pil(data, path, allow_cloud, crop_param)
+                return jsonify({"ok": True, "device_name": dev["name"], "mode": "airplay2_live_hls_start", "stream_url": stream_url})
+
+            elif is_video:
+                native_atv = ext in (".mp4", ".m4v", ".mov")
+                if native_atv:
+                    raw_fn = urllib.parse.quote(os.path.basename(path))
+                    stream_url = f"http://{local_ip}:5005/api/media/{raw_fn}?path={q_path}{cloud_q}"
+                    _atv_run(sess.play_url(stream_url, seek_sec=seek_sec), timeout=18.0)
+                else:
+                    hls_res, hls_st, hls_err = _start_video_hls_internal(path, allow_cloud=allow_cloud, start_sec=seek_sec)
+                    if hls_st != 200 or not hls_res:
+                        return jsonify({"ok": False, "error": hls_err or "Video-Stream fehlgeschlagen"}), hls_st
+                    stream_url = f"http://{local_ip}:5005{hls_res['hls_url']}"
+                    _atv_run(sess.play_url(stream_url, seek_sec=0.0), timeout=18.0)
+                return jsonify({"ok": True, "device_name": dev["name"], "stream_url": stream_url})
+
+            else:
+                rotate_covers = bool(data.get("rotate_covers", True))
+                mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+                if status == 423:
+                    return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+                if status != 200 or not mp4_path:
+                    return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
+                safe_fn = urllib.parse.quote(clean_title + ".mp4")
+                rot_q = "&rotate=1" if rotate_covers else "&rotate=0"
+                stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}{rot_q}"
+                _atv_run(sess.play_url(stream_url, seek_sec=seek_sec), timeout=18.0)
+                return jsonify({"ok": True, "device_name": dev["name"], "stream_url": stream_url})
+        except PermissionError:
+            return jsonify({
+                "ok": False,
+                "pairing_required": True,
+                "device_id": dev["id"],
+                "device_name": dev["name"],
+                "error": "Apple TV benötigt erneute 4-stellige Code-Kopplung.",
+            }), 401
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"Apple TV Wiedergabe fehlgeschlagen: {e}"}), 502
+
     # Google Cast (z. B. Samsung Q-Series Soundbar): Original-Audio direkt ohne Transcoding!
     if dev.get("protocol") == "cast":
         if is_video or is_image:
@@ -4248,6 +5924,58 @@ def api_dlna_play():
     upnp_class = "object.item.videoItem"
     proto_extra = "DLNA.ORG_OP=01;DLNA.ORG_CI=0"
     if is_image:
+        # KONTINUIERLICHER LIVE-FOTOKANAL für Samsung QLED & moderne Smart-TVs:
+        # Bildwechsel, Zoom & Drehen tauschen nur das RAM-Frame -> NULL Schwarzbild-Blitzer!
+        # Falls FFmpeg fehlt oder ein älterer DLNA-TV kein HLS annimmt: automatischer Fallback auf UHD-JPEG!
+        ff_exe, vcodec = _find_ffmpeg_and_encoder()
+        if ff_exe and vcodec:
+            rgb_bytes, st_rgb = _render_tv_photo_rgb_bytes(path, allow_cloud=allow_cloud, rotate_deg=rotate_deg, crop=crop_param)
+            if st_rgb == 423:
+                return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
+            if st_rgb == 200 and rgb_bytes:
+                live_ch = _get_photo_live_channel(dev_id)
+                if live_ch is not None and live_ch.is_actively_consumed(max_idle=12.0):
+                    live_ch.set_frame(rgb_bytes)
+                    _prewarm_next_photo_pil(data, path, allow_cloud, crop_param)
+                    return jsonify({"ok": True, "device_name": dev["name"], "mode": "dlna_live_hls_swap"})
+                live_ch = _start_photo_live_channel(dev_id, "dlna", rgb_bytes)
+                if live_ch is not None:
+                    hls_url = f"http://{local_ip}:5005/api/photo-live/{live_ch.sid}/index.m3u8"
+                    hls_didl = (
+                        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+                        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+                        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+                        '<item id="0" parentID="-1" restricted="1">'
+                        f"<dc:title>{xml_escape(clean_title)}</dc:title>"
+                        "<upnp:class>object.item.videoItem</upnp:class>"
+                        f'<res protocolInfo="http-get:*:application/vnd.apple.mpegurl:DLNA.ORG_OP=00;DLNA.ORG_CI=1">{xml_escape(hls_url)}</res>'
+                        "</item>"
+                        "</DIDL-Lite>"
+                    )
+                    if not skip_stop:
+                        _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.5)
+                    ok_h_uri, _ = _dlna_soap_call(
+                        dev["av_control"],
+                        dev["av_type"],
+                        "SetAVTransportURI",
+                        f"<InstanceID>0</InstanceID><CurrentURI>{xml_escape(hls_url)}</CurrentURI>"
+                        f"<CurrentURIMetaData>{xml_escape(hls_didl)}</CurrentURIMetaData>",
+                        timeout=5.0,
+                    )
+                    ok_h_play = False
+                    if ok_h_uri:
+                        ok_h_play, _ = _dlna_soap_call(
+                            dev["av_control"],
+                            dev["av_type"],
+                            "Play",
+                            "<InstanceID>0</InstanceID><Speed>1</Speed>",
+                            timeout=5.0,
+                        )
+                    if ok_h_uri and ok_h_play:
+                        _prewarm_next_photo_pil(data, path, allow_cloud, crop_param)
+                        return jsonify({"ok": True, "device_name": dev["name"], "mode": "dlna_live_hls_start", "stream_url": hls_url})
+                    _stop_photo_live_channel(dev_id)
+
         jpg_path, status = _build_dlna_photo_jpg(path, allow_cloud=allow_cloud, rotate_deg=rotate_deg, crop=crop_param)
         if status == 423:
             return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
@@ -4335,6 +6063,15 @@ def api_dlna_control():
     if not dev:
         return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
 
+    if dev.get("protocol") == "airplay":
+        try:
+            sess = _atv_get_session(dev)
+            sec_val = float(data.get("seconds") if data.get("seconds") is not None else (data.get("value") or 0))
+            ok = _atv_run(sess.control(action, seconds=sec_val), timeout=10.0)
+            return jsonify({"ok": bool(ok), "error": "" if ok else "Aktion fehlgeschlagen"})
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 502
+
     if dev.get("protocol") == "cast":
         try:
             sess = _cast_get_session(dev)
@@ -4348,6 +6085,7 @@ def api_dlna_control():
     elif action == "play":
         ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
     elif action == "stop":
+        _stop_photo_live_channel(dev_id)
         ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>")
     elif action == "seek":
         sec = float(data.get("seconds") or 0)
@@ -4379,6 +6117,13 @@ def api_dlna_status():
     dev = _dlna_get_device(dev_id)
     if not dev:
         return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
+
+    if dev.get("protocol") == "airplay":
+        try:
+            sess = _atv_get_session(dev)
+            return jsonify(_atv_run(sess.get_status(), timeout=6.0))
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 502
 
     if dev.get("protocol") == "cast":
         try:
@@ -6439,6 +8184,7 @@ def _cleanup_tray_icon():
 
 import atexit
 atexit.register(_cleanup_tray_icon)
+atexit.register(_stop_all_photo_live_channels)
 
 
 def _restore_desktop_window(open_path: str = "") -> bool:
@@ -6538,6 +8284,7 @@ def _quit_desktop_app_completely():
     """Beendet Desktop-Fenster, System-Tray und Hintergrund-Server (HTTP/HTTPS) sauber komplett."""
     _DESKTOP_TRAY_STATE["allow_real_close"] = True
     _DESKTOP_TRAY_STATE["window_visible"] = False
+    _stop_all_photo_live_channels()
     _cleanup_tray_icon()
     try:
         form = _DESKTOP_TRAY_STATE.get("form")

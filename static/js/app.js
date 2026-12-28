@@ -578,25 +578,7 @@ async function initSystemInfo() {
     state.httpsEnabled = Boolean(data.https_enabled);
     state.httpsUrl = data.https_url || '';
     state.mobileSetupUrl = data.mobile_setup_url || '';
-    const settingsHttpsCard = document.getElementById('settings-https-card');
-    if (settingsHttpsCard) {
-      settingsHttpsCard.classList.toggle('hidden', !state.httpsEnabled);
-      const badge = document.getElementById('settings-https-status-badge');
-      const urlLbl = document.getElementById('settings-https-url-label');
-      const setupBtn = document.getElementById('btn-settings-https-setup');
-      if (urlLbl) urlLbl.textContent = state.httpsUrl || '';
-      if (badge) {
-        if (window.location.protocol === 'https:') {
-          badge.textContent = 'Aktiv (HTTPS)';
-          badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
-          if (setupBtn && setupBtn.querySelector('span')) setupBtn.querySelector('span').textContent = 'HTTPS-Anleitung anzeigen';
-        } else {
-          badge.textContent = 'Aktuell HTTP';
-          badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35';
-          if (setupBtn && setupBtn.querySelector('span')) setupBtn.querySelector('span').textContent = 'HTTPS einrichten / aktivieren';
-        }
-      }
-    }
+    dsmUpdateConnModeUI();
     state.emailClient = data.email_client || 'thunderbird';
     state.usbStickDir = data.usb_stick_dir || '';
     state.usbDrives = data.usb_drives || [];
@@ -625,13 +607,16 @@ async function initSystemInfo() {
     renderSearchHistoryAndSaved();
     updateEmailClientUI();
 
-    // Brücke aus 7-Ordner-Pro: Direktziel via ?open_path=... sofort öffnen und suchen
+    // Brücke aus 7-Ordner-Pro / HTTP↔HTTPS-Wechsel: Direktziel via ?open_path=... oder ?open_offline=1
     const urlParams = new URLSearchParams(window.location.search);
     const openPath = (urlParams.get('open_path') || '').trim();
-    if (openPath) {
+    const openOffline = urlParams.get('open_offline') === '1';
+    if (openPath || openOffline) {
       try {
         window.history.replaceState({}, document.title, window.location.pathname);
       } catch (_e) {}
+    }
+    if (openPath) {
       setLocation(openPath, 'custom');
     } else if (isRemoteClient() && state.onedriveInfo?.personal?.exists && state.onedriveInfo?.personal?.path) {
       // Auf iPhone / iPad standardmäßig OneDrive Privat vorwählen (ohne sofortigen Scan/Download)
@@ -651,6 +636,9 @@ async function initSystemInfo() {
       setSearchScope('pc', true);
       syncActiveLocationUI();
       if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+    }
+    if (openOffline && typeof dsmOpenOfflineMusicModal === 'function') {
+      setTimeout(() => dsmOpenOfflineMusicModal(), 90);
     }
     startBridgePollLoop();
     if (!window._usbFocusRefreshBound) {
@@ -1806,10 +1794,17 @@ function setCategoryFilter(category, btnElement) {
   };
   const labelText = activeList.map(c => catLabels[c] || c.toUpperCase()).join(' + ');
 
-  // Wenn vorherige Suche bereits alle Typen ('all') geladen hat und 'folder' weder aktiv noch zuvor aktiv war -> lokal filtern
+  // Wenn vorherige Suche bereits ALLE Dateien (nicht am 3000er-Limit abgeschnitten!) geladen hat -> blitzschnell lokal filtern;
+  // bei abgeschnittenem Großordner (z. B. OneDrive, C:, D:) immer direkt am Server mit dem gewählten Dateityp suchen!
   const prevCats = String(prevSearchedCat || 'all').split(',').map(s => s.trim().toLowerCase());
   const needsFolderRescan = activeList.includes('folder') || prevCats.includes('folder');
-  if (state.allRawFiles && state.allRawFiles.length > 0 && prevSearchedCat === 'all' && !needsFolderRescan) {
+  if (
+    state.allRawFiles
+    && state.allRawFiles.length > 0
+    && prevSearchedCat === 'all'
+    && !state.lastSearchTruncated
+    && !needsFolderRescan
+  ) {
     applyClientCategoryFilter();
     if (state.currentFiles.length > 0 || state.currentCategory === 'all') {
       showToast(`Filter aktiv: ${labelText} (${state.currentFiles.length} von ${state.allRawFiles.length} Treffern)`, 'info');
@@ -2059,6 +2054,9 @@ async function executeSearch(opts = {}) {
     }
 
     state.allRawFiles = data.results || [];
+    state.lastSearchTruncated = Boolean(
+      data.truncated || (state.allRawFiles.length >= (Number(data.max_results) || 3000))
+    );
     if (state.currentCategory && state.currentCategory !== 'all') {
       applyClientCategoryFilter();
     } else {
@@ -5264,6 +5262,7 @@ function toggleTheme() {
 
 function openSettingsModal() {
   updateSettingsThemeBtns();
+  dsmUpdateConnModeUI();
   const odEl = document.getElementById('settings-onedrive-personal-path');
   if (odEl && state.onedriveInfo?.personal?.path) {
     odEl.textContent = state.onedriveInfo.personal.path;
@@ -5368,6 +5367,120 @@ function updateSettingsThemeBtns() {
     btnDark.className = 'flex-1 py-2 px-3 rounded-lg border border-indigo-500/50 bg-indigo-500/20 text-white font-semibold flex items-center justify-center gap-2 shadow-sm transition';
     btnLight.className = 'flex-1 py-2 px-3 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white font-medium flex items-center justify-center gap-2 transition';
   }
+}
+
+function dsmUpdateConnModeUI() {
+  const card = document.getElementById('settings-https-card');
+  if (!card) return;
+  const isHttps = window.location.protocol === 'https:';
+  const showCard = Boolean(state.httpsEnabled || isHttps);
+  card.classList.toggle('hidden', !showCard);
+  if (!showCard) return;
+
+  const remote = isRemoteClient();
+  const swWrap = document.getElementById('settings-conn-switch-wrap');
+  const btnHttp = document.getElementById('btn-conn-mode-http');
+  const btnHttps = document.getElementById('btn-conn-mode-https');
+  const badge = document.getElementById('settings-https-status-badge');
+  const urlLbl = document.getElementById('settings-https-url-label');
+  const setupLink = document.getElementById('btn-settings-https-setup');
+
+  if (swWrap) swWrap.classList.toggle('hidden', !remote);
+  if (btnHttp) {
+    btnHttp.classList.toggle('is-active', !isHttps);
+    btnHttp.setAttribute('aria-pressed', String(!isHttps));
+  }
+  if (btnHttps) {
+    btnHttps.classList.toggle('is-active', isHttps);
+    btnHttps.setAttribute('aria-pressed', String(isHttps));
+  }
+
+  const host = window.location.hostname || state.localIp || '192.168.0.27';
+  const httpUrl = state.networkUrl || `http://${host}:5005`;
+  const httpsUrl = state.httpsUrl || `https://${host}:5443`;
+  if (urlLbl) urlLbl.textContent = remote ? (isHttps ? httpsUrl : httpUrl) : `${httpUrl} · ${httpsUrl}`;
+
+  if (badge) {
+    if (!remote) {
+      badge.textContent = 'HTTP + HTTPS bereit';
+      badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+    } else if (isHttps) {
+      badge.textContent = 'Aktiv: HTTPS :5443';
+      badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+    } else {
+      badge.textContent = 'Aktiv: HTTP :5005';
+      badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40';
+    }
+  }
+
+  if (setupLink) {
+    if (remote) {
+      setupLink.href = state.mobileSetupUrl || `${httpUrl.replace(/\/+$/, '')}/api/mobile-setup`;
+      setupLink.onclick = null;
+      const sp = setupLink.querySelector('span');
+      if (sp) sp.textContent = 'Zertifikat für neues Gerät einrichten';
+    } else {
+      setupLink.href = '#';
+      setupLink.onclick = (e) => {
+        e.preventDefault();
+        closeSettingsModal();
+        openMobileSyncModal();
+      };
+      const sp = setupLink.querySelector('span');
+      if (sp) sp.textContent = 'iPad & iPhone QR-Code öffnen';
+    }
+  }
+}
+
+async function dsmSwitchConnectionMode(targetMode, opts = {}) {
+  const wantHttps = targetMode === 'https';
+  if (!isRemoteClient()) {
+    closeSettingsModal();
+    openMobileSyncModal();
+    return;
+  }
+  const curIsHttps = window.location.protocol === 'https:';
+  if (wantHttps === curIsHttps) {
+    showToast(
+      wantHttps ? 'Bereits über HTTPS :5443 (Offline-Modus) verbunden.' : 'Bereits über HTTP :5005 (AirPlay-Modus) verbunden.',
+      'info'
+    );
+    return;
+  }
+  if (wantHttps && !state.httpsEnabled && !state.httpsUrl) {
+    showToast('HTTPS ist auf dem PC aktuell nicht aktiv.', 'warning');
+    return;
+  }
+
+  // Schnelle Verbindungsprüfung: unterwegs (ohne Heim-WLAN) nicht in eine Safari-Fehlerseite laufen!
+  if (typeof dsmCheckPcReachable === 'function') {
+    const ok = await dsmCheckPcReachable(1500);
+    if (!ok) {
+      showToast('Umschalten nur im Heim-WLAN möglich – PC ist aktuell nicht erreichbar.', 'warning');
+      return;
+    }
+  }
+
+  const host = window.location.hostname || state.localIp || '192.168.0.27';
+  const httpBase = (state.networkUrl || `http://${host}:5005`).replace(/\/+$/, '');
+  const httpsBase = (state.httpsUrl || `https://${host}:5443`).replace(/\/+$/, '');
+  const targetBase = wantHttps ? httpsBase : httpBase;
+
+  const params = new URLSearchParams();
+  if (opts && opts.openOffline) {
+    params.set('open_offline', '1');
+  } else {
+    const curDir = (
+      (typeof _dsmNav !== 'undefined' && _dsmNav.curDir) ||
+      (document.getElementById('target-directory')?.value || '')
+    ).trim();
+    if (Array.isArray(state.results) && state.results.length > 0 && curDir && state.searchScope === 'folder') {
+      params.set('open_path', curDir);
+    }
+  }
+  const qs = params.toString();
+  const targetUrl = `${targetBase}/${qs ? ('?' + qs) : ''}`;
+  window.location.href = targetUrl;
 }
 
 function escapeHtml(text) {
@@ -5788,17 +5901,15 @@ async function runGitRollback() {
 function setMobileQrMode(mode) {
   const httpUrl = state.networkUrl || `http://${window.location.hostname}:5005`;
   const hasHttps = Boolean(state.httpsEnabled && state.httpsUrl);
-  const useSetup = (mode === 'setup') && hasHttps;
-  const targetUrl = useSetup
-    ? (state.mobileSetupUrl || (httpUrl + '/api/mobile-setup'))
-    : (hasHttps ? state.httpsUrl : httpUrl);
+  const useHttps = (mode === 'https') && hasHttps;
+  const targetUrl = useHttps ? state.httpsUrl : httpUrl;
 
   const qrImg = document.getElementById('qr-code-img');
   const netLink = document.getElementById('mobile-network-link');
   const netLbl = document.getElementById('mobile-network-label');
   const caption = document.getElementById('mobile-qr-caption');
+  const btnHttp = document.getElementById('btn-qr-mode-http');
   const btnHttps = document.getElementById('btn-qr-mode-https');
-  const btnSetup = document.getElementById('btn-qr-mode-setup');
 
   if (qrImg) {
     qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(targetUrl)}`;
@@ -5809,18 +5920,18 @@ function setMobileQrMode(mode) {
     if (sp) sp.textContent = targetUrl;
   }
   if (netLbl) {
-    netLbl.textContent = useSetup
-      ? 'Einmaliges Zertifikat-Setup (HTTP):'
-      : (hasHttps ? 'Direkte Adresse im WLAN (HTTPS):' : 'Direkte Adresse im WLAN:');
+    netLbl.textContent = useHttps
+      ? 'Direkte Adresse im WLAN (HTTPS):'
+      : 'Direkte Adresse im WLAN (HTTP · AirPlay):';
   }
   if (caption) {
-    caption.innerHTML = useSetup
-      ? 'Für neues iPhone/iPad scannen → <strong>Zertifikat installieren</strong>'
+    caption.innerHTML = useHttps
+      ? 'HTTPS für Offline-Start im Flugmodus scannen'
       : 'Mit Kamera vom <strong>iPad</strong> oder <strong>iPhone</strong> scannen';
   }
-  if (btnHttps && btnSetup) {
-    btnHttps.className = `px-2.5 py-1 rounded-md font-semibold transition ${!useSetup ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
-    btnSetup.className = `px-2.5 py-1 rounded-md font-semibold transition ${useSetup ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
+  if (btnHttp && btnHttps) {
+    btnHttp.className = `px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${!useHttps ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
+    btnHttps.className = `px-2.5 py-1 rounded-md font-semibold transition whitespace-nowrap ${useHttps ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`;
   }
 }
 
@@ -5830,7 +5941,7 @@ function openMobileSyncModal() {
   const swWrap = document.getElementById('mobile-qr-mode-switch');
   if (swWrap) swWrap.classList.toggle('hidden', !hasHttps);
 
-  setMobileQrMode(hasHttps ? 'https' : 'http');
+  setMobileQrMode('http');
 
   const httpsBox = document.getElementById('mobile-https-box');
   if (httpsBox) {
@@ -6249,10 +6360,13 @@ function togglePreviewPane(forceState = null, skipAutoLoad = false) {
   const splitter = document.getElementById('preview-splitter');
   const btn = document.getElementById('btn-toggle-preview');
   if (!next) {
-    if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
-    if (typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
-    if (typeof _dsmRestorePageTitle === 'function') _dsmRestorePageTitle();
-    // Musik bewusst NICHT stoppen: läuft beim Zurückgehen in die Kachel-/Listenansicht im Hintergrund & Mini-Player weiter!
+    if (typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow(false);
+    // Foto-AirPlay & TV-Cast sowie Musik bewusst NICHT trennen: beim Zurückgehen (X) & Ordnerwechsel bleibt die Verbindung zum TV/QLED erhalten!
+    const keepMediaTitle = Boolean(
+      (typeof _dsmMusic !== 'undefined' && _dsmMusic.currentPath) ||
+      (typeof _dsmPhotoCast !== 'undefined' && (_dsmPhotoCast.airplayActive || _dsmPhotoCast.dlnaDevice))
+    );
+    if (!keepMediaTitle && typeof _dsmRestorePageTitle === 'function') _dsmRestorePageTitle();
     if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
     if (pane) {
       pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
@@ -6523,7 +6637,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   if (coverSearchBtn) coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
 
   if (!isImgNow && typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
-  if (!isImgNow && typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
+  if (!isImgNow && !isDirNow && typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
   if (!isAudNow && typeof dsmMusicStop === 'function') dsmMusicStop();
   if (typeof dsmStopVideoPreview === 'function') dsmStopVideoPreview();
 
@@ -8991,6 +9105,37 @@ function dsmCopyCurrentDirPath() {
 // ============================================================================
 // ALBUM-BANNER (▶ Abspielen / Auswahl) & FOTO-DIASHOW-BANNER (▶ Diashow)
 // ============================================================================
+function _dsmIsDiscSubfolderName(leaf, parentName = '') {
+  const s = String(leaf || '').trim();
+  if (!s) return false;
+  // Reine Disc-/CD-Unterordner: "CD 1", "CD1", "CD 01", "CD-2", "Disc 1", "Disk 2", "CD 1 - Bonus"
+  if (/^(?:cd|disc|disk)[\s._-]*0*\d{1,2}(?:$|[\s._\-–—(])/i.test(s)) return true;
+  // Gleichnamiger CD-Unterordner im Album-Ordner: "...\Albumname\Albumname CD 1"
+  const pNorm = String(parentName || '').trim().toLowerCase();
+  const mEnd = s.match(/^(.+?)[\s._\-–—(\[]+(?:cd|disc|disk)[\s._-]*0*\d{1,2}[\)\]]?$/i);
+  if (mEnd && pNorm && pNorm.length >= 3) {
+    const stem = mEnd[1].trim().toLowerCase();
+    if (stem === pNorm || pNorm.includes(stem) || stem.includes(pNorm)) return true;
+  }
+  return false;
+}
+
+function _dsmAlbumRootDirOf(fileOrDir) {
+  const raw = (typeof fileOrDir === 'string') ? fileOrDir : _dsmDirOf(fileOrDir);
+  const dir = String(raw || '').replace(/[\\/]+$/, '');
+  if (!dir) return '';
+  const m = dir.match(/^(.*)[\\/]([^\\/]+)$/);
+  if (!m) return dir;
+  const parent = m[1];
+  const leaf = m[2].trim();
+  if (!parent || /^[A-Za-z]:$/.test(parent)) return dir;
+  const parentLeaf = parent.split(/[\\/]/).filter(Boolean).pop() || '';
+  if (_dsmIsDiscSubfolderName(leaf, parentLeaf)) {
+    return parent;
+  }
+  return dir;
+}
+
 function _dsmSortMediaTracks(list) {
   return [...(list || [])].sort((a, b) => {
     const da = _dsmDirOf(a).toLowerCase();
@@ -9141,15 +9286,16 @@ function dsmRenderMediaBanner(displayList) {
     (scopeAudio.length >= 2 && scopeAudio.length >= allScopeFiles.length * 0.5)
   );
   if (audioDominates) {
-    const uniqueDirs = new Set(scopeAudio.map(f => _dsmDirOf(f).toLowerCase()));
+    const uniqueDirs = new Set(scopeAudio.map(f => _dsmAlbumRootDirOf(f).toLowerCase()));
     const albumCount = uniqueDirs.size;
     const curDirLow = curDirNorm.toLowerCase();
-    const hasSubfolderRows = rows.some(r => r && r._isVirtualFolder);
-    const isParentMusicDir = (albumCount > 1) || hasSubfolderRows || (Boolean(curDirLow) && !uniqueDirs.has(curDirLow));
+    const subfolderRows = rows.filter(r => r && r._isVirtualFolder);
+    const hasNonDiscSubfolders = subfolderRows.some(r => !_dsmIsDiscSubfolderName(r.name || '', curName));
+    const isParentMusicDir = (albumCount > 1) || hasNonDiscSubfolders || (Boolean(curDirLow) && !uniqueDirs.has(curDirLow));
     const isCollection = albumCount > 1;
     const selAudio = scopeAudio.filter(f => state.selectedFilePaths.has(f.path));
     const useSel = selAudio.length > 0 && selAudio.length < scopeAudio.length;
-    const selAlbumCount = useSel ? new Set(selAudio.map(f => _dsmDirOf(f).toLowerCase())).size : albumCount;
+    const selAlbumCount = useSel ? new Set(selAudio.map(f => _dsmAlbumRootDirOf(f).toLowerCase())).size : albumCount;
 
     const targetTracks = useSel ? selAudio : scopeAudio;
     const totalBytes = targetTracks.reduce((s, f) => s + (f.size || 0), 0);
@@ -9435,7 +9581,11 @@ function dsmStartPhotoFolderPlayback(folderPath) {
   _dsmPhotoCast.playlist = localImgs;
   _dsmSlideshowOpenedPane = !state.previewVisible;
   _dsmSlideshowAllowCloud = false;
-  _dsmImgSlideshowRunning = localImgs.length >= 2;
+  // Bewusst pausiert öffnen, damit zuerst in Ruhe entschieden werden kann:
+  // nur in der App ansehen/starten ODER zuerst TV (QLED / Apple TV) wählen!
+  clearTimeout(_dsmImgSlideshowTimer);
+  _dsmImgSlideshowTimer = 0;
+  _dsmImgSlideshowRunning = false;
   if (!state.previewVisible) togglePreviewPane(true, true);
   selectPreviewRow(localImgs[0]);
   return true;
@@ -9616,8 +9766,10 @@ function dsmStartPhotoSlideshowFromList() {
   _dsmPhotoCast.playlist = localImgs;
   _dsmSlideshowOpenedPane = !state.previewVisible;
   _dsmSlideshowAllowCloud = false;
-  _dsmImgSlideshowRunning = localImgs.length >= 2;
-  // Gleich wie Audio & Video: öffnet den Foto-Player mit allen Steuerelementen (AirPlay, TV, Auto-Weiter, Vollbild)
+  // Bewusst pausiert öffnen, damit zuerst in Ruhe TV (QLED / Apple TV) oder App-Start gewählt werden kann!
+  clearTimeout(_dsmImgSlideshowTimer);
+  _dsmImgSlideshowTimer = 0;
+  _dsmImgSlideshowRunning = false;
   if (!state.previewVisible) togglePreviewPane(true, true);
   selectPreviewRow(localImgs[0]);
 }
@@ -10284,7 +10436,8 @@ function _dsmRefreshOverlayIcons() {
   const imgAutoBtn = document.getElementById('dsm-img-autonext-btn');
   if (imgAutoBtn) {
     imgAutoBtn.classList.toggle('on', _dsmImgSlideshowRunning);
-    imgAutoBtn.textContent = `⏭ Auto-Weiter: ${_dsmImgSlideshowRunning ? 'An' : 'Aus'}`;
+    imgAutoBtn.classList.toggle('off', !_dsmImgSlideshowRunning);
+    imgAutoBtn.textContent = '⏭ Auto-Weiter';
   }
 }
 
@@ -10342,15 +10495,13 @@ function _dsmAudioEl() {
 }
 
 function _dsmSyncAirplayUi() {
-  const el = document.getElementById('dsm-global-audio');
-  const active = !!(el && el.webkitCurrentPlaybackTargetIsWireless) || _dsmMusic.airplayActive;
-  _dsmMusic.airplayActive = active;
-  ['dsm-mp-airplay', 'dsm-ipo-airplay'].forEach((id) => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.classList.toggle('airplay-active', active);
-    btn.title = active ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben';
-  });
+  const offEl = document.getElementById('dsm-offline-audio');
+  const offBtn = document.getElementById('dsm-ipo-airplay');
+  if (offBtn) {
+    const offAct = Boolean(offEl && offEl.webkitCurrentPlaybackTargetIsWireless);
+    offBtn.classList.toggle('airplay-active', offAct);
+    offBtn.title = offAct ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben';
+  }
 }
 
 function _dsmAirplayTvUrl(path, allowCloud = false) {
@@ -10409,26 +10560,6 @@ function _dsmSwitchToAirplayTvStreamIfNeeded() {
   _dsmPrewarmNextAirplayTv();
 }
 
-function dsmMusicShowAirplay() {
-  const el = _dsmAudioEl();
-  if (!el) return;
-  if (window.location.protocol === 'https:' && isRemoteClient()) {
-    const httpHost = window.location.hostname || 'PC-IP';
-    showToast(`Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://${httpHost}:5005) öffnen – TVs blockieren lokale HTTPS-Zertifikate.`, 'info');
-  }
-  // Bereits beim Öffnen der AirPlay-Auswahl TV-Cover-MP4 am PC vorbauen (fertig, bevor TV gewählt ist!)
-  if (_dsmMusic.currentPath) {
-    _dsmPrewarmAirplayTv(_dsmMusic.currentPath, !!_dsmMusic.currentAllowCloud);
-  }
-  if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
-    try {
-      el.webkitShowPlaybackTargetPicker();
-    } catch (_) {
-      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
-    }
-  }
-}
-
 function _dsmUpdateMediaSession(title, album, coverUrl) {
   if (title) {
     try { document.title = String(title).trim(); } catch (_) {}
@@ -10449,8 +10580,17 @@ function _dsmUpdateMediaSession(title, album, coverUrl) {
       const safeHandle = (action, fn) => {
         try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) {}
       };
-      safeHandle('play', () => { const a = _dsmAudioEl(); if (a) a.play().catch(() => {}); });
-      safeHandle('pause', () => { const a = _dsmAudioEl(); if (a) a.pause(); });
+      const _activeMediaEl = () => {
+        const off = document.getElementById('dsm-offline-audio');
+        const on = _dsmAudioEl();
+        if (typeof _dsmIpo !== 'undefined' && _dsmIpo.open && off) return off;
+        if (off && !off.paused && !off.ended) return off;
+        if (on && !on.paused && !on.ended) return on;
+        if (typeof _dsmIpo !== 'undefined' && _dsmIpo.album && off && off.src && (!on || !on.src)) return off;
+        return on || off;
+      };
+      safeHandle('play', () => { const a = _activeMediaEl(); if (a) a.play().catch(() => {}); });
+      safeHandle('pause', () => { const a = _activeMediaEl(); if (a) a.pause(); });
       safeHandle('previoustrack', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineStep(-1, true) : dsmMusicStep(-1, true)));
       safeHandle('nexttrack', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineStep(1, true) : dsmMusicStep(1, true)));
       safeHandle('seekbackward', () => (typeof _dsmIpo !== 'undefined' && _dsmIpo.open ? dsmInPageOfflineSkip(-10) : dsmMusicSkip(-10)));
@@ -10534,13 +10674,12 @@ function dsmMusicToggleCoverRotate() {
   const b = document.getElementById('dsm-mp-cover-rot');
   if (b) {
     b.classList.toggle('on', _dsmMusic.coverAutoRotate);
-    b.textContent = `🖼 Cover-Wechsel: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}`;
+    b.classList.toggle('off', !_dsmMusic.coverAutoRotate);
+    b.textContent = '🖼 Cover';
   }
   _dsmSyncCoverTimer();
-  // Falls gerade auf dem TV (DLNA) abgespielt wird -> TV-Stream an aktueller Position mit neuem Cover-Wechsel aktualisieren
-  if (_dsmIsDlnaActive() && _dsmMusic.dlnaDevice && _dsmMusic.dlnaDevice.protocol !== 'cast' && _dsmMusic.currentPath && _dsmMusic.covers.length > 1) {
-    _dsmDlnaPlayPath(_dsmMusic.currentPath, !!_dsmMusic.currentAllowCloud, _dsmMusic.dlnaPos || 0);
-  }
+  // Laufenden Song auf Desktop/TV NICHT unterbrechen oder neu starten –
+  // neuer Cover-Wechsel-Status greift lokal sofort und am TV automatisch ab dem nächsten Titel.
 }
 
 async function _dsmSyncWakeLock() {
@@ -10638,6 +10777,12 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
       }),
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d && d.pairing_required && _dsmMusic.dlnaDevice) {
+      const pid = _dsmMusic.dlnaDevice.id;
+      const pname = _dsmMusic.dlnaDevice.name || 'Apple TV';
+      dsmOpenAtvPairModal(pid, pname, () => _dsmDlnaPlayPath(path, allowCloud, seekSec));
+      return false;
+    }
     if (!r.ok || !d.ok) {
       showToast('📺 TV-Wiedergabe fehlgeschlagen: ' + (d.error || 'Gerät nicht erreichbar'), 'error');
       return false;
@@ -10666,7 +10811,7 @@ function _dsmSyncDlnaUi() {
   const iconEl = btn.querySelector('i');
   if (iconEl) iconEl.className = `fa-solid ${isSpeaker ? 'fa-volume-high' : 'fa-tv'} text-[11px]`;
   const labelSpan = btn.querySelector('.dsm-dlna-label');
-  if (labelSpan) labelSpan.textContent = active ? (_dsmMusic.dlnaDevice.name || 'TV') : 'TV / Audio';
+  if (labelSpan) labelSpan.textContent = active ? (_dsmMusic.dlnaDevice.name || 'TV') : 'TV';
   btn.title = active
     ? `Wiedergabe läuft auf ${_dsmMusic.dlnaDevice.name} – klicken zum Wechseln/Beenden`
     : 'Direkt an Samsung QLED (TV mit 1080p-Cover) oder Q-Series Soundbar (Google Cast) senden';
@@ -10683,12 +10828,14 @@ async function dsmToggleDlnaMenu(ev) {
   pop.id = 'dsm-dlna-popover';
   pop.className = 'dsm-dlna-popover';
   pop.onclick = (e) => e.stopPropagation();
-  pop.innerHTML = `<div class="dsm-dlna-hdr"><span>📺 TV &amp; Soundbar im Netzwerk</span><button type="button" onclick="dsmRefreshDlnaDevices()" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div><div id="dsm-dlna-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche Geräte…</div></div>`;
+  pop.innerHTML = `<div class="dsm-dlna-hdr"><span aria-hidden="true"></span><span class="dsm-dlna-hdr-title">📺 TV &amp; Soundbar</span><button type="button" onclick="dsmRefreshDlnaDevices()" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div><div id="dsm-dlna-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche Geräte…</div></div>`;
   document.body.appendChild(pop);
 
   const rect = btn.getBoundingClientRect();
-  const popW = 280;
-  const left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left + rect.width / 2 - popW / 2));
+  const popW = Math.min(312, window.innerWidth - 20);
+  const left = window.innerWidth <= 640
+    ? Math.round((window.innerWidth - popW) / 2)
+    : Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left + rect.width / 2 - popW / 2));
   pop.style.left = left + 'px';
   pop.style.width = popW + 'px';
   if (rect.top > 240) {
@@ -10728,14 +10875,21 @@ async function dsmRefreshDlnaDevices(force = true) {
     html = devs.map(dev => {
       const isCur = _dsmIsDlnaActive() && _dsmMusic.dlnaDevice.id === dev.id;
       const isSpk = dev.kind === 'speaker';
-      const protoTag = dev.protocol === 'cast' ? 'Cast' : 'DLNA';
+      const isAtv = dev.protocol === 'airplay';
+      const iconHtml = isSpk
+        ? '<i class="fa-solid fa-volume-high"></i>'
+        : (isAtv ? '<i class="fa-brands fa-apple"></i>' : '<i class="fa-solid fa-tv"></i>');
+      const protoTag = isSpk ? 'Soundbar' : (isAtv ? 'Apple TV' : 'TV');
+      const rightBadge = isCur
+        ? '<i class="fa-solid fa-check text-blue-500"></i>'
+        : (dev.needs_pairing ? '<span class="dsm-dlna-pin-badge">PIN koppeln</span>' : '');
       return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmSelectDlnaDevice('${escapeJs(dev.id)}')">
-        <i class="fa-solid ${isSpk ? 'fa-volume-high' : 'fa-tv'}"></i>
+        ${iconHtml}
         <div class="dsm-dlna-item-txt">
           <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
-          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip)}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${protoTag}</div>
+          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${protoTag}</div>
         </div>
-        ${isCur ? '<i class="fa-solid fa-check text-blue-500"></i>' : ''}
+        ${rightBadge}
       </button>`;
     }).join('');
   }
@@ -10750,6 +10904,14 @@ async function dsmSelectDlnaDevice(devId) {
   const pop = document.getElementById('dsm-dlna-popover');
   if (pop) pop.remove();
   if (!dev) return;
+  if (dev.needs_pairing) {
+    dsmOpenAtvPairModal(dev.id, dev.name, () => {
+      dev.needs_pairing = false;
+      dev.paired = true;
+      dsmSelectDlnaDevice(dev.id);
+    });
+    return;
+  }
   const prevDev = _dsmMusic.dlnaDevice;
   const el = document.getElementById('dsm-global-audio');
   const resumeSec = _dsmIsDlnaActive() ? (_dsmMusic.dlnaPos || 0) : ((el && Number.isFinite(el.currentTime)) ? el.currentTime : 0);
@@ -10817,7 +10979,14 @@ function _dsmSyncMiniPlayer() {
   if (!bar) return;
   const el = document.getElementById('dsm-global-audio');
   const hasTrack = Boolean(_dsmMusic.currentPath && el && (el.src || el.currentSrc));
-  const showMini = hasTrack && !state.previewVisible;
+  const hasPhotoCast = Boolean(
+    typeof _dsmPhotoCast !== 'undefined' &&
+    (_dsmPhotoCast.airplayActive || _dsmPhotoCast.dlnaDevice) &&
+    (_dsmPhotoCast.airplayPath || _dsmPhotoCast.dlnaPath || _dsmPhotoCast.curPath)
+  );
+  const mode = (!state.previewVisible && hasTrack) ? 'audio' : ((!state.previewVisible && hasPhotoCast) ? 'photo' : '');
+  const showMini = Boolean(mode);
+  bar.dataset.mode = mode;
   bar.classList.toggle('hidden', !showMini);
   document.body.classList.toggle('has-mini-player', showMini);
   if (!showMini) return;
@@ -10827,7 +10996,31 @@ function _dsmSyncMiniPlayer() {
   const covEl = document.getElementById('dsm-mini-cover');
   const playBtn = document.getElementById('dsm-mini-play');
   const fillEl = document.getElementById('dsm-mini-prog-fill');
+  const apBtn = document.getElementById('dsm-mini-airplay');
+  bar.querySelectorAll('.dsm-mini-audio-only').forEach(b => b.classList.toggle('hidden', mode !== 'audio'));
 
+  if (mode === 'photo') {
+    const pPath = _dsmPhotoCast.airplayPath || _dsmPhotoCast.dlnaPath || _dsmPhotoCast.curPath || '';
+    const pName = (String(pPath).split(/[\\/]/).pop() || 'Foto').replace(/\.[^.]+$/, '');
+    if (titleEl) titleEl.textContent = pName;
+    if (subEl) {
+      subEl.textContent = _dsmPhotoCast.dlnaDevice
+        ? `📺 ${_dsmPhotoCast.dlnaDevice.name} · aktiv`
+        : '🟢 AirPlay aktiv · bleibt verbunden';
+    }
+    if (covEl && pPath) {
+      const wantSrc = '/api/preview?path=' + encodeURIComponent(pPath) + (_dsmPhotoCast.curAllowCloud ? '&allow_cloud=1' : '');
+      if (covEl.dataset.srcPath !== wantSrc) {
+        covEl.dataset.srcPath = wantSrc;
+        covEl.src = wantSrc;
+      }
+    }
+    if (apBtn) apBtn.classList.toggle('hidden', !_dsmPhotoCast.airplayActive);
+    if (fillEl) fillEl.style.width = '100%';
+    return;
+  }
+
+  if (apBtn) apBtn.classList.add('hidden');
   if (titleEl) titleEl.textContent = _dsmMusic.currentTitle || _dsmMusic.currentPath.split('\\').pop() || 'Musik';
   if (subEl) {
     subEl.textContent = _dsmIsDlnaActive()
@@ -10859,6 +11052,46 @@ function _dsmSyncMiniPlayer() {
     const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
     fillEl.style.width = pct.toFixed(1) + '%';
   }
+}
+
+function dsmMiniPlayerReopen() {
+  const bar = document.getElementById('dsm-mini-player');
+  if (bar && bar.dataset.mode === 'photo') {
+    dsmReopenPhotoCast();
+    return;
+  }
+  dsmReopenPlayingAudio();
+}
+
+function dsmMiniPlayerStop() {
+  const bar = document.getElementById('dsm-mini-player');
+  if (bar && bar.dataset.mode === 'photo') {
+    dsmStopPhotoCast(false);
+    return;
+  }
+  dsmMusicStop();
+}
+
+function dsmReopenPhotoCast() {
+  if (typeof _dsmPhotoCast === 'undefined') return;
+  const path = _dsmPhotoCast.airplayPath || _dsmPhotoCast.dlnaPath || _dsmPhotoCast.curPath;
+  if (!path) return;
+  const fileObj = (state.currentFiles || []).find(f => f.path === path)
+    || { path, name: path.split(/[\\/]/).pop() || path, ext: (path.split('.').pop() || 'JPG').toUpperCase(), category: 'image' };
+  state.activePreviewPath = path;
+  if (!state.previewVisible) {
+    state.previewVisible = true;
+    const pane = document.getElementById('preview-pane');
+    const splitter = document.getElementById('preview-splitter');
+    const btn = document.getElementById('btn-toggle-preview');
+    if (pane) pane.classList.remove('hidden');
+    if (splitter) splitter.classList.remove('hidden');
+    if (btn) btn.classList.add('active');
+    _initPreviewSplitter();
+    _applySavedPreviewPaneWidth();
+    _dsmSyncMiniPlayer();
+  }
+  loadPreviewPaneForPath(path, fileObj, _dsmPhotoCast.curAllowCloud ? { allowCloud: true } : null);
 }
 
 function dsmReopenPlayingAudio() {
@@ -11003,6 +11236,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
         try { audioEl.pause(); } catch (_) {}
         _dsmDlnaPlayPath(path, !!allowCloud, 0);
       } else {
+        try { document.getElementById('dsm-offline-audio')?.pause(); } catch (_) {}
         audioEl.src = streamUrl;
         audioEl.load();
         if (autoPlay) audioEl.play().catch(() => {});
@@ -11012,6 +11246,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
       if (_dsmIsDlnaActive()) {
         _dsmDlnaPlayPath(path, !!allowCloud, 0);
       } else if (audioEl.paused) {
+        try { document.getElementById('dsm-offline-audio')?.pause(); } catch (_) {}
         audioEl.play().catch(() => {});
       }
     }
@@ -11027,22 +11262,10 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   _dsmMusic.currentAlbum = folderName;
   _dsmMusic.currentCoverUrl = _dsmCoverUrl('api/audio-cover', path);
   const volPct = Math.round((audioEl ? audioEl.volume : _dsmMusic.volume) * 100);
-  const supportsAirplay = !!(audioEl && typeof audioEl.webkitShowPlaybackTargetPicker === 'function');
-  const airplayBtnHtml = supportsAirplay
-    ? `<button id="dsm-mp-airplay" type="button" class="dsm-mp-mini dsm-mp-airplay ${_dsmMusic.airplayActive ? 'airplay-active' : ''}" onclick="dsmMusicShowAirplay()" title="${_dsmMusic.airplayActive ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay wiedergeben'}">
-         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-           <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
-           <polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/>
-         </svg>
-         <span>AirPlay</span>
-       </button>`
-    : '';
-  const dlnaBtnHtml = !isRemoteClient()
-    ? `<button id="dsm-mp-dlna-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${_dsmIsDlnaActive() ? 'airplay-active' : ''}" onclick="dsmToggleDlnaMenu(event)" title="${_dsmIsDlnaActive() ? 'Wiedergabe läuft auf ' + escapeHtml(_dsmMusic.dlnaDevice.name) : 'Direkt an Samsung QLED (TV) oder Q-Series Soundbar senden'}">
+  const dlnaBtnHtml = `<button id="dsm-mp-dlna-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${_dsmIsDlnaActive() ? 'airplay-active' : ''}" onclick="dsmToggleDlnaMenu(event)" title="${_dsmIsDlnaActive() ? 'Wiedergabe läuft auf ' + escapeHtml(_dsmMusic.dlnaDevice.name) : 'Direkt an TV (QLED, Apple TV) oder Soundbar senden'}">
          <i class="fa-solid ${(_dsmIsDlnaActive() && _dsmMusic.dlnaDevice.kind === 'speaker') ? 'fa-volume-high' : 'fa-tv'} text-[11px]"></i>
-         <span class="dsm-dlna-label">${_dsmIsDlnaActive() ? escapeHtml(_dsmMusic.dlnaDevice.name) : 'TV / Audio'}</span>
-       </button>`
-    : '';
+         <span class="dsm-dlna-label">${_dsmIsDlnaActive() ? escapeHtml(_dsmMusic.dlnaDevice.name) : 'TV'}</span>
+       </button>`;
   _dsmUpdateMediaSession(cleanTitle, folderName, '');
 
   stage.innerHTML = `
@@ -11080,19 +11303,17 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
         <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
       </div>
       <div class="dsm-mp-extras">
-        <div class="dsm-mp-extras-row">
-          ${airplayBtnHtml}
-          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini ${_dsmMusic.autoNext ? 'on' : ''}" onclick="dsmMusicToggleAutoNext()">⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}</button>
-          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini hidden ${_dsmMusic.coverAutoRotate ? 'on' : ''}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover: ${_dsmMusic.coverAutoRotate ? 'An' : 'Aus'}</button>
+        <div class="dsm-mp-extras-group dsm-mp-extras-outputs">
           ${dlnaBtnHtml}
-          ${(isRemoteClient() && 'wakeLock' in navigator)
-            ? `<button id="dsm-mp-wakelock" type="button" class="dsm-mp-mini ${_dsmMusic.keepAwake ? 'on' : ''}" onclick="dsmMusicToggleKeepAwake()" title="Hält das Display während der Musikwiedergabe wach">☀️ Wach: ${_dsmMusic.keepAwake ? 'An' : 'Aus'}</button>`
-            : ''}
-          ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
-            <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
-            <input id="dsm-mp-vol" type="range" min="0" max="100" value="${(_dsmIsDlnaActive() && typeof _dsmMusic.dlnaVol === 'number') ? _dsmMusic.dlnaVol : volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
-          </div>`}
         </div>
+        <div class="dsm-mp-extras-group dsm-mp-extras-modes">
+          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover</button>
+          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmMusic.autoNext ? 'on' : 'off'}" onclick="dsmMusicToggleAutoNext()" title="Automatisch zum nächsten Titel wechseln">⏭ Auto-Weiter</button>
+        </div>
+        ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
+          <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
+          <input id="dsm-mp-vol" type="range" min="0" max="100" value="${(_dsmIsDlnaActive() && typeof _dsmMusic.dlnaVol === 'number') ? _dsmMusic.dlnaVol : volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
+        </div>`}
       </div>
     </div>`;
 
@@ -11295,7 +11516,8 @@ function dsmMusicToggleAutoNext() {
   const b = document.getElementById('dsm-mp-autonext');
   if (b) {
     b.classList.toggle('on', _dsmMusic.autoNext);
-    b.textContent = `⏭ Auto-Weiter: ${_dsmMusic.autoNext ? 'An' : 'Aus'}`;
+    b.classList.toggle('off', !_dsmMusic.autoNext);
+    b.textContent = '⏭ Auto-Weiter';
   }
 }
 
@@ -12085,12 +12307,12 @@ async function dsmLaunchAppleMusicApp() {
 }
 
 // ============================================================================
-// V1.9.78: OFFLINE-MUSIK-MODUS FÜR IPHONE / IPAD (INDEXEDDB + PWA, MAX 10 ALBEN)
+// V2.0.7: OFFLINE-MUSIK-MODUS FÜR IPHONE / IPAD (INDEXEDDB + PWA, MAX 20 ALBEN)
 // ============================================================================
 const _dsmOffline = {
   dbName: 'dsm_offline_music_v1',
   dbVer: 1,
-  maxAlbums: 10,
+  maxAlbums: 20,
   db: null,
   savedIds: new Set(),
   limitGb: (() => {
@@ -12406,15 +12628,22 @@ async function dsmSaveAlbumOffline(folderPath, rawAlbumTitle = '') {
   let savedBytes = 0;
   try {
     await _dsmOfflineDeleteAlbumDb(albumId);
-    // Cover laden (optional)
+    // Cover laden (optional — bei 2-CD-Alben notfalls auch aus CD 1 nachladen)
     let coverBlob = null;
-    try {
-      const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(folderPath), { signal: sig });
-      if (cr && cr.ok && cr.status === 200) {
-        const cb = await cr.blob();
-        if (cb && cb.size > 512) coverBlob = cb;
-      }
-    } catch (_) {}
+    const coverCandidates = [folderPath];
+    const firstTrackDir = localTracks[0] ? _dsmDirOf(localTracks[0]) : '';
+    if (firstTrackDir && firstTrackDir.toLowerCase() !== folderPath.toLowerCase()) {
+      coverCandidates.push(firstTrackDir);
+    }
+    for (const covDir of coverCandidates) {
+      try {
+        const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(covDir), { signal: sig });
+        if (cr && cr.ok && cr.status === 200) {
+          const cb = await cr.blob();
+          if (cb && cb.size > 512) { coverBlob = cb; break; }
+        }
+      } catch (_) {}
+    }
 
     for (let i = 0; i < localTracks.length; i++) {
       if (sig.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -12492,10 +12721,10 @@ async function dsmSaveSelectedAlbumsOffline() {
     return;
   }
 
-  // Ausgewählte Titel sauber nach Album-Ordner gruppieren
+  // Ausgewählte Titel sauber nach Album-Ordner gruppieren (2-CD / Disc-Unterordner als 1 Album zusammenfassen!)
   const groupMap = new Map();
   selAudio.forEach(tr => {
-    const dir = _dsmDirOf(tr);
+    const dir = _dsmAlbumRootDirOf(tr);
     if (!dir) return;
     const id = _dsmOfflineAlbumId(dir);
     if (!groupMap.has(id)) {
@@ -12579,13 +12808,20 @@ async function dsmSaveSelectedAlbumsOffline() {
 
       await _dsmOfflineDeleteAlbumDb(grp.id);
       let coverBlob = null;
-      try {
-        const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(grp.folderPath), { signal: sig });
-        if (cr && cr.ok && cr.status === 200) {
-          const cb = await cr.blob();
-          if (cb && cb.size > 512) coverBlob = cb;
-        }
-      } catch (_) {}
+      const covCandidates = [grp.folderPath];
+      const firstGrpDir = grp.tracks[0] ? _dsmDirOf(grp.tracks[0]) : '';
+      if (firstGrpDir && firstGrpDir.toLowerCase() !== grp.folderPath.toLowerCase()) {
+        covCandidates.push(firstGrpDir);
+      }
+      for (const covDir of covCandidates) {
+        try {
+          const cr = await fetch('/api/folder-cover?path=' + encodeURIComponent(covDir), { signal: sig });
+          if (cr && cr.ok && cr.status === 200) {
+            const cb = await cr.blob();
+            if (cb && cb.size > 512) { coverBlob = cb; break; }
+          }
+        } catch (_) {}
+      }
 
       let grpSavedBytes = 0;
       for (let ti = 0; ti < grp.tracks.length; ti++) {
@@ -12758,10 +12994,15 @@ function _dsmIpoClearResume(albumId) {
   } catch (_) {}
 }
 
+function _dsmOfflineAudioEl() {
+  return document.getElementById('dsm-offline-audio') || _dsmAudioEl();
+}
+
 function _dsmIpoBindAudio() {
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el || _dsmIpo.bound) return el;
   _dsmIpo.bound = true;
+  el.setAttribute('x-webkit-airplay', 'allow');
   el.addEventListener('timeupdate', () => {
     if (_dsmIpo.open) _dsmIpoSyncProgress();
     if (_dsmIpo.album && _dsmIpo.idx >= 0 && !el.paused && _dsmIpo.tracks.length) {
@@ -12769,12 +13010,18 @@ function _dsmIpoBindAudio() {
     }
   });
   el.addEventListener('loadedmetadata', () => { if (_dsmIpo.open) _dsmIpoSyncProgress(); });
-  el.addEventListener('play', () => { if (_dsmIpo.open) { _dsmIpoSyncPlayBtn(); _dsmIpoSyncNowPlayingBanner(); } });
+  el.addEventListener('play', () => {
+    try { document.getElementById('dsm-global-audio')?.pause(); } catch (_) {}
+    if (_dsmIpo.open) { _dsmIpoSyncPlayBtn(); _dsmIpoSyncNowPlayingBanner(); }
+  });
   el.addEventListener('pause', () => {
     if (_dsmIpo.open) { _dsmIpoSyncPlayBtn(); _dsmIpoSyncNowPlayingBanner(); }
     if (_dsmIpo.album && _dsmIpo.idx >= 0) {
       _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, el.currentTime, true);
     }
+  });
+  el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+    _dsmSyncAirplayUi();
   });
   el.addEventListener('ended', () => {
     if (!_dsmIpo.album || !_dsmIpo.tracks.length) return;
@@ -12814,7 +13061,7 @@ function _dsmIpoGetCoverSrc(alb) {
 }
 
 function _dsmIpoIsViewingPlaying() {
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   return Boolean(
     _dsmIpo.viewAlbum &&
     _dsmIpo.album &&
@@ -12860,7 +13107,7 @@ function _dsmIpoRenderHeader(albumTitle, rawSongTitle, isActiveSong) {
 function _dsmIpoSyncNowPlayingBanner() {
   const pill = document.getElementById('dsm-ipo-now-playing-pill');
   const tEl = document.getElementById('dsm-ipo-title');
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   const viewingPlaying = _dsmIpoIsViewingPlaying();
   const isActuallyPlaying = Boolean(viewingPlaying && el && !el.paused && !el.ended);
   if (tEl && _dsmIpo.viewAlbum) {
@@ -12898,7 +13145,7 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
     albums.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
     _dsmIpo.albums = albums;
     const alb = albumId ? (albums.find(a => a.id === albumId) || albums[0]) : albums[0];
-    const _curEl = _dsmAudioEl();
+    const _curEl = _dsmOfflineAudioEl();
 
     // 1) Selbes Album bereits aktiv -> einfach Player wieder öffnen OHNE Unterbrechung
     if (!forceStart && _dsmIpo.album && _dsmIpo.album.id === alb.id && _dsmIpo.tracks.length > 0 && _dsmIpo.idx >= 0 && _curEl && _curEl.src) {
@@ -13008,7 +13255,7 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
 
 async function _dsmIpoStartViewingAlbum(explicitIdx = null) {
   if (!_dsmIpo.viewAlbum || !_dsmIpo.viewTracks || !_dsmIpo.viewTracks.length) return;
-  const _curEl = _dsmAudioEl();
+  const _curEl = _dsmOfflineAudioEl();
   if (_dsmIpo.album && _dsmIpo.idx >= 0 && _dsmIpo.album.id !== _dsmIpo.viewAlbum.id && _curEl) {
     _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, _curEl.currentTime, true);
   }
@@ -13054,7 +13301,7 @@ function _dsmFormatTwoLineOfflineTitle(raw, alb) {
 }
 
 function dsmCloseInPageOfflinePlayer() {
-  const _curEl = _dsmAudioEl();
+  const _curEl = _dsmOfflineAudioEl();
   if (_dsmIpo.album && _dsmIpo.idx >= 0 && _curEl) {
     _dsmIpoSaveResume(_dsmIpo.album.id, _dsmIpo.idx, _curEl.currentTime, true);
   }
@@ -13182,7 +13429,7 @@ function _dsmIpoPlayIndex(idx, autoPlay = true, seekSec = 0) {
 }
 
 function _dsmIpoSyncPlayBtn() {
-  const el = document.getElementById('dsm-global-audio');
+  const el = _dsmOfflineAudioEl();
   const btn = document.getElementById('dsm-ipo-play');
   if (!el || !btn) return;
   const playing = _dsmIpoIsViewingPlaying() && !el.paused && !el.ended;
@@ -13193,7 +13440,7 @@ function _dsmIpoSyncPlayBtn() {
 
 function _dsmIpoSyncProgress() {
   if (!_dsmIpoIsViewingPlaying()) return;
-  const el = document.getElementById('dsm-global-audio');
+  const el = _dsmOfflineAudioEl();
   if (!el) return;
   const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
   const cur = Number.isFinite(el.currentTime) ? el.currentTime : 0;
@@ -13210,7 +13457,7 @@ function _dsmIpoSyncProgress() {
 
 function dsmInPageOfflineTogglePlay() {
   if (!_dsmIpoIsViewingPlaying()) { _dsmIpoStartViewingAlbum(null); return; }
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el) return;
   if (el.paused) el.play().catch(() => {});
   else el.pause();
@@ -13219,7 +13466,7 @@ function dsmInPageOfflineTogglePlay() {
 function dsmInPageOfflineStep(delta, manual) {
   if (manual && !_dsmIpoIsViewingPlaying()) { _dsmIpoStartViewingAlbum(0); return; }
   if (!_dsmIpo.tracks.length) return;
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (manual && delta < 0 && el && el.currentTime > 3) {
     el.currentTime = 0;
     _dsmIpoSyncProgress();
@@ -13267,7 +13514,7 @@ function dsmIpoSeekPreview(v) {
   const num = Number(v);
   if (!Number.isFinite(num)) return;
   _dsmIpo._seekMoved = true;
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
   const sec = Math.max(0, Math.min(el.duration, (num / 1000) * el.duration));
   const curEl = document.getElementById('dsm-ipo-cur');
@@ -13294,7 +13541,7 @@ function dsmIpoSeekCommit(v) {
 
 function dsmInPageOfflineSeek(v) {
   if (!_dsmIpoIsViewingPlaying()) return;
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
   const num = Number(v);
   if (!Number.isFinite(num)) return;
@@ -13310,7 +13557,7 @@ function dsmInPageOfflineSeek(v) {
 }
 
 function dsmInPageOfflineSkip(sec) {
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el || !Number.isFinite(el.duration)) return;
   el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + sec));
   _dsmIpoSyncProgress();
@@ -13339,12 +13586,13 @@ function dsmInPageOfflineToggleAutoNext() {
   const b = document.getElementById('dsm-ipo-autonext');
   if (b) {
     b.classList.toggle('is-on', _dsmIpo.autoNext);
-    b.textContent = '⏭ Auto-Weiter: ' + (_dsmIpo.autoNext ? 'An' : 'Aus');
+    b.classList.toggle('is-off', !_dsmIpo.autoNext);
+    b.textContent = '⏭ Auto-Weiter';
   }
 }
 
 function dsmInPageOfflineShowAirplay() {
-  const el = _dsmAudioEl();
+  const el = _dsmOfflineAudioEl();
   if (!el) return;
   el.setAttribute('x-webkit-airplay', 'allow');
   if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
@@ -13923,7 +14171,7 @@ function dsmStopImageSlideshow(resetBar = false) {
   _dsmVidTvSyncUi();
 }
 
-function dsmToggleImageSlideshow(stayInPlayer = false) {
+function dsmToggleImageSlideshow(stayInPlayer = false, fromTvRemote = false) {
   if (_dsmImgSlideshowRunning) {
     dsmStopImageSlideshow(false);
     return;
@@ -13935,6 +14183,17 @@ function dsmToggleImageSlideshow(stayInPlayer = false) {
   }
   _dsmImgSlideshowRunning = true;
   _dsmPhotoCast.userPaused = false;
+  // Falls Apple TV zuvor per Apple-TV-Fernbedienung pausiert war -> direkt wieder auf Play stellen (Balken verschwindet am TV!)
+  if (!fromTvRemote && _dsmPhotoCast.dlnaDevice && _dsmPhotoCast.dlnaDevice.protocol === 'airplay' && _dsmPhotoCast.tvRemotePaused) {
+    _dsmPhotoCast.tvRemotePaused = false;
+    _dsmPhotoCast.tvGraceUntil = Date.now() + 2000;
+    fetch('/api/dlna/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: _dsmPhotoCast.dlnaDevice.id, action: 'play' }),
+    }).catch(() => {});
+    _dsmSyncPhotoCastUi();
+  }
   const pane = document.getElementById('preview-pane');
   if (pane) {
     pane.classList.add('dsm-slideshow-active');
@@ -14025,17 +14284,8 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
   const secTxt = `${secVal}s`;
   const durTxt = _dsmFmtImgSec(secVal);
   _dsmSetMediaPageTitle(rawImgName, folderName, imgUrl);
-  const supportsAirplay = _dsmPhotoSupportsAirplay();
-  const apActive = Boolean(_dsmPhotoCast.airplayActive);
   const dlnaActive = Boolean(_dsmPhotoCast.dlnaDevice);
-  const airplaySvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><polygon points="12 15 17 21 7 21 12 15" fill="currentColor" stroke="none"/></svg>`;
-  const airplayBtnHtml = supportsAirplay
-    ? `<button id="dsm-img-airplay-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${apActive ? 'airplay-active' : ''}" onclick="dsmPhotoShowAirplay()" title="${apActive ? 'AirPlay aktiv – Gerät wechseln' : 'Über AirPlay auf Apple TV / AirPlay-2-TV wiedergeben'}">
-         ${airplaySvg}
-         <span>AirPlay</span>
-       </button>`
-    : '';
-  const dlnaBtnHtml = `<button id="dsm-img-dlna-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${dlnaActive ? 'airplay-active' : ''}" onclick="dsmOpenPhotoTvMenu(event)" title="${dlnaActive ? 'Läuft auf ' + escapeHtml(_dsmPhotoCast.dlnaDevice.name) : 'Direkt an Samsung QLED / DLNA-TV senden'}">
+  const dlnaBtnHtml = `<button id="dsm-img-dlna-btn" type="button" class="dsm-mp-mini dsm-mp-airplay ${dlnaActive ? 'airplay-active' : ''}" onclick="dsmOpenPhotoTvMenu(event)" title="${dlnaActive ? 'Läuft auf ' + escapeHtml(_dsmPhotoCast.dlnaDevice.name) : 'Foto direkt auf TV (QLED oder Apple TV) anzeigen'}">
        <i class="fa-solid fa-tv text-[11px]"></i>
        <span class="dsm-dlna-label">${dlnaActive ? escapeHtml(_dsmPhotoCast.dlnaDevice.name) : 'TV'}</span>
      </button>`;
@@ -14046,7 +14296,6 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
         <button id="dsm-img-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
       </div>
       <div id="dsm-img-stage" class="dsm-img-stage">
-        <div id="dsm-img-tv-banner" class="dsm-img-tv-banner hidden" onclick="event.stopPropagation()"></div>
         <button type="button" class="dsm-side-arrow left" onclick="event.stopPropagation(); dsmStepPreview(-1);" title="Vorheriges Bild"><i class="fa-solid fa-chevron-left"></i></button>
         <button type="button" class="dsm-side-arrow right" onclick="event.stopPropagation(); dsmStepPreview(1);" title="Nächstes Bild"><i class="fa-solid fa-chevron-right"></i></button>
         <img id="dsm-img-target" class="dsm-img-target" style="opacity:0;" src="${imgUrl}" alt="${escapeHtml((fileObj && fileObj.name) || '')}">
@@ -14082,11 +14331,11 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
         </div>
         <div class="dsm-mp-extras">
           <div class="dsm-mp-extras-row">
-            ${airplayBtnHtml}
-            <button id="dsm-img-autonext-btn" type="button" class="dsm-mp-mini ${_dsmImgSlideshowRunning ? 'on' : ''}" onclick="dsmToggleImageSlideshow(true)">⏭ Auto-Weiter: ${_dsmImgSlideshowRunning ? 'An' : 'Aus'}</button>
+            <button id="dsm-img-autonext-btn" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmImgSlideshowRunning ? 'on' : 'off'}" onclick="dsmToggleImageSlideshow(true)">⏭ Auto-Weiter</button>
             ${dlnaBtnHtml}
           </div>
         </div>
+        <div id="dsm-img-tv-banner" class="dsm-img-tv-banner hidden" onclick="event.stopPropagation()"></div>
       </div>
     </div>`;
 
@@ -14109,9 +14358,16 @@ async function dsmRenderImagePreview(stage, path, fileObj, reqSeq, badgeEl, allo
 // ============================================================================
 const _dsmPhotoCast = {
   playlist: [],          // Aktive Foto-Playlist aus Ordner-/Mehrfachauswahl (identisch zu _dsmMusic.playlist)
-  dlnaDevice: null,      // { id, name }
+  dlnaDevice: null,      // { id, name, protocol }
   dlnaPath: '',
   dlnaRot: 0,
+  dlnaBusy: false,
+  dlnaPending: null,
+  tvPollTimer: 0,
+  tvLastState: '',
+  tvSawPlaying: false,
+  tvRemotePaused: false,
+  tvGraceUntil: 0,
   airplayActive: false,
   airplayMode: 'single', // 'single' | 'slideshow'
   airplayPath: '',
@@ -14231,6 +14487,7 @@ function _dsmSyncPhotoCastUi() {
   }
   if (ssApBtn) ssApBtn.classList.toggle('is-tv-active', apActive);
   if (ssTvBtn) ssTvBtn.classList.toggle('is-tv-active', dlnaActive);
+  if (typeof _dsmSyncMiniPlayer === 'function') _dsmSyncMiniPlayer();
 
   const banner = document.getElementById('dsm-img-tv-banner');
   if (!banner) return;
@@ -14241,14 +14498,15 @@ function _dsmSyncPhotoCastUi() {
   }
   if (_dsmPhotoCast.dlnaDevice) {
     const zTag = _dsmPhotoCast.lastSentCrop ? ' · Zoom' : '';
+    const pTag = _dsmPhotoCast.tvRemotePaused ? ' · ⏸️ Pausiert' : '';
     banner.innerHTML = `
       <span class="dsm-ptv-dot"></span>
-      <span class="truncate max-w-[180px] sm:max-w-[260px]">📺 ${escapeHtml(_dsmPhotoCast.dlnaDevice.name + zTag)}</span>
+      <span class="truncate max-w-[180px] sm:max-w-[260px]">📺 ${escapeHtml(_dsmPhotoCast.dlnaDevice.name + zTag + pTag)}</span>
       <button type="button" class="dsm-ptv-stop" onclick="dsmStopPhotoCast(false)" title="TV-Übertragung beenden">Beenden</button>`;
   } else {
     const lbl = _dsmPhotoCast.airplayMode === 'slideshow'
-      ? `AirPlay Diashow (${_dsmPhotoCast.airplayCount} Bilder)`
-      : (_dsmPhotoCast.lastSentCrop ? 'AirPlay Foto · Zoom' : 'AirPlay Foto aktiv');
+      ? `AirPlay Diashow (${_dsmPhotoCast.airplayCount})`
+      : (_dsmPhotoCast.lastSentCrop ? 'AirPlay · Zoom' : 'AirPlay aktiv');
     banner.innerHTML = `
       <span class="dsm-ptv-dot"></span>
       <span class="truncate max-w-[180px] sm:max-w-[240px]">${escapeHtml(lbl)}</span>
@@ -14269,7 +14527,7 @@ function _dsmOnPhotoPreviewChanged(path, allowCloud = false) {
   if (_dsmPhotoCast.dlnaDevice && path !== _dsmPhotoCast.dlnaPath) {
     _dsmPushPhotoToDlna(path, allowCloud, 0, true, '');
   }
-  if (_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'single' && path !== _dsmPhotoCast.airplayPath) {
+  if (_dsmPhotoCast.airplayActive && path !== _dsmPhotoCast.airplayPath) {
     _dsmLoadSingleAirplayPhoto(path, allowCloud, 0, false, '');
   }
 }
@@ -14313,15 +14571,99 @@ function _dsmSchedulePhotoCastZoomSync(spec, immediate = false) {
   if (immediate) {
     runSync();
   } else {
-    _dsmPhotoCast.zoomSyncTimer = setTimeout(runSync, 320);
+    _dsmPhotoCast.zoomSyncTimer = setTimeout(runSync, 100);
   }
+}
+
+function _dsmStopPhotoTvPoll() {
+  if (_dsmPhotoCast.tvPollTimer) {
+    clearInterval(_dsmPhotoCast.tvPollTimer);
+    _dsmPhotoCast.tvPollTimer = 0;
+  }
+}
+
+function _dsmStartPhotoTvPoll() {
+  _dsmStopPhotoTvPoll();
+  if (!_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.dlnaDevice.protocol !== 'airplay') return;
+  _dsmPhotoCast.tvPollTimer = setInterval(async () => {
+    const dev = _dsmPhotoCast.dlnaDevice;
+    if (!dev || dev.protocol !== 'airplay') { _dsmStopPhotoTvPoll(); return; }
+    try {
+      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(dev.id));
+      if (!r || !r.ok) return;
+      const d = await r.json();
+      if (!d || !d.ok || !_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.dlnaDevice.id !== dev.id) return;
+      const st = d.state || 'STOPPED';
+      if (st === 'PLAYING') _dsmPhotoCast.tvSawPlaying = true;
+      if (st === 'TRANSITIONING') {
+        // Kurzes Zwischen-Laden (z. B. beim Play-Start oder Bildwechsel) ignorieren,
+        // damit tvRemotePaused niemals verschluckt wird!
+        return;
+      }
+      if (Date.now() < _dsmPhotoCast.tvGraceUntil) {
+        _dsmPhotoCast.tvLastState = st;
+        return;
+      }
+      // Pause auf der Apple-TV-Fernbedienung gedrückt -> App-Diashow ebenfalls pausieren!
+      if (st === 'PAUSED_PLAYBACK' && !_dsmPhotoCast.tvRemotePaused) {
+        _dsmPhotoCast.tvRemotePaused = true;
+        if (_dsmImgSlideshowRunning) dsmStopImageSlideshow(false);
+        _dsmSyncPhotoCastUi();
+        showToast(`⏸️ Auf ${dev.name} pausiert`, 'info');
+      } else if (st === 'PLAYING' && _dsmPhotoCast.tvRemotePaused) {
+        // Play auf der Apple-TV-Fernbedienung gedrückt -> App-Diashow ebenfalls fortsetzen!
+        _dsmPhotoCast.tvRemotePaused = false;
+        _dsmSyncPhotoCastUi();
+        const imgs = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+        if (!_dsmImgSlideshowRunning && imgs.length >= 2) {
+          dsmToggleImageSlideshow(true, true);
+        }
+        showToast(`▶️ Auf ${dev.name} fortgesetzt`, 'info');
+      } else if (st === 'STOPPED' && _dsmPhotoCast.tvSawPlaying) {
+        // Auf Apple TV mit Menü/Zurück beendet -> App sauber trennen
+        _dsmStopPhotoTvPoll();
+        if (_dsmImgSlideshowRunning) dsmStopImageSlideshow(false);
+        _dsmPhotoCast.dlnaDevice = null;
+        _dsmPhotoCast.dlnaPath = '';
+        _dsmPhotoCast.tvRemotePaused = false;
+        _dsmSyncPhotoCastUi();
+        showToast(`📺 Wiedergabe auf ${dev.name} beendet`, 'info');
+        return;
+      }
+      _dsmPhotoCast.tvLastState = st;
+    } catch (_) {}
+  }, 1000);
 }
 
 async function _dsmPushPhotoToDlna(path, allowCloud = false, rot = 0, skipStop = true, crop = '') {
   if (!_dsmPhotoCast.dlnaDevice || !path) return false;
+  // Latest-Wins-Coalescing: läuft bereits ein Zoom-/Bild-Transfer, nur den allerneuesten Ausschnitt merken
+  // statt veraltete Zwischenstufen hintereinander aufzustauen!
+  if (_dsmPhotoCast.dlnaBusy && skipStop) {
+    _dsmPhotoCast.dlnaPending = { path, allowCloud: Boolean(allowCloud), rot: Number(rot || 0) % 360, skipStop: true, crop: crop || '' };
+    return true;
+  }
+  _dsmPhotoCast.dlnaBusy = true;
   const dev = _dsmPhotoCast.dlnaDevice;
   _dsmPhotoCast.dlnaPath = path;
   _dsmPhotoCast.dlnaRot = Number(rot || 0) % 360;
+  _dsmPhotoCast.tvRemotePaused = false;
+  _dsmPhotoCast.tvGraceUntil = Date.now() + 2600;
+  // Nächstes Bild für sofortiges RAM-Vorladen am PC ermitteln (Null-Ladekreis & Null-Schwarzbild auf Apple TV & QLED!)
+  let nextPath = '';
+  let nextAllowCloud = Boolean(allowCloud);
+  if (!crop) {
+    const imgs = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
+    const idx = imgs.findIndex(f => f && f.path === path);
+    if (idx >= 0 && imgs.length > 1) {
+      const nxt = imgs[(idx + 1) % imgs.length];
+      if (nxt && nxt.path && nxt.path !== path && (!nxt.is_cloud_placeholder || allowCloud)) {
+        nextPath = nxt.path;
+        nextAllowCloud = Boolean(allowCloud);
+      }
+    }
+  }
+  let okRes = false;
   try {
     const r = await fetch('/api/dlna/play', {
       method: 'POST',
@@ -14333,35 +14675,65 @@ async function _dsmPushPhotoToDlna(path, allowCloud = false, rot = 0, skipStop =
         rotate_deg: _dsmPhotoCast.dlnaRot,
         crop: crop || '',
         skip_stop: Boolean(skipStop),
+        next_path: nextPath,
+        next_allow_cloud: nextAllowCloud,
       }),
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d && d.pairing_required) {
+      _dsmStopPhotoTvPoll();
+      _dsmPhotoCast.dlnaDevice = null;
+      _dsmPhotoCast.dlnaPath = '';
+      _dsmPhotoCast.dlnaPending = null;
+      _dsmSyncPhotoCastUi();
+      dsmOpenAtvPairModal(dev.id, dev.name, () => dsmStartPhotoOnDlna(dev.id, dev.name, false, dev.protocol || 'airplay'));
+      return false;
+    }
     if (!r.ok || !d.ok) {
       if (!skipStop) showToast('📺 Foto auf TV fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
       return false;
     }
+    _dsmPhotoCast.tvLastState = 'PLAYING';
+    _dsmPhotoCast.tvSawPlaying = true;
     _dsmSyncPhotoCastUi();
+    okRes = true;
     return true;
   } catch (_) {
     if (!skipStop) showToast('📺 TV-Verbindungsfehler', 'error');
     return false;
+  } finally {
+    _dsmPhotoCast.dlnaBusy = false;
+    const pend = _dsmPhotoCast.dlnaPending;
+    _dsmPhotoCast.dlnaPending = null;
+    if (pend && _dsmPhotoCast.dlnaDevice) {
+      _dsmPushPhotoToDlna(pend.path, pend.allowCloud, pend.rot, pend.skipStop, pend.crop);
+    }
   }
 }
 
-async function dsmStartPhotoOnDlna(deviceId, deviceName) {
+async function dsmStartPhotoOnDlna(deviceId, deviceName, needsPairing = false, protocol = 'dlna') {
   const m = document.getElementById('dsm-photo-tv-menu');
   if (m) m.remove();
   if (!_dsmPhotoCast.curPath) return;
+  if (needsPairing) {
+    dsmOpenAtvPairModal(deviceId, deviceName, () => dsmStartPhotoOnDlna(deviceId, deviceName, false, protocol));
+    return;
+  }
   // Falls AirPlay vorher aktiv war, sauber beenden
   if (_dsmPhotoCast.airplayActive) dsmStopPhotoAirplay(true);
   const im = document.getElementById('dsm-img-target');
   const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
-  _dsmPhotoCast.dlnaDevice = { id: deviceId, name: deviceName };
+  _dsmPhotoCast.dlnaDevice = { id: deviceId, name: deviceName, protocol: protocol || 'dlna' };
+  _dsmPhotoCast.tvLastState = '';
+  _dsmPhotoCast.tvSawPlaying = false;
+  _dsmPhotoCast.tvRemotePaused = false;
   showToast(`📺 Zeige Foto auf ${deviceName}…`, 'info');
   const ok = await _dsmPushPhotoToDlna(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot, false);
   if (ok) {
-    showToast(`📺 Foto läuft live auf ${deviceName} (Blättern & Diashow werden automatisch übertragen)`, 'success');
+    _dsmStartPhotoTvPoll();
+    showToast(`📺 Foto läuft live auf ${deviceName} (Blättern, Zoom & Ordnerwechsel bleiben verbunden)`, 'success');
   } else {
+    _dsmStopPhotoTvPoll();
     _dsmPhotoCast.dlnaDevice = null;
     _dsmPhotoCast.dlnaPath = '';
     _dsmSyncPhotoCastUi();
@@ -14386,7 +14758,7 @@ function _dsmLoadSingleAirplayPhoto(path, allowCloud = false, rot = 0, openPicke
   _dsmPhotoCast.airplayDur = durSec;
   _dsmPhotoCast.airplayCrop = crop || '';
   _dsmPhotoCast.airplayUrl = url;
-  _dsmPhotoCast.reloadingUntil = Date.now() + 2500;
+  _dsmPhotoCast.reloadingUntil = Date.now() + 4500;
   _dsmPhotoCast.userPaused = false;
   // Im Diashow-Betrieb loop=false, damit `ended` exakt am Ende des 3/5/10/15s-Balkens weiterschaltet!
   // Im Standbild-/Pause-/Zoom-Modus friert `timeupdate` das Bild nach dem Rendern am TV ein (kein AirPlay-Abbruch!).
@@ -14400,16 +14772,6 @@ function _dsmLoadSingleAirplayPhoto(path, allowCloud = false, rot = 0, openPicke
   if (openPickerNow && typeof el.webkitShowPlaybackTargetPicker === 'function') {
     try { el.webkitShowPlaybackTargetPicker(); } catch (_) {}
   }
-}
-
-function dsmPhotoShowAirplay() {
-  // Direkt-AirPlay exakt wie bei Audio (dsmMusicShowAirplay): 1 Klick öffnet sofort Apple-AirPlay-Auswahl!
-  if (!_dsmPhotoCast.curPath) return;
-  if (_dsmPhotoCast.airplayActive) {
-    dsmPhotoOpenAirplayPicker();
-    return;
-  }
-  dsmStartPhotoAirplay('single');
 }
 
 function dsmPhotoOpenAirplayPicker() {
@@ -14521,9 +14883,14 @@ function dsmStopPhotoAirplay(silent = false) {
 }
 
 async function dsmStopPhotoDlna(silent = false) {
+  _dsmStopPhotoTvPoll();
   const dev = _dsmPhotoCast.dlnaDevice;
   _dsmPhotoCast.dlnaDevice = null;
   _dsmPhotoCast.dlnaPath = '';
+  _dsmPhotoCast.dlnaPending = null;
+  _dsmPhotoCast.tvLastState = '';
+  _dsmPhotoCast.tvSawPlaying = false;
+  _dsmPhotoCast.tvRemotePaused = false;
   _dsmSyncPhotoCastUi();
   if (dev) {
     try {
@@ -14551,6 +14918,113 @@ function dsmOpenHttpForPhotoAirplay() {
   window.location.href = `http://${host}:5005/`;
 }
 
+// ============================================================================
+// V2.0.12: EINMALIGE 4-STELLIGE APPLE-TV-KOPPLUNG (FÜR BILDER, VIDEOS & MUSIK)
+// ============================================================================
+const _dsmAtvPair = { deviceId: '', deviceName: '', onSuccess: null, busy: false };
+
+async function dsmOpenAtvPairModal(deviceId, deviceName, onSuccess = null) {
+  const modal = document.getElementById('modal-atv-pair');
+  if (!modal) return;
+  _dsmAtvPair.deviceId = deviceId;
+  _dsmAtvPair.deviceName = deviceName || 'Apple TV';
+  _dsmAtvPair.onSuccess = typeof onSuccess === 'function' ? onSuccess : null;
+  _dsmAtvPair.busy = false;
+
+  const titleEl = document.getElementById('atv-pair-title');
+  const statusEl = document.getElementById('atv-pair-status');
+  const errEl = document.getElementById('atv-pair-error');
+  const inp = document.getElementById('atv-pair-pin-input');
+  const subBtn = document.getElementById('btn-atv-pair-submit');
+  if (titleEl) titleEl.textContent = `${_dsmAtvPair.deviceName} koppeln`;
+  if (statusEl) statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-blue-400"></i>Starte Kopplung mit <strong>${escapeHtml(_dsmAtvPair.deviceName)}</strong>…`;
+  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+  if (inp) { inp.value = ''; inp.disabled = true; }
+  if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Verbinden'; }
+  modal.classList.remove('hidden');
+
+  try {
+    const r = await fetch('/api/airplay/pair/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: deviceId }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      if (statusEl) statusEl.textContent = 'Kopplung konnte nicht gestartet werden.';
+      if (errEl) { errEl.textContent = d.error || 'Apple TV nicht erreichbar (eingeschaltet & im selben WLAN?)'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (statusEl) {
+      statusEl.innerHTML = `Auf <strong>${escapeHtml(_dsmAtvPair.deviceName)}</strong> erscheint jetzt ein <strong>4-stelliger Code</strong>. Einmalig hier eingeben:`;
+    }
+    if (inp) { inp.disabled = false; inp.focus(); }
+    if (subBtn) subBtn.disabled = false;
+  } catch (_) {
+    if (errEl) { errEl.textContent = 'Verbindungsfehler zum PC.'; errEl.classList.remove('hidden'); }
+  }
+}
+
+function dsmCloseAtvPairModal(cancelRemote = true) {
+  const modal = document.getElementById('modal-atv-pair');
+  if (modal) modal.classList.add('hidden');
+  const devId = _dsmAtvPair.deviceId;
+  _dsmAtvPair.deviceId = '';
+  _dsmAtvPair.onSuccess = null;
+  _dsmAtvPair.busy = false;
+  if (cancelRemote && devId) {
+    fetch('/api/airplay/pair/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: devId }),
+    }).catch(() => {});
+  }
+}
+
+async function dsmSubmitAtvPairPin() {
+  if (_dsmAtvPair.busy || !_dsmAtvPair.deviceId) return;
+  const inp = document.getElementById('atv-pair-pin-input');
+  const errEl = document.getElementById('atv-pair-error');
+  const subBtn = document.getElementById('btn-atv-pair-submit');
+  const pin = ((inp && inp.value) || '').replace(/\D+/g, '');
+  if (pin.length < 4) {
+    if (errEl) { errEl.textContent = 'Bitte den 4-stelligen Code vom Fernseher eingeben.'; errEl.classList.remove('hidden'); }
+    if (inp) inp.focus();
+    return;
+  }
+  _dsmAtvPair.busy = true;
+  if (errEl) errEl.classList.add('hidden');
+  if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Prüfe…'; }
+  try {
+    const r = await fetch('/api/airplay/pair/finish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: _dsmAtvPair.deviceId, pin }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      _dsmAtvPair.busy = false;
+      if (subBtn) { subBtn.disabled = false; subBtn.textContent = 'Verbinden'; }
+      if (errEl) { errEl.textContent = d.error || 'Code nicht akzeptiert – bitte erneut auf Apple TV tippen.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    const cb = _dsmAtvPair.onSuccess;
+    const name = _dsmAtvPair.deviceName;
+    dsmCloseAtvPairModal(false);
+    showToast(`✅ ${name} dauerhaft gekoppelt!`, 'success');
+    if (typeof cb === 'function') cb();
+  } catch (_) {
+    _dsmAtvPair.busy = false;
+    if (subBtn) { subBtn.disabled = false; subBtn.textContent = 'Verbinden'; }
+    if (errEl) { errEl.textContent = 'Verbindungsfehler zum PC.'; errEl.classList.remove('hidden'); }
+  }
+}
+
+function dsmRetryAtvPair() {
+  if (!_dsmAtvPair.deviceId) return;
+  dsmOpenAtvPairModal(_dsmAtvPair.deviceId, _dsmAtvPair.deviceName, _dsmAtvPair.onSuccess);
+}
+
 async function dsmOpenPhotoTvMenu(ev) {
   if (ev) ev.stopPropagation();
   const existing = document.getElementById('dsm-photo-tv-menu');
@@ -14558,67 +15032,33 @@ async function dsmOpenPhotoTvMenu(ev) {
   const btn = (ev && ev.currentTarget) || document.getElementById('dsm-img-dlna-btn') || document.getElementById('dsm-ss-tv-btn');
   if (!btn) return;
 
-  // Aktuelles Foto bereits im Hintergrund für AirPlay vorbauen (sofort fertig bei Klick!)
-  if (_dsmPhotoCast.curPath && _dsmPhotoSupportsAirplay()) {
-    const im = document.getElementById('dsm-img-target');
-    const rot = Number(im && im.dataset && im.dataset.rotation ? im.dataset.rotation : 0) % 360;
-    _dsmPrewarmAirplayPhoto(_dsmPhotoCast.curPath, _dsmPhotoCast.curAllowCloud, rot);
-  }
-
-  const supportsAirplay = _dsmPhotoSupportsAirplay();
-  let pool = (typeof _dsmGetSlideshowPool === 'function') ? _dsmGetSlideshowPool() : [];
-  if (pool.length < 2 && Array.isArray(state.currentFiles)) {
-    pool = state.currentFiles.filter(f => typeof _dsmIsImageFile === 'function' && _dsmIsImageFile(f));
-  }
-  const sec = Math.max(2, Math.min(30, Math.round((_dsmImgSlideshowIntervalMs || 5000) / 1000)));
-  const isHttpsLan = window.location.protocol === 'https:' && isRemoteClient();
-
-  // TV-Menü zeigt DLNA-TVs (kein doppeltes AirPlay — AirPlay hat seinen eigenen Direkt-Button wie bei Audio!)
-  const slideCount = Math.min(pool.length, 60);
-  const httpsHintHtml = (supportsAirplay && isHttpsLan)
-    ? `<div class="dsm-dlna-hint">
-         <span>DLNA unten geht direkt über HTTPS. Für Apple-TV-AirPlay bitte HTTP (:5005) nutzen.</span>
-         <button type="button" onclick="dsmOpenHttpForPhotoAirplay()">In HTTP öffnen</button>
-       </div>`
-    : '';
-  const standbySlideHtml = (supportsAirplay && slideCount >= 2)
-    ? `<div class="dsm-dlna-section-lbl">Diashow-Stream (Standby-fähig)</div>
-       <button type="button" class="dsm-dlna-item ${_dsmPhotoCast.airplayActive && _dsmPhotoCast.airplayMode === 'slideshow' ? 'is-active' : ''}" onclick="dsmStartPhotoAirplay('slideshow')">
-         <i class="fa-solid fa-film text-sky-400"></i>
-         <div class="dsm-dlna-item-txt">
-           <div class="dsm-dlna-item-name">Ordner-Diashow (${slideCount} Bilder · ${sec}s)</div>
-           <div class="dsm-dlna-item-sub">Läuft per AirPlay auch bei gesperrtem Bildschirm</div>
-         </div>
-       </button>`
-    : '';
-
   const menu = document.createElement('div');
   menu.id = 'dsm-photo-tv-menu';
   menu.className = 'dsm-dlna-popover';
   menu.onclick = (e) => e.stopPropagation();
   menu.innerHTML = `
     <div class="dsm-dlna-hdr">
-      <span>📺 Foto auf TV anzeigen</span>
-      <button type="button" onclick="dsmRefreshPhotoTvList(true)" title="TVs neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button>
+      <span aria-hidden="true"></span>
+      <span class="dsm-dlna-hdr-title">📺 Foto auf TV anzeigen</span>
+      <button type="button" onclick="dsmRefreshPhotoTvList(true)" title="TVs &amp; Apple TV neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button>
     </div>
     <div class="dsm-dlna-list">
-      ${httpsHintHtml}
-      <div class="dsm-dlna-section-lbl">Direkt auf TV (DLNA)</div>
-      <div id="dsm-photo-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div></div>
-      ${standbySlideHtml}
+      <div id="dsm-photo-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs &amp; Apple TV…</div></div>
       ${(_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.airplayActive)
-        ? `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopPhotoCast(false)"><i class="fa-solid fa-plug-circle-xmark"></i><span>Übertragung beenden</span></button>`
+        ? `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopPhotoCast(false)"><i class="fa-solid fa-plug-circle-xmark"></i><span>TV-Übertragung beenden</span></button>`
         : ''}
     </div>`;
   document.body.appendChild(menu);
 
   const rect = btn.getBoundingClientRect();
-  const popW = Math.min(300, window.innerWidth - 20);
+  const popW = Math.min(312, window.innerWidth - 20);
   menu.style.position = 'fixed';
   menu.style.zIndex = '9995';
   menu.style.width = popW + 'px';
-  menu.style.left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.right - popW)) + 'px';
-  if (rect.top > 300) {
+  menu.style.left = (window.innerWidth <= 640
+    ? Math.round((window.innerWidth - popW) / 2)
+    : Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left + rect.width / 2 - popW / 2))) + 'px';
+  if (rect.top > 260) {
     menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
   } else {
     menu.style.top = (rect.bottom + 8) + 'px';
@@ -14637,35 +15077,41 @@ async function dsmOpenPhotoTvMenu(ev) {
 async function dsmRefreshPhotoTvList(force = true) {
   const listEl = document.getElementById('dsm-photo-dlna-list');
   if (listEl && force) {
-    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div>';
+    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs &amp; Apple TV…</div>';
   }
   let tvs = [];
   try {
     let r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
     let d = await r.json();
-    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast' && dev.kind !== 'speaker');
     if (!tvs.length && !force) {
       r = await fetch('/api/dlna/devices?refresh=1');
       d = await r.json();
-      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast' && dev.kind !== 'speaker');
     }
   } catch (_) {
     tvs = [];
   }
   if (!listEl) return;
   if (!tvs.length) {
-    listEl.innerHTML = '<div class="dsm-dlna-empty">Kein DLNA-TV gefunden.<br>TV eingeschaltet &amp; im selben WLAN?</div>';
+    listEl.innerHTML = '<div class="dsm-dlna-empty">Kein TV / Apple TV gefunden.<br>Gerät eingeschaltet &amp; im selben WLAN?</div>';
     return;
   }
   listEl.innerHTML = tvs.map(dev => {
     const isCur = Boolean(_dsmPhotoCast.dlnaDevice && _dsmPhotoCast.dlnaDevice.id === dev.id);
-    return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartPhotoOnDlna('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')">
-      <i class="fa-solid fa-tv"></i>
+    const isAtv = dev.protocol === 'airplay';
+    const iconHtml = isAtv ? '<i class="fa-brands fa-apple"></i>' : '<i class="fa-solid fa-tv"></i>';
+    const subTag = isAtv ? 'Apple TV' : 'TV Direkt';
+    const rightBadge = isCur
+      ? '<i class="fa-solid fa-check text-blue-500"></i>'
+      : (dev.needs_pairing ? '<span class="dsm-dlna-pin-badge">PIN koppeln</span>' : '');
+    return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartPhotoOnDlna('${escapeJs(dev.id)}', '${escapeJs(dev.name)}', ${dev.needs_pairing ? 'true' : 'false'}, '${escapeJs(dev.protocol || 'dlna')}')">
+      ${iconHtml}
       <div class="dsm-dlna-item-txt">
         <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
-        <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · 4K Foto-DLNA</div>
+        <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${subTag}</div>
       </div>
-      ${isCur ? '<i class="fa-solid fa-check text-blue-500"></i>' : ''}
+      ${rightBadge}
     </button>`;
   }).join('');
 }
@@ -14733,7 +15179,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posX = (stage.clientWidth - effW * scale) / 2;
     posY = (stage.clientHeight - effH * scale) / 2;
     apply(false);
-    if (!silentTv) notifyTvZoom(false);
+    if (!silentTv) notifyTvZoom(true);
   };
   const rotateBy = (delta = 90) => {
     rotation = (rotation + delta + 360) % 360;
@@ -14755,7 +15201,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     posX = (stage.clientWidth - effW) / 2;
     posY = (stage.clientHeight - effH) / 2;
     apply(true);
-    notifyTvZoom(false);
+    notifyTvZoom(true);
   };
   const onWheel = (e) => {
     e.preventDefault();
@@ -14786,7 +15232,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     if (!dragging) return;
     dragging = false;
     stage.style.cursor = 'grab';
-    notifyTvZoom(false);
+    notifyTvZoom(true);
   };
   // 2-Finger-Pinch-Zoom + 1-Finger-Verschieben für Bilder auf iPhone / iPad!
   stage.style.touchAction = 'none';
@@ -14851,7 +15297,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
     }
     if (e.touches.length === 0) {
       if (tWasPinch) {
-        notifyTvZoom(false);
+        notifyTvZoom(true);
       } else if (tMode === 'pan' && tMoved < 10) {
         const now = Date.now();
         if (now - tLastTap < 290) {
@@ -14870,7 +15316,7 @@ function _dsmBindImageZoom(stage, img, pctEl, pillEl) {
           if (typeof dsmStepPreview === 'function') dsmStepPreview(dx < 0 ? 1 : -1);
           if (typeof _dsmPokeSlideshowHud === 'function') _dsmPokeSlideshowHud(false);
         } else {
-          notifyTvZoom(false);
+          notifyTvZoom(true);
         }
       }
       tMode = '';
@@ -14988,20 +15434,6 @@ function dsmStartVideoPlaylistPlayback(folderPath = '') {
   return true;
 }
 
-function dsmVideoShowAirplay() {
-  const vid = document.getElementById('dsm-preview-video');
-  if (!vid) return;
-  if (window.location.protocol === 'https:' && isRemoteClient()) {
-    const httpHost = window.location.hostname || 'PC-IP';
-    showToast(`Hinweis: Für AirPlay auf Apple TV / QLED bitte über HTTP (http://${httpHost}:5005) öffnen – oder direkt „TV“ (DLNA) nutzen.`, 'info');
-  }
-  if (typeof vid.webkitShowPlaybackTargetPicker === 'function') {
-    try { vid.webkitShowPlaybackTargetPicker(); } catch (_) {
-      showToast('AirPlay konnte nicht geöffnet werden – bitte über das iOS-Kontrollzentrum wählen.', 'info');
-    }
-  }
-}
-
 function dsmToggleVideoAutoNext() {
   _dsmVidTv.autoNext = !_dsmVidTv.autoNext;
   _dsmVidTvSyncUi();
@@ -15054,12 +15486,12 @@ function _dsmVidTvSyncUi() {
   const barAutoBtn = document.getElementById('dsm-vid-bar-autonext');
   if (barAutoBtn) {
     barAutoBtn.classList.toggle('is-auto-on', Boolean(_dsmVidTv.autoNext));
-    barAutoBtn.textContent = `⏭ Auto: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}`;
+    barAutoBtn.textContent = '⏭ Auto-Weiter';
   }
   const tvAutoBtn = document.getElementById('dsm-vid-tv-autonext');
   if (tvAutoBtn) {
     tvAutoBtn.classList.toggle('is-auto-on', Boolean(_dsmVidTv.autoNext));
-    tvAutoBtn.textContent = `⏭ Auto-Weiter: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}`;
+    tvAutoBtn.textContent = '⏭ Auto-Weiter';
   }
 
   if (btn) {
@@ -15135,16 +15567,18 @@ async function dsmToggleVideoTvMenu(ev) {
   menu.id = 'dsm-vid-tv-menu';
   menu.className = 'dsm-dlna-popover';
   menu.onclick = (e) => e.stopPropagation();
-  menu.innerHTML = `<div class="dsm-dlna-hdr"><span>📺 Video auf TV abspielen</span><button type="button" onclick="dsmRefreshVideoTvList(true)" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div>
-    <div id="dsm-vid-tv-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div></div>`;
+  menu.innerHTML = `<div class="dsm-dlna-hdr"><span aria-hidden="true"></span><span class="dsm-dlna-hdr-title">📺 Video auf TV abspielen</span><button type="button" onclick="dsmRefreshVideoTvList(true)" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div>
+    <div id="dsm-vid-tv-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs &amp; Apple TV…</div></div>`;
   document.body.appendChild(menu);
 
   const rect = btn.getBoundingClientRect();
-  const popW = 280;
+  const popW = Math.min(312, window.innerWidth - 20);
   menu.style.position = 'fixed';
   menu.style.zIndex = '9990';
   menu.style.width = popW + 'px';
-  menu.style.left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.right - popW)) + 'px';
+  menu.style.left = (window.innerWidth <= 640
+    ? Math.round((window.innerWidth - popW) / 2)
+    : Math.max(10, Math.min(window.innerWidth - popW - 10, rect.right - popW))) + 'px';
   if (rect.top > 220) {
     menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
   } else {
@@ -15164,17 +15598,17 @@ async function dsmToggleVideoTvMenu(ev) {
 async function dsmRefreshVideoTvList(force = true) {
   const listEl = document.getElementById('dsm-vid-tv-list');
   if (listEl && force) {
-    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs…</div>';
+    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche TVs &amp; Apple TV…</div>';
   }
   let tvs = [];
   try {
     let r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
     let d = await r.json();
-    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+    tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast' && dev.kind !== 'speaker');
     if (!tvs.length && !force) {
       r = await fetch('/api/dlna/devices?refresh=1');
       d = await r.json();
-      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast');
+      tvs = ((d && d.devices) || []).filter(dev => dev.protocol !== 'cast' && dev.kind !== 'speaker');
     }
   } catch (_) {
     tvs = [];
@@ -15182,31 +15616,41 @@ async function dsmRefreshVideoTvList(force = true) {
   if (!listEl) return;
   let html = '';
   if (!tvs.length) {
-    html = '<div class="dsm-dlna-empty">Kein DLNA-TV gefunden.<br>TV eingeschaltet &amp; im selben WLAN?</div>';
+    html = '<div class="dsm-dlna-empty">Kein TV / Apple TV gefunden.<br>Gerät eingeschaltet &amp; im selben WLAN?</div>';
   } else {
     html = tvs.map(dev => {
       const isCur = _dsmVidTv.device && _dsmVidTv.device.id === dev.id && _dsmVidTv.path === _dsmLiveVideoState.path;
-      return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartVideoOnTv('${escapeJs(dev.id)}', '${escapeJs(dev.name)}')">
-        <i class="fa-solid fa-tv"></i>
+      const isAtv = dev.protocol === 'airplay';
+      const iconHtml = isAtv ? '<i class="fa-brands fa-apple"></i>' : '<i class="fa-solid fa-tv"></i>';
+      const subTag = isAtv ? 'Apple TV' : 'TV Direkt';
+      const rightBadge = isCur
+        ? '<i class="fa-solid fa-check text-blue-500"></i>'
+        : (dev.needs_pairing ? '<span class="dsm-dlna-pin-badge">PIN koppeln</span>' : '');
+      return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmStartVideoOnTv('${escapeJs(dev.id)}', '${escapeJs(dev.name)}', '', ${dev.needs_pairing ? 'true' : 'false'})">
+        ${iconHtml}
         <div class="dsm-dlna-item-txt">
           <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
-          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · DLNA</div>
+          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${subTag}</div>
         </div>
-        ${isCur ? '<i class="fa-solid fa-check text-blue-500"></i>' : ''}
+        ${rightBadge}
       </button>`;
     }).join('');
   }
   if (_dsmVidTv.device) {
-    html += `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopVideoOnTv()"><i class="fa-solid fa-plug-circle-xmark"></i><span>TV-Wiedergabe beenden (zurück auf PC)</span></button>`;
+    html += `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmStopVideoOnTv()"><i class="fa-solid fa-plug-circle-xmark"></i><span>TV-Wiedergabe beenden</span></button>`;
   }
   listEl.innerHTML = html;
 }
 
-async function dsmStartVideoOnTv(deviceId, deviceName, overridePath = '') {
+async function dsmStartVideoOnTv(deviceId, deviceName, overridePath = '', needsPairing = false) {
   const m = document.getElementById('dsm-vid-tv-menu');
   if (m) m.remove();
   const path = overridePath || _dsmLiveVideoState.path;
   if (!path) return;
+  if (needsPairing) {
+    dsmOpenAtvPairModal(deviceId, deviceName, () => dsmStartVideoOnTv(deviceId, deviceName, overridePath, false));
+    return;
+  }
   const vid = document.getElementById('dsm-preview-video');
   const curPos = overridePath ? 0 : ((_dsmLiveVideoState.startOffset || 0) + (vid && Number.isFinite(vid.currentTime) ? vid.currentTime : 0));
   if (vid) { try { vid.pause(); } catch (_) {} }
@@ -15225,6 +15669,10 @@ async function dsmStartVideoOnTv(deviceId, deviceName, overridePath = '') {
       }),
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d && d.pairing_required) {
+      dsmOpenAtvPairModal(deviceId, deviceName, () => dsmStartVideoOnTv(deviceId, deviceName, overridePath, false));
+      return;
+    }
     if (!r.ok || !d.ok) {
       showToast('📺 Video-Wiedergabe auf TV fehlgeschlagen: ' + (d.error || 'Unbekannter Fehler'), 'error');
       return;
@@ -15258,7 +15706,7 @@ async function dsmVidTvControl(action, value = null) {
     await fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: act, value: val }),
+      body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: act, value: val, seconds: val, volume: val }),
     });
     if (act === 'pause') _dsmVidTv.state = 'PAUSED_PLAYBACK';
     else if (act === 'play') _dsmVidTv.state = 'PLAYING';
@@ -15427,7 +15875,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
 
   const vidPlaylist = _dsmGetActiveVideoPlaylist(path);
   const autoBarBtnHtml = vidPlaylist.length > 1
-    ? `<button id="dsm-vid-bar-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2 py-0.5 rounded-lg font-semibold text-[11px] shrink-0 transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}" title="Nächstes Video im Ordner automatisch abspielen">⏭ Auto: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}</button>`
+    ? `<button id="dsm-vid-bar-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2 py-0.5 rounded-lg font-semibold text-[11px] shrink-0 transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}" title="Nächstes Video im Ordner automatisch abspielen">⏭ Auto-Weiter</button>`
     : '';
 
   // Natives <video controls> auf iOS/Safari hat AirPlay bereits eingebaut -> kein doppelter AirPlay-Button darunter!
@@ -15499,7 +15947,7 @@ async function dsmRenderVideoPreview(stage, path, fileObj, allowCloud = false, b
               <i class="fa-solid fa-volume-high text-slate-400"></i>
               <input type="range" min="0" max="100" value="${_dsmVidTv.vol}" onchange="dsmVidTvControl('volume', this.value); _dsmVidTv.vol=Number(this.value)" class="w-20 accent-blue-500 cursor-pointer" title="TV-Lautstärke">
             </div>
-            <button id="dsm-vid-tv-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}">⏭ Auto-Weiter: ${_dsmVidTv.autoNext ? 'An' : 'Aus'}</button>
+            <button id="dsm-vid-tv-autonext" type="button" onclick="dsmToggleVideoAutoNext()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${_dsmVidTv.autoNext ? 'is-auto-on' : ''}">⏭ Auto-Weiter</button>
             <button type="button" onclick="dsmStopVideoOnTv()" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5">
               <i class="fa-solid fa-stop"></i><span>Auf TV stoppen</span>
             </button>

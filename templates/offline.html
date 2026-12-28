@@ -513,11 +513,30 @@
       white-space: nowrap;
       cursor: pointer;
     }
-    .pill-btn.is-on,
     .pill-btn.airplay-active {
       background: var(--accent);
       border-color: var(--accent);
       color: #fff;
+    }
+    .pill-btn.is-on {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: #10b981;
+      color: #34d399;
+    }
+    .pill-btn.is-off {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: #ef4444;
+      color: #f87171;
+    }
+    body.light .pill-btn.is-on {
+      background: #ecfdf5;
+      border-color: #10b981;
+      color: #047857;
+    }
+    body.light .pill-btn.is-off {
+      background: #fef2f2;
+      border-color: #ef4444;
+      color: #b91c1c;
     }
     .track-list {
       border-top: 1px solid var(--divider);
@@ -1218,7 +1237,7 @@
     <section id="quota-card" class="card">
       <div class="quota-row">
         <div class="quota-stats">
-          <span id="quota-albums">0 / 10 Alben</span>
+          <span id="quota-albums">0 / 20 Alben</span>
           <span class="sub" id="quota-bytes">0 MB von 2 GB belegt</span>
         </div>
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:600;">
@@ -1299,8 +1318,7 @@
               </svg>
               <span>AirPlay</span>
             </button>
-            <button type="button" id="btn-autonext" class="pill-btn is-on">⏭ Auto-Weiter: An</button>
-            <button type="button" id="btn-wakelock" class="pill-btn hidden">Wach: An</button>
+            <button type="button" id="btn-autonext" class="pill-btn is-on">⏭ Auto-Weiter</button>
           </div>
         </div>
       </div>
@@ -1326,7 +1344,7 @@
   <script>
     const DB_NAME = 'dsm_offline_music_v1';
     const DB_VER = 1;
-    const MAX_ALBUMS = 10;
+    const MAX_ALBUMS = 20;
     const DEFAULT_LIMIT_GB = 2;
 
     const state = {
@@ -2213,7 +2231,8 @@
     document.getElementById('btn-autonext').onclick = (e) => {
       state.autoNext = !state.autoNext;
       e.currentTarget.classList.toggle('is-on', state.autoNext);
-      e.currentTarget.textContent = '⏭ Auto-Weiter: ' + (state.autoNext ? 'An' : 'Aus');
+      e.currentTarget.classList.toggle('is-off', !state.autoNext);
+      e.currentTarget.textContent = '⏭ Auto-Weiter';
     };
     const airplayBtn = document.getElementById('btn-airplay');
     if (airplayBtn) {
@@ -2232,19 +2251,8 @@
         }
       };
     }
-    const wakeBtn = document.getElementById('btn-wakelock');
-    if ('wakeLock' in navigator) {
-      wakeBtn.classList.remove('hidden');
-      wakeBtn.classList.toggle('is-on', state.keepAwake);
-      wakeBtn.textContent = 'Wach: ' + (state.keepAwake ? 'An' : 'Aus');
-      wakeBtn.onclick = () => {
-        state.keepAwake = !state.keepAwake;
-        try { localStorage.setItem('dsm_music_wakelock', state.keepAwake ? '1' : '0'); } catch (_) {}
-        wakeBtn.classList.toggle('is-on', state.keepAwake);
-        wakeBtn.textContent = 'Wach: ' + (state.keepAwake ? 'An' : 'Aus');
-        syncWakeLock();
-      };
-    }
+    // WakeLock läuft leise im Hintergrund ohne eigenen Button im Player
+    syncWakeLock();
     const _pSeekEl = document.getElementById('p-seek');
     let _offSeekMoved = false;
     let _offSeekSafetyTimer = 0;
