@@ -1418,18 +1418,12 @@ function dsmGetSelectedSubfolderPaths() {
 function _dsmSyncTopFavBtnState() {
   const btnFavTop = document.getElementById('btn-nav-save-fav');
   if (!btnFavTop) return;
-  const selSubs = dsmGetSelectedSubfolderPaths();
   const lblSpan = btnFavTop.querySelector('span');
-  if (selSubs.length > 0) {
-    const allPinned = selSubs.every(it => _dsmIsQuickFolderFav(it.path));
-    if (lblSpan) lblSpan.textContent = allPinned ? `Favorit entfernen (${selSubs.length})` : `Favorit (${selSubs.length})`;
-    btnFavTop.title = allPinned ? 'Angehakte Ordner aus der Schnellauswahl entfernen' : 'Angehakte Ordner als Favorit in die Schnellauswahl eintragen';
-    btnFavTop.classList.add('active');
-  } else {
-    if (lblSpan) lblSpan.textContent = 'Favorit';
-    btnFavTop.title = 'Aktuellen Ordner als Favorit speichern (oder unten Alben anhaken & hier als Schnellauswahl-Favorit eintragen)';
-    btnFavTop.classList.remove('active');
-  }
+  const iconEl = btnFavTop.querySelector('i');
+  btnFavTop.classList.remove('active', 'dsm-fav-add', 'dsm-fav-remove');
+  if (lblSpan) lblSpan.textContent = 'Favorit';
+  if (iconEl) iconEl.className = 'fa-solid fa-star text-amber-400';
+  btnFavTop.title = 'Aktuellen Ordner als Favorit oben im Suchbereich speichern';
 }
 
 function _dsmSyncSelectAllCheckbox() {
@@ -1518,11 +1512,6 @@ function dsmToggleSelectedSubfoldersAsQuickFav(explicitList = null) {
 }
 
 function dsmSaveCurrentDirAsFavorite() {
-  const selSubfolders = dsmGetSelectedSubfolderPaths();
-  if (selSubfolders.length > 0) {
-    dsmToggleSelectedSubfoldersAsQuickFav(selSubfolders);
-    return;
-  }
   const navDir = typeof _dsmNormPath === 'function' ? _dsmNormPath(_dsmNav.curDir) : '';
   const targetDir = document.getElementById('target-directory')?.value.trim() || '';
   const curDir = navDir || (!_isScopePlaceholderPath(targetDir) ? _normalizeUserFsPath(targetDir) : '');
@@ -3457,7 +3446,6 @@ function renderResults() {
                 <span class="inline-flex items-center gap-2.5 max-w-full truncate">
                   ${thumbHtml}
                   <span class="truncate">${escapeHtml(file.name)}</span>
-                  <span class="text-[10.5px] font-semibold opacity-65 shrink-0">(${file._count})</span>
                 </span>
               </td>`;
             case 'ext':
@@ -8998,17 +8986,17 @@ function dsmRenderExplorerNavBar() {
       }
     }
 
-    // Oben in der Schnellauswahl-Leiste NUR angepinnte Favoriten-Alben/-Ordner anzeigen (nie doppelt alle 55 Ordner!)
+    // Oben in der Schnellauswahl-Leiste NUR angepinnte Favoriten-Alben/-Ordner anzeigen (festes 4er-Raster pro Zeile!)
     const favChips = chips.filter(c => _dsmIsQuickFolderFav(c.path));
     _dsmSyncTopFavBtnState();
     if (favChips.length > 0) {
       const expanded = Boolean(_dsmNav.chipsExpanded);
       const htmlChips = favChips.map(c => {
         const active = !_dsmNav.allLevels && c.path.toLowerCase() === curNorm.toLowerCase();
-        return `<span class="dsm-subchip dsm-subchip-folder dsm-subchip-fav ${active ? 'active' : ''}" title="${escapeHtml(c.name)} · ${c.cnt}"><button type="button" class="dsm-subchip-main" onclick="dsmNavigateToDir('${escapeJs(c.path)}')"><i class="fa-solid fa-star text-amber-400 text-[10.5px] shrink-0"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button><button type="button" class="dsm-subchip-unpin" onclick="event.stopPropagation(); dsmToggleQuickFolderFavorite('${escapeJs(c.path)}', '${escapeJs(c.name)}')" title="Aus Schnellauswahl entfernen" aria-label="Aus Schnellauswahl entfernen">×</button></span>`;
+        return `<span class="dsm-subchip dsm-subchip-folder dsm-subchip-fav ${active ? 'active' : ''}" title="${escapeHtml(c.name)} (${c.cnt} Einträge)"><button type="button" class="dsm-subchip-main" onclick="dsmNavigateToDir('${escapeJs(c.path)}')"><i class="fa-solid fa-star text-amber-400 text-[10.5px] shrink-0"></i><span class="truncate">${escapeHtml(c.name)}</span></button><button type="button" class="dsm-subchip-unpin" onclick="event.stopPropagation(); dsmToggleQuickFolderFavorite('${escapeJs(c.path)}', '${escapeJs(c.name)}')" title="Aus Schnellauswahl entfernen" aria-label="Aus Schnellauswahl entfernen">×</button></span>`;
       }).join('');
       const moreBtnHtml = expanded
-        ? `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more is-expanded" onclick="dsmToggleSubchipsExpanded()" title="Auf 2 Zeilen einklappen"><span>Weniger ▴</span></button>`
+        ? `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more is-expanded" onclick="dsmToggleSubchipsExpanded()" title="Auf 2 Zeilen einklappen"><span>Weniger anzeigen ▴</span></button>`
         : `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more hidden" onclick="dsmToggleSubchipsExpanded()" title="Alle weiteren Favoriten anzeigen"></button>`;
       subRow.innerHTML = htmlChips + moreBtnHtml;
       subRow.classList.remove('hidden');
@@ -9304,6 +9292,26 @@ document.addEventListener('keydown', (e) => {
 function dsmToggleSubchipsExpanded() {
   _dsmNav.chipsExpanded = !_dsmNav.chipsExpanded;
   dsmRenderExplorerNavBar();
+  // Auf Desktop (sticky Nav-Leiste) sicherstellen, dass der Tabellenkopf nicht unter die aufgeklappte Leiste rutscht
+  requestAnimationFrame(() => {
+    const navEl = document.getElementById('dsm-results-sticky-nav');
+    const tblEl = document.getElementById('view-table-wrapper');
+    if (navEl && tblEl && !tblEl.classList.contains('hidden')) {
+      const navPos = getComputedStyle(navEl).position;
+      if (navPos === 'sticky' || navPos === '-webkit-sticky') {
+        const navBottom = navEl.getBoundingClientRect().bottom;
+        const tblTop = tblEl.getBoundingClientRect().top;
+        if (tblTop < navBottom + 4) {
+          const dy = (navBottom + 6) - tblTop;
+          window.scrollTo({ top: Math.max(0, window.scrollY - dy), behavior: 'instant' });
+        }
+      }
+    }
+  });
+}
+
+function _dsmGetSubchipGridCols() {
+  return window.innerWidth <= 520 ? 2 : 4;
 }
 
 function _dsmFitSubchipsTwoRows(hoistedActive = false) {
@@ -9313,55 +9321,36 @@ function _dsmFitSubchipsTwoRows(hoistedActive = false) {
   const moreBtn = document.getElementById('dsm-subchips-more-btn');
   if (!folderBtns.length || !moreBtn) return;
 
-  folderBtns.forEach(b => b.classList.remove('hidden'));
-  moreBtn.classList.add('hidden');
+  const cols = _dsmGetSubchipGridCols();
+  const maxVisible = cols * 2; // Immer volle 4er-Zeilen (2 Zeilen = 8 Favoriten; schmales iPhone Hochkant = 2x2 = 4)
 
-  const firstEl = subRow.firstElementChild;
-  if (!firstEl || subRow.offsetWidth <= 0) return;
-  const row1Top = firstEl.offsetTop;
-  let row2Top = null;
-  const visible = [];
-  let hiddenCount = 0;
-
-  for (const btn of folderBtns) {
-    if (hiddenCount > 0) {
-      btn.classList.add('hidden');
-      hiddenCount++;
-      continue;
+  // Aktiven Favorit in die sichtbaren 2 Zeilen nach vorne holen, falls er dahinter liegt
+  if (!hoistedActive && folderBtns.length > maxVisible) {
+    const activeIdx = folderBtns.findIndex(b => b.classList.contains('active'));
+    if (activeIdx >= maxVisible && subRow.firstChild) {
+      subRow.insertBefore(folderBtns[activeIdx], subRow.firstChild);
+      _dsmFitSubchipsTwoRows(true);
+      return;
     }
-    const top = btn.offsetTop;
-    if (top <= row1Top + 4) {
-      visible.push(btn);
-    } else if (row2Top === null) {
-      row2Top = top;
-      visible.push(btn);
-    } else if (top <= row2Top + 4) {
-      visible.push(btn);
+  }
+
+  let hiddenCount = 0;
+  folderBtns.forEach((btn, idx) => {
+    btn.style.maxWidth = '';
+    if (idx < maxVisible) {
+      btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
       hiddenCount++;
     }
-  }
+  });
 
   if (hiddenCount > 0) {
-    moreBtn.innerHTML = `<span>+${hiddenCount} weitere ▾</span>`;
+    moreBtn.innerHTML = `<span>+${hiddenCount} weitere Favoriten ▾</span>`;
     moreBtn.classList.remove('hidden');
-    const limitTop = row2Top !== null ? row2Top : row1Top;
-    while (visible.length > 1 && moreBtn.offsetTop > limitTop + 4) {
-      const popped = visible.pop();
-      popped.classList.add('hidden');
-      hiddenCount++;
-      moreBtn.innerHTML = `<span>+${hiddenCount} weitere ▾</span>`;
-    }
-  }
-
-  // Aktiven Geschwister-Ordner nach vorne holen, falls er hinter Zeile 2 gerutscht ist
-  if (!hoistedActive && hiddenCount > 0) {
-    const activeHidden = folderBtns.find(b => b.classList.contains('active') && b.classList.contains('hidden'));
-    if (activeHidden && subRow.firstChild) {
-      subRow.insertBefore(activeHidden, subRow.firstChild);
-      _dsmFitSubchipsTwoRows(true);
-    }
+    subRow.appendChild(moreBtn);
+  } else {
+    moreBtn.classList.add('hidden');
   }
 }
 
@@ -9370,35 +9359,22 @@ function _dsmPlaceExpandedLessBtn() {
   if (!subRow || subRow.classList.contains('hidden') || !_dsmNav.chipsExpanded) return;
   const moreBtn = document.getElementById('dsm-subchips-more-btn');
   const folderBtns = Array.from(subRow.querySelectorAll('.dsm-subchip-folder'));
-  if (!moreBtn || !folderBtns.length || subRow.clientWidth <= 0) return;
+  if (!moreBtn || !folderBtns.length) return;
 
-  folderBtns.forEach(b => { b.style.maxWidth = ''; });
+  const cols = _dsmGetSubchipGridCols();
+  const maxVisible = cols * 2;
+  folderBtns.forEach(b => {
+    b.style.maxWidth = '';
+    b.classList.remove('hidden');
+  });
+
+  // Wenn gar nicht mehr als 2 Zeilen existieren, keinen Weniger-Button einblenden
+  if (folderBtns.length <= maxVisible) {
+    moreBtn.classList.add('hidden');
+    return;
+  }
+  moreBtn.classList.remove('hidden');
   subRow.appendChild(moreBtn);
-
-  const rowRect = subRow.getBoundingClientRect();
-  const btnW = Math.ceil(moreBtn.getBoundingClientRect().width) || 96;
-  const gap = 6;
-  const maxRightForRow1 = rowRect.left + subRow.clientWidth - btnW - gap;
-  const row1Top = folderBtns[0].offsetTop;
-
-  let lastFitIdx = -1;
-  for (let i = 0; i < folderBtns.length; i++) {
-    const el = folderBtns[i];
-    if (Math.abs(el.offsetTop - row1Top) > 4) break;
-    if (el.getBoundingClientRect().right <= maxRightForRow1) {
-      lastFitIdx = i;
-    } else {
-      break;
-    }
-  }
-
-  if (lastFitIdx >= 0) {
-    subRow.insertBefore(moreBtn, folderBtns[lastFitIdx + 1] || null);
-  } else {
-    const availW = Math.max(110, subRow.clientWidth - btnW - gap - 2);
-    folderBtns[0].style.maxWidth = availW + 'px';
-    subRow.insertBefore(moreBtn, folderBtns[1] || null);
-  }
 }
 
 let _dsmSubchipsResizeTimer = null;
@@ -9569,7 +9545,9 @@ function _dsmCleanAlbumTitle(name) {
 function dsmRenderMediaBanner(displayList) {
   const banner = document.getElementById('results-media-banner');
   if (!banner) return;
-  const rows = displayList || [];
+  const rows = Array.isArray(displayList)
+    ? displayList
+    : (typeof dsmGetDisplayRows === 'function' ? dsmGetDisplayRows() : (state.currentFiles || []));
   if (!rows.length) {
     banner.classList.add('hidden');
     banner.innerHTML = '';
@@ -9688,14 +9666,6 @@ function dsmRenderMediaBanner(displayList) {
         </button>`
       : '';
 
-    const selSubfolders = dsmGetSelectedSubfolderPaths();
-    const allSelFav = selSubfolders.length > 0 && selSubfolders.every(it => _dsmIsQuickFolderFav(it.path));
-    const quickFavBannerBtnHtml = (isParentMusicDir && selSubfolders.length > 0)
-      ? `<button type="button" onclick="dsmToggleSelectedSubfoldersAsQuickFav()" class="dsm-dup-pill px-3 py-2 rounded-xl ${allSelFav ? 'bg-amber-500/20 border-amber-500/60 text-amber-300' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 border-slate-600/70'} border text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="${allSelFav ? 'Angehakte Alben aus der Schnellauswahl oben entfernen' : 'Angehakte Alben als Favorit in die Schnellauswahl oben eintragen'}">
-          <i class="${allSelFav ? 'fa-solid' : 'fa-regular'} fa-star text-amber-400"></i><span>${allSelFav ? 'Aus Favoriten' : 'Als Favorit'} (${selSubfolders.length})</span>
-        </button>`
-      : '';
-
     const offlineSaveDir = (!isParentMusicDir && bannerDir) ? bannerDir : '';
     const offlineAlbumSaved = Boolean(isRemoteClient() && offlineSaveDir && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(offlineSaveDir));
     let offlineBannerBtnHtml = '';
@@ -9725,7 +9695,6 @@ function dsmRenderMediaBanner(displayList) {
         <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="shrink-0 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5">
           <i class="fa-solid fa-play shrink-0"></i><span>${escapeHtml(primaryBtnLabel)}</span>
         </button>
-        ${quickFavBannerBtnHtml}
         ${offlineBannerBtnHtml}
         ${appleExportBtnHtml}
         ${albumCoverBtnHtml}

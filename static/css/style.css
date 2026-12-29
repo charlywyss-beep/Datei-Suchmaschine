@@ -2932,13 +2932,23 @@ html.light .dsm-row-sheet-cancel:hover {
   color: #0f172a;
 }
 
-/* Unterordner-Chips-Leiste (inkl. "Alle Ebenen" ganz rechts) */
-.dsm-subchips-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+/* Schnellauswahl-Favoriten-Leiste: festes 4-Spalten-Raster pro Zeile (auf schmalem iPhone Hochkant 2 Spalten) */
+.dsm-subchips-row:not(.hidden) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
   gap: 6px;
-  padding-top: 2px;
+  padding-top: 4px;
+  width: 100%;
+}
+.dsm-subchips-row.hidden,
+.dsm-subchips-row .hidden {
+  display: none !important;
+}
+@media (max-width: 520px) {
+  .dsm-subchips-row:not(.hidden) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .dsm-subchip {
   height: 28px;
@@ -2955,6 +2965,32 @@ html.light .dsm-row-sheet-cancel:hover {
   cursor: pointer;
   max-width: 260px;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.dsm-subchips-row > .dsm-subchip-fav:not(.hidden) {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: stretch !important;
+}
+.dsm-subchips-row > .dsm-subchip-fav > .dsm-subchip-main {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: 100%;
+  justify-content: flex-start;
+  overflow: hidden;
+  padding: 0 6px 0 8px;
+}
+.dsm-subchips-row > .dsm-subchip-more:not(.hidden) {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin-left: 0 !important;
+  max-width: none !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 14px !important;
+  font-size: 11px !important;
 }
 .dsm-subchip:hover {
   border-color: #3b82f6;
@@ -3516,9 +3552,9 @@ html.light #preview-pane.dsm-fullscreen .dsm-img-card > .dsm-img-stage {
   }
 }
 
-/* „Weniger ▴“-Button ganz oben rechts in der ausgeklappten Unterordner-Liste klar hervorheben */
+/* „Weniger anzeigen ▴“-Button sauber mittig unter dem 4er-Raster */
 .dsm-subchip-more.is-expanded {
-  margin-left: auto !important;
+  margin-left: 0 !important;
   flex-shrink: 0 !important;
   border-style: solid !important;
   background: rgba(37, 99, 235, 0.22) !important;
