@@ -5967,7 +5967,7 @@ html.light .dsm-ipo-row.is-cur .dsm-ipo-rsz {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 14px;
+    margin-bottom: 0;
   }
   .dsm-ipo-land-right-btns {
     gap: 10px !important;
@@ -6024,6 +6024,9 @@ html.light .dsm-ipo-row.is-cur .dsm-ipo-rsz {
   }
   .dsm-ipo-head-block {
     gap: 0;
+    margin-top: auto;
+    margin-bottom: auto;
+    padding: 6px 0;
   }
   .dsm-ipo-band {
     font-size: clamp(19px, 3vw, 24px);
@@ -6040,10 +6043,10 @@ html.light .dsm-ipo-row.is-cur .dsm-ipo-rsz {
   .dsm-ipo-song-pill {
     font-size: clamp(14px, 2.2vw, 17px);
     padding: 6px 14px;
-    margin-top: 16px;
+    margin-top: 14px;
   }
   .dsm-ipo-seek-wrap {
-    margin-top: auto;
+    margin-top: 0;
     padding-top: 0;
   }
   .dsm-ipo-ctrls { gap: 6px; margin-top: 10px; }
@@ -6069,7 +6072,7 @@ html.light .dsm-ipo-row.is-cur .dsm-ipo-rsz {
     gap: 5px !important;
   }
   .dsm-ipo-land-bar {
-    margin-bottom: 6px !important;
+    margin-bottom: 0 !important;
   }
   .dsm-ipo-land-bar .dsm-ipo-btn {
     height: 36px !important;
