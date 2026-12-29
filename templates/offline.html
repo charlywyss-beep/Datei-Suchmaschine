@@ -204,6 +204,35 @@
     body.player-open #quota-card {
       display: none !important;
     }
+    /* Im Hochformat-Player kein doppelter äußerer Seiten-Scrollbalken (nur Songliste scrollt!) */
+    @media (orientation: portrait) and (max-width: 719px) {
+      html:has(body.player-open),
+      body.player-open {
+        height: 100dvh;
+        overflow: hidden !important;
+        padding-bottom: 0 !important;
+      }
+      body.player-open {
+        display: flex;
+        flex-direction: column;
+      }
+      body.player-open .wrap {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        overflow: hidden;
+      }
+      body.player-open #player-section {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+      body.player-open .track-list {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+      }
+    }
     .quota-row {
       display: flex;
       flex-wrap: nowrap;
@@ -367,11 +396,44 @@
       gap: 8px;
     }
     .player-main {
+      position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
       gap: 6px;
+    }
+    /* Runder Vergrößern-/Verkleinern-Button exakt wie im normalen Musik-Player (immer Blau-Weiß) */
+    .off-fs-circle {
+      position: absolute;
+      top: 4px;
+      right: 2px;
+      z-index: 25;
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: 1px solid #93c5fd;
+      background: #2563eb;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38);
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+    .off-fs-circle:hover { background: #1d4ed8; }
+    .off-fs-circle:active { transform: scale(0.92); }
+    body.is-fullscreen .off-fs-circle {
+      position: fixed;
+      top: max(14px, calc(env(safe-area-inset-top) + 10px));
+      right: max(14px, calc(env(safe-area-inset-right) + 10px));
+      width: 46px;
+      height: 46px;
+      background: #2563eb !important;
+      border-color: #93c5fd !important;
+      color: #ffffff !important;
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42) !important;
     }
     @media (min-width: 720px) {
       .player-main {
@@ -456,7 +518,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      margin-top: -6px;
+      margin-top: 2px;
     }
     .ctrl-btn {
       width: 38px;
@@ -494,7 +556,7 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
-      margin-top: 10px;
+      margin-top: 12px;
     }
     .pill-btn {
       height: 34px;
@@ -647,9 +709,14 @@
     html.dark .track-list-alb { color: rgba(255, 255, 255, 0.88) !important; }
     html.dark .track-num { color: rgba(255, 255, 255, 0.82) !important; }
     html.dark .track-size { color: rgba(255, 255, 255, 0.78) !important; }
+    .track-row.is-current,
     .track-row.is-current .track-num,
     .track-row.is-current .track-name,
-    .track-row.is-current .track-size { color: #ffffff !important; }
+    .track-row.is-current .track-size,
+    html:not(.dark) .track-row.is-current,
+    html:not(.dark) .track-row.is-current .track-num,
+    html:not(.dark) .track-row.is-current .track-name,
+    html:not(.dark) .track-row.is-current .track-size { color: #ffffff !important; }
     .empty {
       text-align: center;
       padding: 36px 20px;
@@ -683,6 +750,7 @@
     body.is-fullscreen #quota-card,
     body.is-fullscreen #library-section,
     body.is-fullscreen #pwa-tip,
+    body.is-fullscreen .player-top,
     body.is-fullscreen #track-list,
     body.is-fullscreen #btn-del-cur-album {
       display: none !important;
@@ -725,15 +793,19 @@
       margin: 0 auto;
     }
     body.is-fullscreen .player-cover {
-      width: min(88vw, 50dvh, 480px) !important;
-      height: min(88vw, 50dvh, 480px) !important;
-      border-radius: 20px;
+      width: min(84vw, 42dvh, 360px) !important;
+      height: min(84vw, 42dvh, 360px) !important;
+      border-radius: 18px;
       box-shadow: 0 18px 46px rgba(2, 6, 23, 0.34);
     }
+    body.is-fullscreen .seek-wrap { margin-top: 20px; }
+    body.is-fullscreen .controls { gap: 8px; margin-top: 10px; }
     body.is-fullscreen .track-title { font-size: clamp(20px, 3.6vw, 28px); }
     body.is-fullscreen .track-sub { font-size: 14px; }
-    body.is-fullscreen .ctrl-btn { width: 50px; height: 50px; }
-    body.is-fullscreen .ctrl-play { width: 68px; height: 68px; }
+    body.is-fullscreen .ctrl-btn { width: 44px; height: 44px; }
+    body.is-fullscreen .ctrl-play { width: 62px; height: 62px; }
+    body.is-fullscreen .toggles { margin-top: 24px; gap: 12px; }
+    body.is-fullscreen .pill-btn { height: 38px; padding: 0 15px; font-size: 13px; }
 
     /* =========================================================================
        NOTCH / DYNAMIC-ISLAND SCHUTZ IM QUERFORMAT (LINKS ODER RECHTS — IMMER >= 68px!)
@@ -968,6 +1040,7 @@
       html:has(body.player-open) {
         overflow-x: clip !important;
         overflow-y: auto !important;
+        scrollbar-width: none;
       }
       body.player-open,
       body.player-open.is-fullscreen {
@@ -975,12 +1048,26 @@
         overflow-y: auto !important;
         min-height: calc(100lvh + 260px) !important;
         padding-bottom: 0;
+        scrollbar-width: none;
+      }
+      html:has(body.player-open)::-webkit-scrollbar,
+      body.player-open::-webkit-scrollbar {
+        display: none;
+      }
+      @media (display-mode: standalone) {
+        html:has(body.player-open),
+        body.player-open,
+        body.player-open.is-fullscreen {
+          overflow: hidden !important;
+          min-height: 100dvh !important;
+        }
       }
       body.player-open .topbar,
       body.player-open #quota-card,
       body.player-open #library-section,
       body.player-open #pwa-tip,
-      body.player-open .player-top {
+      body.player-open .player-top,
+      body.player-open .off-fs-circle {
         display: none !important;
       }
       body.player-open .wrap {
@@ -1002,8 +1089,8 @@
         background: var(--bg);
         padding-top: 2px;
         padding-bottom: 2px;
-        padding-left: max(68px, calc(env(safe-area-inset-left) + 10px));
-        padding-right: max(14px, calc(env(safe-area-inset-right) + 8px));
+        padding-left: max(58px, calc(env(safe-area-inset-left) - 1px));
+        padding-right: 16px;
         display: flex;
         flex-direction: row;
         align-items: stretch;
@@ -1011,8 +1098,8 @@
         overflow: hidden;
       }
       html.notch-right body.player-open #player-section {
-        padding-left: max(14px, calc(env(safe-area-inset-left) + 8px));
-        padding-right: max(68px, calc(env(safe-area-inset-right) + 10px));
+        padding-left: 16px;
+        padding-right: max(58px, calc(env(safe-area-inset-right) - 1px));
       }
       body.player-open .player-main {
         flex: 1;
@@ -1030,9 +1117,8 @@
       body.player-open .player-cover {
         height: calc(100dvh - 4px) !important;
         max-height: calc(100dvh - 4px) !important;
-        width: auto !important;
-        aspect-ratio: 1 / 1;
-        max-width: 48vw !important;
+        width: min(50vw, calc(100dvh + 10px)) !important;
+        max-width: 50vw !important;
         border-radius: 12px;
         flex-shrink: 0;
         touch-action: pan-y;
@@ -1040,32 +1126,33 @@
       }
       body.player-open .player-cover img {
         touch-action: pan-y;
+        object-fit: cover;
       }
       body.player-open .player-right {
         flex: 1;
         min-width: 0;
         height: 100%;
-        padding: 12px 4px 12px 0;
+        padding: 10px 0 10px;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
         justify-content: flex-start;
         align-items: stretch !important;
-        gap: 11px !important;
+        gap: 0 !important;
       }
       body.player-open .land-top-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: auto;
+        margin-bottom: 14px;
       }
       body.player-open .land-right-btns {
-        gap: 16px !important;
+        gap: 10px !important;
       }
       body.player-open .land-top-bar .btn {
         height: 42px;
-        padding: 0 15px;
+        padding: 0 14px;
         font-size: 14.5px;
         font-weight: 700;
         border-radius: 10px;
@@ -1083,9 +1170,36 @@
         border-radius: 10px;
       }
       body.player-open #land-counter {
-        white-space: nowrap;
-        font-size: 13px !important;
+        height: 42px;
+        padding: 0 13px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--card);
         color: var(--text) !important;
+        font-size: 14.5px !important;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+        box-sizing: border-box;
+      }
+      body.player-open .album-head-block {
+        gap: 0;
+      }
+      body.player-open .album-sub-name {
+        margin-top: 4px;
+      }
+      body.player-open .album-sub-name:empty {
+        display: none;
+      }
+      body.player-open .song-pill {
+        margin-top: 16px;
+      }
+      body.player-open .seek-wrap {
+        margin-top: auto;
+        padding-top: 0;
       }
       body.player-open .track-sub {
         font-size: 14px !important;
@@ -1112,14 +1226,14 @@
       body.player-open .controls {
         justify-content: center;
         gap: 6px;
-        margin-top: 0;
+        margin-top: 10px;
       }
       body.player-open .ctrl-btn { width: 40px; height: 40px; }
       body.player-open .ctrl-play { width: 56px; height: 56px; }
       body.player-open .toggles {
         justify-content: center;
         gap: 12px;
-        margin-top: auto;
+        margin-top: 22px;
       }
       body.player-open .pill-btn {
         height: 38px;
@@ -1130,21 +1244,23 @@
     }
 
     @media (orientation: landscape) and (max-height: 330px) {
-      body.player-open .player-right { padding: 4px 4px 4px 0 !important; gap: 5px !important; }
-      body.player-open .land-top-bar { margin-bottom: auto !important; }
+      body.player-open .player-right { padding: 4px 0 4px !important; gap: 5px !important; }
+      body.player-open .land-top-bar { margin-bottom: 6px !important; }
       body.player-open .land-top-bar .btn { height: 36px !important; padding: 0 12px !important; font-size: 13.5px !important; }
       body.player-open .land-top-bar .icon-btn { width: 36px !important; height: 36px !important; }
+      body.player-open #land-counter { height: 36px !important; padding: 0 10px !important; font-size: 13.5px !important; }
       body.player-open .album-band { font-size: 18px !important; }
       body.player-open .album-band.is-long { font-size: 15px !important; }
       body.player-open .album-band.is-xlong { font-size: 13.5px !important; }
       body.player-open .album-sub-name { font-size: 12.5px !important; }
-      body.player-open .song-pill { font-size: 13.5px !important; padding: 4px 12px !important; margin-top: 1px !important; }
+      body.player-open .song-pill { font-size: 13.5px !important; padding: 4px 12px !important; margin-top: 6px !important; }
       body.player-open .song-pill.is-long,
       body.player-open .song-pill.is-xlong { font-size: 12px !important; padding: 3px 10px !important; }
+      body.player-open .seek-wrap { padding-top: 6px !important; }
       body.player-open .seek-bar { height: 16px !important; }
       body.player-open .ctrl-btn { width: 36px !important; height: 36px !important; }
       body.player-open .ctrl-play { width: 48px !important; height: 48px !important; }
-      body.player-open .toggles { gap: 10px !important; margin-top: auto !important; }
+      body.player-open .toggles { gap: 10px !important; margin-top: 14px !important; }
       body.player-open .pill-btn { height: 32px !important; padding: 0 12px !important; font-size: 12.5px !important; }
     }
 
@@ -1258,21 +1374,21 @@
       <div id="fs-ambient-bg" class="fs-ambient-bg" aria-hidden="true"></div>
       <div class="player-top">
         <button type="button" class="btn btn-primary" onclick="exitFullscreenAndLibrary()">← Alle Alben</button>
-        <span id="player-counter" style="font-size:12px;font-weight:700;color:var(--muted);">Titel 1 / 1</span>
+        <span id="player-counter" style="height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-variant-numeric:tabular-nums;">Titel 1 / 1</span>
         <div style="display:flex;align-items:center;gap:6px;">
           <button type="button" id="btn-fs-theme" class="btn icon-btn hidden" onclick="toggleTheme()" title="Hell / Dunkel umschalten" aria-label="Hell / Dunkel umschalten"></button>
-          <button type="button" id="btn-fullscreen" class="btn icon-btn" onclick="toggleFullscreen()" title="Vollbild umschalten" aria-label="Vollbild umschalten"></button>
           <button type="button" id="btn-del-cur-album" class="btn btn-danger" title="Dieses Album vom iPhone-Speicher löschen">Entfernen</button>
         </div>
       </div>
       <div class="player-main">
+        <button type="button" id="btn-fullscreen" class="off-fs-circle" onclick="toggleFullscreen()" title="Vollbild" aria-label="Vollbild"></button>
         <div class="player-cover" ondblclick="toggleFullscreen()">
           <img id="p-cover" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' fill='%231e293b'/%3E%3Cpath d='M100 158a18 18 0 1 1-12-17V82l64-12v62a18 18 0 1 1-12-17V85l-40 8v65z' fill='%233b82f6'/%3E%3C/svg%3E" alt="Cover">
         </div>
         <div class="player-right">
           <div class="land-top-bar">
             <button type="button" class="btn btn-primary" onclick="exitFullscreenAndLibrary()">← Alben</button>
-            <span id="land-counter" style="font-size:12px;font-weight:700;color:var(--muted);">Titel 1 / 1</span>
+            <span id="land-counter">Titel 1 / 1</span>
             <div class="land-right-btns" style="display:flex;align-items:center;gap:16px;">
               <button type="button" id="btn-land-list" class="btn btn-primary" onclick="toggleLandTrackList()">Liste</button>
               <button type="button" id="btn-land-theme" class="btn icon-btn" onclick="toggleTheme()" title="Hell / Dunkel umschalten" aria-label="Hell / Dunkel umschalten"></button>

@@ -258,7 +258,7 @@ async function main() {
       assert(readoutAfterInline.includes('Album_Alpha'), `Suchbereich-Anzeige nicht gekoppelt: ${readoutAfterInline}`);
 
       // Nach oben (↑) über aktuellen Root hinaus -> muss live in Elternordner "Musik" laden!
-      await page.click('#btn-nav-up');
+      await page.click('#btn-nav-up-mobile');
       await page.waitForFunction(
         () => {
           const t = document.getElementById('dsm-breadcrumbs')?.textContent || '';
@@ -762,6 +762,14 @@ async function main() {
         const rowLeft = subRow ? Math.round(subRow.getBoundingClientRect().left) : -1;
         const thCount = document.querySelectorAll('#results-thead th').length;
         const tdCount = document.querySelector('#results-tbody tr')?.querySelectorAll('td').length || 0;
+        const deskArrows = document.getElementById('dsm-desktop-nav-arrows');
+        const mobArrows = document.getElementById('dsm-mobile-nav-arrows');
+        const previewBar = document.getElementById('results-preview-bar');
+        const tableWrap = document.getElementById('view-table-wrapper');
+        const ctrlRow = document.getElementById('dsm-results-controls-row');
+        const expBtn = document.getElementById('btn-nav-open-explorer');
+        const copyBtn = document.getElementById('btn-nav-copy-path');
+        const isRemote = document.documentElement.classList.contains('is-remote-client');
         return {
           scrollWidth: document.documentElement.scrollWidth,
           tbPos,
@@ -770,11 +778,40 @@ async function main() {
           rowLeft,
           thCount,
           tdCount,
+          deskArrowsDisplay: deskArrows ? getComputedStyle(deskArrows).display : '',
+          mobArrowsDisplay: mobArrows ? getComputedStyle(mobArrows).display : '',
+          ctrlRowLeft: ctrlRow ? Math.round(ctrlRow.getBoundingClientRect().left) : -1,
+          ctrlRowRight: ctrlRow ? Math.round(ctrlRow.getBoundingClientRect().right) : -1,
+          mobArrowsLeft: mobArrows ? Math.round(mobArrows.getBoundingClientRect().left) : -1,
+          mobArrowsRight: mobArrows ? Math.round(mobArrows.getBoundingClientRect().right) : -1,
+          mobArrowsTop: mobArrows ? Math.round(mobArrows.getBoundingClientRect().top) : -1,
+          mobArrowsBottom: mobArrows ? Math.round(mobArrows.getBoundingClientRect().bottom) : -1,
+          previewBarLeft: previewBar ? Math.round(previewBar.getBoundingClientRect().left) : -1,
+          previewBarRight: previewBar ? Math.round(previewBar.getBoundingClientRect().right) : -1,
+          previewBarTop: previewBar ? Math.round(previewBar.getBoundingClientRect().top) : -1,
+          previewBarBottom: previewBar ? Math.round(previewBar.getBoundingClientRect().bottom) : -1,
+          tableWrapTop: tableWrap ? Math.round(tableWrap.getBoundingClientRect().top) : -1,
+          isRemote,
+          expBtnDisplay: expBtn ? getComputedStyle(expBtn).display : '',
+          copyBtnDisplay: copyBtn ? getComputedStyle(copyBtn).display : '',
         };
       });
       assert(landList.scrollWidth <= 848, `Querformat Listen-Überlauf: scrollWidth=${landList.scrollWidth}`);
       assert(landList.tbPos === 'static', `Querformat #results-toolbar darf NICHT sticky sein (bekam: ${landList.tbPos})`);
       assert(landList.hdrPos !== 'sticky', `Querformat header darf NICHT sticky sein (bekam: ${landList.hdrPos})`);
+      assert(landList.deskArrowsDisplay === 'none', `Querformat #dsm-desktop-nav-arrows muss ausgeblendet sein (bekam: ${landList.deskArrowsDisplay})`);
+      assert(landList.mobArrowsDisplay === 'flex', `Querformat #dsm-mobile-nav-arrows muss sichtbar (flex) sein (bekam: ${landList.mobArrowsDisplay})`);
+      assert(
+        Math.abs(landList.mobArrowsLeft - landList.ctrlRowLeft) <= 2
+          && Math.abs(landList.previewBarRight - landList.ctrlRowRight) <= 2
+          && (landList.previewBarLeft - landList.mobArrowsRight) >= 100
+          && Math.abs(landList.mobArrowsTop - landList.previewBarTop) <= 4
+          && landList.mobArrowsBottom <= landList.tableWrapTop + 1,
+        `Querformat Pfeiltasten nicht sauber linksbündig / Ansichts-Buttons rechtsbündig getrennt: ${JSON.stringify(landList)}`
+      );
+      if (landList.isRemote) {
+        assert(landList.expBtnDisplay === 'none' && landList.copyBtnDisplay === 'none', `Querformat Remote: Explorer/Pfad kopieren müssen ausgeblendet bleiben: exp=${landList.expBtnDisplay}, copy=${landList.copyBtnDisplay}`);
+      }
       assert(landList.thCount === landList.tdCount && landList.thCount >= 4, `Tabellenkopf/Zeilen-Spalten nach Drehung asynchron! th=${landList.thCount}, td=${landList.tdCount}`);
       if (landList.allLeft >= 0) {
         assert(Math.abs(landList.allLeft - landList.rowLeft) <= 20, `"Alle Ebenen" nicht links ausgerichtet: allLeft=${landList.allLeft}, rowLeft=${landList.rowLeft}`);

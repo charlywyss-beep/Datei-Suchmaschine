@@ -2657,6 +2657,29 @@ function _getEffectiveDisplayColumnOrder() {
   return order;
 }
 
+let _dsmTableScrollResizeObs = null;
+let _dsmTableScrollLastW = 0;
+let _dsmTableScrollFitRaf = 0;
+
+function _ensureResultsTableResizeObserver(scrollBox) {
+  if (_dsmTableScrollResizeObs || !scrollBox || typeof ResizeObserver === 'undefined') return;
+  _dsmTableScrollLastW = Math.floor(scrollBox.clientWidth || 0);
+  _dsmTableScrollResizeObs = new ResizeObserver(() => {
+    if (state.isResizingColumn || state.viewMode !== 'table') return;
+    const w = Math.floor(scrollBox.clientWidth || 0);
+    if (w <= 0 || Math.abs(w - _dsmTableScrollLastW) < 2) return;
+    _dsmTableScrollLastW = w;
+    if (_dsmTableScrollFitRaf) cancelAnimationFrame(_dsmTableScrollFitRaf);
+    _dsmTableScrollFitRaf = requestAnimationFrame(() => {
+      _dsmTableScrollFitRaf = 0;
+      if (!state.isResizingColumn && state.viewMode === 'table' && state.currentFiles && state.currentFiles.length > 0) {
+        renderTableHeader();
+      }
+    });
+  });
+  _dsmTableScrollResizeObs.observe(scrollBox);
+}
+
 function renderTableHeader(displayList) {
   const thead = document.getElementById('results-thead');
   const colgroup = document.getElementById('results-colgroup');
@@ -2684,15 +2707,21 @@ function renderTableHeader(displayList) {
 
   // Spalten automatisch sauber auf die verfügbare Breite einpassen -> KEIN unnötiger seitlicher Scrollbalken!
   const scrollBox = document.getElementById('results-table-scroll') || document.getElementById('view-table-wrapper');
+  if (scrollBox) {
+    _ensureResultsTableResizeObserver(scrollBox);
+    _dsmTableScrollLastW = Math.floor(scrollBox.clientWidth || 0);
+  }
   const tableEl = scrollBox ? scrollBox.querySelector('table') : null;
   const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
   const fixedMinMap = isCompactMobile
     ? { ext: 48, size: 68, modified: 90, actions: 70, dup_status: 76 }
-    : { ext: 60, size: 78, modified: 118, actions: 158, dup_status: 96 };
+    : { ext: 56, size: 76, modified: 114, actions: 152, dup_status: 90 };
+  const tightFloorMap = { ext: 44, size: 58, modified: 86, actions: 120, dup_status: 72 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
   const mobileSaved = isCompactMobile ? _getMobileColWidths() : {};
   const rawWidths = {};
-  let totalRaw = isCompactMobile ? 34 : 36;
+  const chkColW = isCompactMobile ? 34 : 36;
+  let totalRaw = chkColW;
   order.forEach(k => {
     const baseW = isCompactMobile
       ? (fixedMinMap[k] || 160)
@@ -2704,8 +2733,7 @@ function renderTableHeader(displayList) {
   const finalWidths = { ...rawWidths };
   if (isCompactMobile && availW > 200) {
     // Auf schmalen iPhones strikt auf 100% Bildschirmbreite fixieren -> kein horizontales Wackeln & kein Abschneiden von "Aktionen"!
-    const chkW = 34;
-    let fixedSum = chkW;
+    let fixedSum = chkColW;
     const activeFlex = [];
     order.forEach(k => {
       if (flexCols.has(k)) {
@@ -2725,7 +2753,7 @@ function renderTableHeader(displayList) {
     }
   } else if (availW > 320 && totalRaw > availW) {
     // Erst kompakte Hilfsspalten auf kompaktes Soll bringen, dann Textspalten (Dateiname/Ordnerpfad) proportional anpassen
-    let fixedSum = 36;
+    let fixedSum = chkColW;
     let flexRawSum = 0;
     const activeFlex = [];
     order.forEach(k => {
@@ -2738,25 +2766,52 @@ function renderTableHeader(displayList) {
         fixedSum += fw;
       }
     });
-    const remForFlex = availW - fixedSum - 2;
-    const minFlexNeeded = activeFlex.length * 105;
+    const targetAvail = Math.max(240, availW - 1);
+    const remForFlex = targetAvail - fixedSum;
+    const minFlexNeeded = activeFlex.length * 80;
     if (activeFlex.length > 0 && remForFlex >= minFlexNeeded && flexRawSum > 0) {
       let usedFlex = 0;
       activeFlex.forEach((k, i) => {
         if (i === activeFlex.length - 1) {
-          finalWidths[k] = Math.max(105, remForFlex - usedFlex);
+          finalWidths[k] = Math.max(80, remForFlex - usedFlex);
         } else {
-          const share = Math.max(105, Math.floor((rawWidths[k] / flexRawSum) * remForFlex));
+          const share = Math.max(80, Math.floor((rawWidths[k] / flexRawSum) * remForFlex));
           finalWidths[k] = share;
           usedFlex += share;
         }
       });
+    } else if (order.length > 0) {
+      // Sehr schmale linke Spalte (z. B. weit aufgezogene Vorschau): alle Spalten proportional sauber einpassen
+      const usableW = Math.max(200, targetAvail - chkColW);
+      const curSum = order.reduce((acc, k) => acc + finalWidths[k], 0);
+      if (curSum > usableW) {
+        const ratio = usableW / curSum;
+        order.forEach(k => {
+          const floor = flexCols.has(k) ? 60 : (tightFloorMap[k] || 48);
+          finalWidths[k] = Math.max(floor, Math.floor(finalWidths[k] * ratio));
+        });
+      }
+    }
+    // Exakten Rundungsüberhang (1–3px) von der breitesten Spalte abziehen -> garantiert 0 horizontaler Scrollbalken!
+    let finalSum = chkColW + order.reduce((acc, k) => acc + finalWidths[k], 0);
+    if (finalSum > targetAvail && order.length > 0) {
+      let overflow = finalSum - targetAvail;
+      const shrinkOrder = [...activeFlex, ...order.filter(k => !flexCols.has(k))]
+        .sort((a, b) => finalWidths[b] - finalWidths[a]);
+      for (const k of shrinkOrder) {
+        if (overflow <= 0) break;
+        const floor = flexCols.has(k) ? 56 : (tightFloorMap[k] || 44);
+        const canCut = Math.max(0, finalWidths[k] - floor);
+        const cut = Math.min(canCut, overflow);
+        finalWidths[k] -= cut;
+        overflow -= cut;
+      }
     }
   }
 
-  const chkColW = isCompactMobile ? 34 : 36;
   if (tableEl) {
     tableEl.style.width = '100%';
+    tableEl.style.minWidth = '0';
   }
 
   colgroup.innerHTML = `<col style="width: ${chkColW}px;">` + order.map(k => {
@@ -12923,6 +12978,7 @@ window.addEventListener('orientationchange', () => {
   if (_dsmIpo.open && window.innerWidth > window.innerHeight) {
     const ov = document.getElementById('dsm-inpage-offline');
     if (ov) ov.classList.remove('show-land-list');
+    dsmToggleInPageOfflineFullscreen(false);
   }
   setTimeout(() => {
     _dsmSyncAppNotchClass();
@@ -13161,10 +13217,12 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
       const tr = _dsmIpo.tracks[_dsmIpo.idx];
       const c1 = document.getElementById('dsm-ipo-counter');
       const c2 = document.getElementById('dsm-ipo-land-counter');
+      const c3 = document.getElementById('dsm-ipo-fs-counter');
       const cnt = `Titel ${_dsmIpo.idx + 1} / ${_dsmIpo.tracks.length}`;
       _dsmIpoRenderHeader(alb.title || '', (tr && (tr.title || tr.name)) || 'Titel', !_curEl.paused && !_curEl.ended);
       if (c1) c1.textContent = cnt;
       if (c2) c2.textContent = cnt;
+      if (c3) c3.textContent = cnt;
       _dsmSyncAppNotchClass();
       _dsmIpoRenderTrackList();
       _dsmIpoSyncNowPlayingBanner();
@@ -13214,10 +13272,12 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
       const previewTr = tracks[targetIdx] || tracks[0];
       const c1 = document.getElementById('dsm-ipo-counter');
       const c2 = document.getElementById('dsm-ipo-land-counter');
+      const c3 = document.getElementById('dsm-ipo-fs-counter');
       const cnt = `Titel ${targetIdx + 1} / ${tracks.length}`;
       _dsmIpoRenderHeader(alb.title || '', (previewTr && (previewTr.title || previewTr.name)) || 'Titel', false);
       if (c1) c1.textContent = cnt;
       if (c2) c2.textContent = cnt;
+      if (c3) c3.textContent = cnt;
       const curEl = document.getElementById('dsm-ipo-cur');
       const durEl = document.getElementById('dsm-ipo-dur');
       const seekEl = document.getElementById('dsm-ipo-seek');
@@ -13308,9 +13368,28 @@ function dsmCloseInPageOfflinePlayer() {
   _dsmIpo.open = false;
   document.body.classList.remove('dsm-ipo-open');
   const ov = document.getElementById('dsm-inpage-offline');
-  if (ov) ov.classList.add('hidden');
-  if (ov) ov.classList.remove('show-land-list');
+  if (ov) {
+    ov.classList.add('hidden');
+    ov.classList.remove('show-land-list', 'is-fs');
+  }
+  dsmToggleInPageOfflineFullscreen(false);
   dsmOpenOfflineMusicModal();
+}
+
+function dsmToggleInPageOfflineFullscreen(forceState = null) {
+  const ov = document.getElementById('dsm-inpage-offline');
+  if (!ov) return;
+  const next = typeof forceState === 'boolean' ? forceState : !ov.classList.contains('is-fs');
+  ov.classList.toggle('is-fs', next);
+  const btn = document.getElementById('dsm-ipo-fs-btn');
+  if (btn) {
+    btn.classList.toggle('active', next);
+    btn.title = next ? 'Vollbild verkleinern' : 'Vollbild';
+    btn.setAttribute('aria-label', next ? 'Vollbild verkleinern' : 'Vollbild');
+    btn.innerHTML = next
+      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+  }
 }
 
 function dsmToggleInPageOfflineList() {
@@ -13399,10 +13478,12 @@ function _dsmIpoPlayIndex(idx, autoPlay = true, seekSec = 0) {
   if (_dsmIpoIsViewingPlaying()) {
     const c1 = document.getElementById('dsm-ipo-counter');
     const c2 = document.getElementById('dsm-ipo-land-counter');
+    const c3 = document.getElementById('dsm-ipo-fs-counter');
     const cnt = `Titel ${idx + 1} / ${_dsmIpo.tracks.length}`;
     _dsmIpoRenderHeader(albTitle, tr.title || tr.name || 'Titel', autoPlay || (!el.paused && !el.ended));
     if (c1) c1.textContent = cnt;
     if (c2) c2.textContent = cnt;
+    if (c3) c3.textContent = cnt;
 
     const ov = document.getElementById('dsm-inpage-offline');
     if (ov) ov.classList.remove('show-land-list');

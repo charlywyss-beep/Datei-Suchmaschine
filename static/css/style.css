@@ -2396,7 +2396,7 @@ html.light .dsm-subchip-more:hover {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid #2563eb;
+  border: 1px solid rgba(255, 255, 255, 0.45);
   background: #2563eb;
   color: #ffffff;
   display: inline-flex;
@@ -2405,26 +2405,38 @@ html.light .dsm-subchip-more:hover {
   font-size: 13px;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.14s ease, transform 0.1s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 .dsm-nav-arrow:hover:not(:disabled) {
   background: #1d4ed8;
-  border-color: #1d4ed8;
+  border-color: rgba(255, 255, 255, 0.65);
 }
 .dsm-nav-arrow:active:not(:disabled) {
   transform: scale(0.95);
 }
 .dsm-nav-arrow:disabled {
   background: #1e293b;
-  border-color: #334155;
-  color: #64748b;
+  border-color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.92);
   cursor: default;
-  opacity: 0.7;
+  opacity: 1;
+}
+html.light .dsm-nav-arrow:not(:disabled) {
+  border-color: #1e3a8a !important;
+}
+html.light .dsm-nav-arrow:hover:not(:disabled) {
+  border-color: #172554 !important;
 }
 html.light .dsm-nav-arrow:disabled {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #94a3b8 !important;
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #334155 !important;
+  opacity: 1 !important;
+}
+
+#results-media-banner {
+  border-top-left-radius: 15px;
+  border-top-right-radius: 15px;
 }
 
 .dsm-breadcrumbs {
@@ -2557,9 +2569,81 @@ html.light .dsm-addr-btn-all-levels.active .dsm-addr-cnt {
   color: #ffffff !important;
 }
 
-/* Mobile Pfeil-Leiste direkt über der Ergebnisliste (Desktop ausgeblendet) */
+/* Einheitliche Ordner-Pfeil- & Ansichts-Zeile direkt über der Ergebnisliste (Desktop, iPad & iPhone Quer 1-zeilig; schmales iPhone-Hochformat 2-zeilig) */
+#dsm-desktop-nav-arrows {
+  display: none !important;
+}
+#dsm-results-controls-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 16px;
+  row-gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
 #dsm-mobile-nav-arrows {
-  display: none;
+  order: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+#dsm-mobile-nav-arrows .dsm-nav-arrow {
+  width: 52px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+#dsm-mobile-nav-arrows .dsm-nav-arrow:disabled {
+  box-shadow: none;
+}
+#dsm-results-controls-row #results-preview-bar {
+  order: 2;
+  margin-left: auto;
+  flex: 0 1 auto;
+  justify-content: flex-end !important;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 !important;
+  gap: 8px;
+}
+#dsm-results-controls-row #results-preview-bar #btn-reset-columns,
+#dsm-results-controls-row #results-preview-bar #btn-toggle-preview,
+#dsm-results-controls-row #results-preview-bar #view-mode-switch {
+  height: 34px;
+  min-height: 34px;
+  border-radius: 9px;
+  box-sizing: border-box;
+}
+#dsm-results-controls-row #results-preview-bar #view-mode-switch > button {
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 559px) {
+  #dsm-results-controls-row {
+    display: contents !important;
+  }
+  #dsm-results-controls-row #results-preview-bar {
+    order: initial !important;
+    margin-left: 0 !important;
+    justify-content: center !important;
+  }
+  #dsm-mobile-nav-arrows {
+    order: initial !important;
+    justify-content: center !important;
+    padding: 0 4px !important;
+  }
 }
 
 /* Kompakter Aktions-Auswahlbutton (•••) in Spalte „Aktionen“ auf Mobilgeräten */
@@ -3560,24 +3644,26 @@ html.light .dsm-dlna-hint {
   padding: 0 4px;
   font-variant-numeric: tabular-nums;
 }
-.dsm-circle-btn {
+.dsm-circle-btn,
+html.light .dsm-circle-btn,
+.dsm-circle-btn.active,
+html.light .dsm-circle-btn.active {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(6px);
-  color: #ffffff;
+  border: 1px solid #93c5fd !important;
+  background: #2563eb !important;
+  color: #ffffff !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.35);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38) !important;
   transition: background 0.12s ease, transform 0.1s ease;
 }
-.dsm-circle-btn:hover { background: #2563eb; }
+.dsm-circle-btn:hover,
+html.light .dsm-circle-btn:hover { background: #1d4ed8 !important; }
 .dsm-circle-btn:active { transform: scale(0.92); }
-.dsm-circle-btn.active { background: #2563eb; border-color: #93c5fd; }
 
 /* Moderner Musik-Player in der Vorschau (und im 2-Spalten-Vollbild) */
 .dsm-mp-card {
@@ -5253,6 +5339,7 @@ html.light .dsm-offline-album-row .dsm-off-sub {
 .dsm-ipo {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 9998;
   background: #0f172a;
   color: #f8fafc;
@@ -5260,7 +5347,16 @@ html.light .dsm-offline-album-row .dsm-off-sub {
   flex-direction: column;
   padding: calc(10px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
   gap: 10px;
-  overflow-y: auto;
+  overflow: hidden;
+}
+html:has(body.dsm-ipo-open),
+body.dsm-ipo-open {
+  overflow: hidden !important;
+  scrollbar-width: none;
+}
+html:has(body.dsm-ipo-open)::-webkit-scrollbar,
+body.dsm-ipo-open::-webkit-scrollbar {
+  display: none;
 }
 html.light .dsm-ipo {
   background: #f8fafc !important;
@@ -5305,11 +5401,24 @@ html.light .dsm-ipo-btn-primary:active {
   background: #1d4ed8 !important;
 }
 .dsm-ipo-counter {
-  font-size: 12.5px;
-  font-weight: 700;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
   color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
 }
 html.light .dsm-ipo-counter {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
 .dsm-ipo-land-only,
@@ -5317,12 +5426,113 @@ html.light .dsm-ipo-counter {
   display: none;
 }
 .dsm-ipo-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   text-align: center;
   flex-shrink: 0;
+}
+/* Runder Vergrößern-/Verkleinern-Button exakt wie im normalen Musik-Player (immer Blau-Weiß) */
+.dsm-ipo-fs-btn,
+html.light .dsm-ipo-fs-btn {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  z-index: 25;
+  width: 42px;
+  height: 42px;
+  background: #2563eb !important;
+  border: 1px solid #93c5fd !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38) !important;
+}
+.dsm-ipo-fs-counter {
+  display: none;
+  margin-top: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(37, 99, 235, 0.22);
+  border: 1px solid #3b82f6;
+  color: #93c5fd;
+}
+html.light .dsm-ipo-fs-counter {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+/* Hochkant-Vollbild im Offline-Player (identisch zum normalen Musik-Player!) */
+.dsm-ipo.is-fs {
+  justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom));
+  gap: 0;
+}
+.dsm-ipo.is-fs .dsm-ipo-hdr,
+.dsm-ipo.is-fs .dsm-ipo-tracklist {
+  display: none !important;
+}
+.dsm-ipo.is-fs .dsm-ipo-body {
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+  gap: 18px;
+}
+.dsm-ipo.is-fs .dsm-ipo-fs-btn {
+  position: fixed;
+  top: max(14px, calc(env(safe-area-inset-top) + 10px));
+  right: max(14px, calc(env(safe-area-inset-right) + 10px));
+  width: 46px;
+  height: 46px;
+  background: #2563eb !important;
+  border-color: #93c5fd !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42) !important;
+}
+.dsm-ipo.is-fs .dsm-ipo-cover {
+  width: min(84vw, 42dvh, 360px) !important;
+  height: min(84vw, 42dvh, 360px) !important;
+  border-radius: 18px;
+  box-shadow: 0 18px 46px rgba(2, 6, 23, 0.36);
+}
+.dsm-ipo.is-fs .dsm-ipo-right {
+  gap: 0;
+}
+.dsm-ipo.is-fs .dsm-ipo-head-block {
+  gap: 6px;
+}
+.dsm-ipo.is-fs .dsm-ipo-fs-counter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dsm-ipo.is-fs .dsm-ipo-seek-wrap {
+  margin-top: 20px;
+}
+.dsm-ipo.is-fs .dsm-ipo-ctrls {
+  gap: 8px;
+  margin-top: 10px;
+}
+.dsm-ipo.is-fs .dsm-ipo-cbtn {
+  width: 44px;
+  height: 44px;
+}
+.dsm-ipo.is-fs .dsm-ipo-cbtn.is-play {
+  width: 62px;
+  height: 62px;
+  font-size: 20px;
+}
+.dsm-ipo.is-fs .dsm-ipo-pills {
+  margin-top: 24px;
+  gap: 12px;
+}
+.dsm-ipo.is-fs .dsm-ipo-pill {
+  height: 38px;
+  padding: 0 15px;
+  font-size: 13px;
 }
 .dsm-ipo-cover {
   width: min(62vw, 29dvh, 250px);
@@ -5491,7 +5701,7 @@ html.light .dsm-ipo-times {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-top: -6px;
+  margin-top: 2px;
 }
 .dsm-ipo-cbtn {
   width: 38px;
@@ -5541,7 +5751,7 @@ html.light .dsm-ipo-cbtn.is-play {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 .dsm-ipo-pill {
   height: 34px;
@@ -5695,7 +5905,8 @@ html.light .dsm-ipo-row,
 html.light .dsm-ipo-row .dsm-ipo-rname { color: #0f172a !important; }
 html.light .dsm-ipo-row .dsm-ipo-rn,
 html.light .dsm-ipo-row .dsm-ipo-rsz { color: #475569 !important; }
-.dsm-ipo-row.is-cur {
+.dsm-ipo-row.is-cur,
+html.light .dsm-ipo-row.is-cur {
   position: sticky;
   top: 0;
   z-index: 4;
@@ -5706,11 +5917,10 @@ html.light .dsm-ipo-row .dsm-ipo-rsz { color: #475569 !important; }
 }
 .dsm-ipo-row.is-cur .dsm-ipo-rn,
 .dsm-ipo-row.is-cur .dsm-ipo-rname,
-.dsm-ipo-row.is-cur .dsm-ipo-rsz {
-  color: #ffffff !important;
-}
-html.light .dsm-ipo-row.is-cur {
-  background: #2563eb !important;
+.dsm-ipo-row.is-cur .dsm-ipo-rsz,
+html.light .dsm-ipo-row.is-cur .dsm-ipo-rn,
+html.light .dsm-ipo-row.is-cur .dsm-ipo-rname,
+html.light .dsm-ipo-row.is-cur .dsm-ipo-rsz {
   color: #ffffff !important;
 }
 
@@ -5720,40 +5930,51 @@ html.light .dsm-ipo-row.is-cur {
   html:has(body.dsm-ipo-open) {
     overflow-x: clip !important;
     overflow-y: auto !important;
+    scrollbar-width: none;
   }
   body.dsm-ipo-open {
     overflow-x: clip !important;
     overflow-y: auto !important;
     min-height: calc(100lvh + 260px) !important;
+    scrollbar-width: none;
+  }
+  @media (display-mode: standalone) {
+    html:has(body.dsm-ipo-open),
+    body.dsm-ipo-open {
+      overflow: hidden !important;
+      min-height: 100dvh !important;
+    }
   }
   .dsm-ipo {
     height: 100dvh;
     touch-action: pan-y;
     padding-top: 2px;
     padding-bottom: 2px;
-    padding-left: max(68px, calc(env(safe-area-inset-left) + 10px));
-    padding-right: max(14px, calc(env(safe-area-inset-right) + 8px));
+    padding-left: max(58px, calc(env(safe-area-inset-left) - 1px));
+    padding-right: 16px;
     overflow: hidden;
     gap: 0;
   }
   html.dsm-notch-right .dsm-ipo {
-    padding-left: max(14px, calc(env(safe-area-inset-left) + 8px));
-    padding-right: max(68px, calc(env(safe-area-inset-right) + 10px));
+    padding-left: 16px;
+    padding-right: max(58px, calc(env(safe-area-inset-right) - 1px));
   }
-  .dsm-ipo-hdr { display: none !important; }
+  .dsm-ipo-hdr,
+  .dsm-ipo-fs-btn,
+  .dsm-ipo-fs-counter { display: none !important; }
   .dsm-ipo-land-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: auto;
+    margin-bottom: 14px;
   }
   .dsm-ipo-land-right-btns {
-    gap: 16px !important;
+    gap: 10px !important;
   }
   .dsm-ipo-land-bar .dsm-ipo-btn {
     height: 42px;
-    padding: 0 15px;
+    padding: 0 14px;
     font-size: 14.5px;
     font-weight: 700;
     border-radius: 10px;
@@ -5764,8 +5985,12 @@ html.light .dsm-ipo-row.is-cur {
     justify-content: center;
   }
   .dsm-ipo-land-bar .dsm-ipo-counter {
+    height: 42px;
+    padding: 0 13px;
+    border-radius: 10px;
+    font-size: 14.5px;
+    font-weight: 700;
     white-space: nowrap;
-    font-size: 12.5px;
   }
   .dsm-ipo-body {
     flex: 1;
@@ -5779,21 +6004,26 @@ html.light .dsm-ipo-row.is-cur {
   .dsm-ipo-cover {
     height: calc(100dvh - 4px);
     max-height: calc(100dvh - 4px);
-    width: auto;
-    aspect-ratio: 1 / 1;
-    max-width: 48vw;
+    width: min(50vw, calc(100dvh + 10px));
+    max-width: 50vw;
     border-radius: 12px;
     touch-action: pan-y;
+  }
+  .dsm-ipo-cover img {
+    object-fit: cover;
   }
   .dsm-ipo-right {
     flex: 1;
     min-width: 0;
     max-width: none;
     height: 100%;
-    padding: 12px 0;
+    padding: 10px 0 10px;
     box-sizing: border-box;
     justify-content: flex-start;
-    gap: 11px;
+    gap: 0;
+  }
+  .dsm-ipo-head-block {
+    gap: 0;
   }
   .dsm-ipo-band {
     font-size: clamp(19px, 3vw, 24px);
@@ -5802,17 +6032,26 @@ html.light .dsm-ipo-row.is-cur {
   .dsm-ipo-album {
     font-size: clamp(13.5px, 2.1vw, 16px);
     color: #ffffff;
+    margin-top: 4px;
+  }
+  .dsm-ipo-album:empty {
+    display: none;
   }
   .dsm-ipo-song-pill {
     font-size: clamp(14px, 2.2vw, 17px);
     padding: 6px 14px;
+    margin-top: 16px;
   }
-  .dsm-ipo-ctrls { gap: 6px; margin-top: 0; }
+  .dsm-ipo-seek-wrap {
+    margin-top: auto;
+    padding-top: 0;
+  }
+  .dsm-ipo-ctrls { gap: 6px; margin-top: 10px; }
   .dsm-ipo-cbtn { width: 40px; height: 40px; }
   .dsm-ipo-cbtn.is-play { width: 56px; height: 56px; font-size: 19px; }
   .dsm-ipo-pills {
     gap: 12px;
-    margin-top: auto;
+    margin-top: 22px;
   }
   .dsm-ipo-pill {
     height: 38px;
@@ -5830,7 +6069,7 @@ html.light .dsm-ipo-row.is-cur {
     gap: 5px !important;
   }
   .dsm-ipo-land-bar {
-    margin-bottom: auto !important;
+    margin-bottom: 6px !important;
   }
   .dsm-ipo-land-bar .dsm-ipo-btn {
     height: 36px !important;
@@ -5839,6 +6078,11 @@ html.light .dsm-ipo-row.is-cur {
   }
   .dsm-ipo-land-bar .dsm-ipo-btn-icon {
     width: 36px !important;
+  }
+  .dsm-ipo-land-bar .dsm-ipo-counter {
+    height: 36px !important;
+    padding: 0 10px !important;
+    font-size: 13.5px !important;
   }
   .dsm-ipo-band {
     font-size: 18px !important;
@@ -5855,12 +6099,15 @@ html.light .dsm-ipo-row.is-cur {
   .dsm-ipo-song-pill {
     font-size: 13.5px !important;
     padding: 4px 12px !important;
-    margin-top: 1px !important;
+    margin-top: 6px !important;
   }
   .dsm-ipo-song-pill.is-long,
   .dsm-ipo-song-pill.is-xlong {
     font-size: 12px !important;
     padding: 3px 10px !important;
+  }
+  .dsm-ipo-seek-wrap {
+    padding-top: 6px !important;
   }
   .dsm-ipo-seek {
     height: 16px !important;
@@ -5875,7 +6122,7 @@ html.light .dsm-ipo-row.is-cur {
   }
   .dsm-ipo-pills {
     gap: 10px !important;
-    margin-top: auto !important;
+    margin-top: 14px !important;
   }
   .dsm-ipo-pill {
     height: 32px !important;
@@ -6374,8 +6621,8 @@ html.is-remote-client #btn-handoff-folder-seven,
 html.is-remote-client #btn-handoff-seven-folder,
 html.is-remote-client #view-preset-wrap,
 html.is-remote-client #btn-local-reset-reload,
-html.is-remote-client #btn-nav-open-explorer,
-html.is-remote-client #btn-nav-copy-path,
+html.is-remote-client #explorer-nav-bar #btn-nav-open-explorer,
+html.is-remote-client #explorer-nav-bar #btn-nav-copy-path,
 html.is-remote-client #btn-tf-win-browse,
 html.is-remote-client #guide-open-git-wrap,
 html.is-remote-client #btn-git-update {
@@ -7341,9 +7588,7 @@ html.light #results-media-banner .dsm-banner-actions-pair > #dsm-banner-offline-
   #dsm-mobile-nav-arrows {
     display: flex !important;
     align-items: center;
-    justify-content: center;
     gap: 8px;
-    padding: 0 4px;
   }
   #dsm-mobile-nav-arrows .dsm-nav-arrow {
     width: 52px !important;
@@ -7689,8 +7934,93 @@ html.light #results-media-banner .dsm-banner-actions-pair > #dsm-banner-offline-
   #preview-splitter {
     display: none !important;
   }
+
+  /* Ordner-Pfeiltasten (← → ↑) im iPhone-Querformat linksbündig, Ansichts-Buttons rechtsbündig (klar getrennt auf 1 Zeile) */
+  #explorer-nav-bar {
+    padding: 8px 10px !important;
+    border-radius: 14px !important;
+  }
+  #dsm-desktop-nav-arrows {
+    display: none !important;
+  }
+  #explorer-nav-bar .dsm-explorer-path-group {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  #explorer-nav-bar .dsm-breadcrumbs {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  #explorer-nav-bar .dsm-explorer-actions-group {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    gap: 6px !important;
+  }
+  #dsm-results-controls-row {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    column-gap: 16px !important;
+    row-gap: 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+  }
+  #dsm-mobile-nav-arrows {
+    order: 1 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    padding: 0 !important;
+    flex: 0 0 auto !important;
+  }
+  #dsm-mobile-nav-arrows .dsm-nav-arrow {
+    width: 52px !important;
+    height: 34px !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  }
+  #dsm-mobile-nav-arrows .dsm-nav-arrow:disabled {
+    box-shadow: none;
+  }
+  #results-preview-bar {
+    order: 2 !important;
+    margin-left: auto !important;
+    flex: 0 1 auto !important;
+    justify-content: flex-end !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    gap: 8px !important;
+  }
+  #results-preview-bar #btn-reset-columns,
+  #results-preview-bar #btn-toggle-preview,
+  #results-preview-bar #view-mode-switch {
+    height: 34px !important;
+    min-height: 34px !important;
+    border-radius: 9px !important;
+    box-sizing: border-box !important;
+  }
+  #results-preview-bar #view-mode-switch > button {
+    height: 100% !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
   #view-table-wrapper {
     max-height: none !important;
+    border-radius: 14px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
   }
 
   /* Vorschau im Querformat als voll deckender 2-Spalten-Vollbild-Sheet (links volle Höhe PDF/Bild, rechts Infos+Buttons) */
@@ -8871,5 +9201,79 @@ html.light #remote-offline-notice .dsm-off-retry-btn {
   background-color: #f8fafc !important;
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
+}
+
+/* ============================================================================
+   V2.0.03: EINHEITLICHER FEINER RAHMEN FÜR ALLE FELDER & KARTEN (HELL & DUNKEL)
+   Identischer Rahmen über alle Sektionskarten, Toolbar, Explorer-Leiste,
+   Ergebnisfeld und Desktop-Vorschau — abgestimmt auf die Pfeil-Buttons.
+   ============================================================================ */
+@media screen {
+  html.dark .glass-card:not(.ring-2),
+  html.dark .ui-section-card,
+  html.dark #results-toolbar,
+  html.dark #explorer-nav-bar,
+  html.dark #view-table-wrapper,
+  html:not(.light) .glass-card:not(.ring-2),
+  html:not(.light) .ui-section-card,
+  html:not(.light) #results-toolbar,
+  html:not(.light) #explorer-nav-bar,
+  html:not(.light) #view-table-wrapper {
+    border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  }
+
+  html.light .glass-card:not(.ring-2),
+  html.light .ui-section-card,
+  html.light #results-toolbar,
+  html.light #explorer-nav-bar,
+  html.light #view-table-wrapper {
+    border: 1px solid #94a3b8 !important;
+  }
+
+  html.light #view-grid-wrapper .glass-card:hover {
+    border-color: #2563eb !important;
+  }
+}
+@media screen and (min-width: 769px) and (min-height: 541px) {
+  html.dark #preview-pane:not(.dsm-fullscreen),
+  html:not(.light) #preview-pane:not(.dsm-fullscreen) {
+    border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  }
+  html.light #preview-pane:not(.dsm-fullscreen) {
+    border: 1px solid #94a3b8 !important;
+  }
+}
+
+/* Kein 3px-Überstand am letzten Spalten-Griff -> verhindert unnötigen horizontalen Scrollbalken bei geöffneter Vorschau */
+.seven-parity-table thead th.th-cell-last .col-resize-handle {
+  right: 0 !important;
+  width: 6px !important;
+}
+#results-table-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+#results-table-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+#results-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+#results-table-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+}
+#results-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+html.light #results-table-scroll {
+  scrollbar-color: #cbd5e1 transparent;
+}
+html.light #results-table-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html.light #results-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
