@@ -10418,12 +10418,19 @@ function _dsmSyncFullscreenExitFab(pane, isFs) {
   }
 }
 
+let _dsmFsSavedScrollY = 0;
 function dsmTogglePreviewFullscreen(forceClose = false) {
   const pane = document.getElementById('preview-pane');
   if (!pane) return;
-  const next = forceClose ? false : !pane.classList.contains('dsm-fullscreen');
+  const wasFs = pane.classList.contains('dsm-fullscreen');
+  const next = forceClose ? false : !wasFs;
+  if (next && !wasFs) {
+    _dsmFsSavedScrollY = window.scrollY || 0;
+  }
   pane.classList.toggle('dsm-fullscreen', next);
   document.documentElement.classList.toggle('dsm-preview-fs-active', next);
+  const mpCard = document.getElementById('dsm-mp-card');
+  if (!next && mpCard) mpCard.classList.remove('show-land-list');
   ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
     const node = document.getElementById(id);
     if (!node) return;
@@ -10433,6 +10440,11 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   if (!next) {
     _dsmSlideshowOpenedPane = false;
     pane.classList.remove('dsm-img-fs', 'dsm-ss-hud-hidden');
+    if (wasFs && _dsmFsSavedScrollY > 0) {
+      const y = _dsmFsSavedScrollY;
+      _dsmFsSavedScrollY = 0;
+      requestAnimationFrame(() => { try { window.scrollTo(0, y); } catch (_) {} });
+    }
     if (pane.classList.contains('is-audio-preview')) {
       requestAnimationFrame(() => dsmScrollActivePlaylistRow(false));
     }
@@ -10441,8 +10453,8 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   }
   _dsmSyncFullscreenExitFab(pane, next);
   _dsmRefreshOverlayIcons();
-  if (next && window.innerWidth > window.innerHeight && window.innerHeight <= 600) {
-    setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
+  if (next) {
+    try { window.scrollTo(0, 0); } catch (_) {}
   }
   if (_dsmImgZoomCtrl && typeof _dsmImgZoomCtrl.fit === 'function') {
     requestAnimationFrame(() => setTimeout(() => _dsmImgZoomCtrl && _dsmImgZoomCtrl.fit(), 60));
@@ -11237,6 +11249,13 @@ function _dsmSyncMusicUi() {
       ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
       : '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.86-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>';
   }
+  const songPill = document.getElementById('dsm-mp-title');
+  if (songPill) {
+    const baseSong = songPill.dataset.cleanSong || songPill.textContent.replace(/^♪\s*/, '');
+    const nextTxt = playing ? ('♪ ' + baseSong) : baseSong;
+    if (songPill.textContent !== nextTxt) songPill.textContent = nextTxt;
+    songPill.classList.toggle('is-playing-song', !!playing);
+  }
   const dur = dlnaOn
     ? (_dsmMusic.dlnaDur || (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0))
     : (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0);
@@ -11309,10 +11328,25 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
 
   const audioList = _dsmGetActiveMusicPlaylist(path);
   const trackIdx = audioList.findIndex(f => f.path === path);
-  const trackBadge = (trackIdx >= 0 && audioList.length > 1) ? `<span class="dsm-mp-track-badge">Titel ${trackIdx + 1} / ${audioList.length}</span>` : '';
+  const trackCounterText = (trackIdx >= 0 && audioList.length > 0)
+    ? `Titel ${trackIdx + 1} / ${audioList.length}`
+    : (audioList.length > 0 ? `Titel 1 / ${audioList.length}` : 'Titel 1 / 1');
   const cleanTitle = _dsmCleanTrackTitle(rawName);
   const rawFolderName = _dsmDirOf(fileObj || { path }).split('\\').filter(Boolean).pop() || '';
   const folderName = typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawFolderName) : rawFolderName;
+  const bandAlbum = folderName
+    ? (typeof _dsmIpoSplitBandAndAlbum === 'function' ? _dsmIpoSplitBandAndAlbum(folderName) : { band: folderName, album: '' })
+    : { band: '', album: '' };
+  const formattedSong = (typeof _dsmFormatTwoLineOfflineTitle === 'function')
+    ? _dsmFormatTwoLineOfflineTitle(cleanTitle, folderName || '')
+    : cleanTitle;
+  const isPlayingNow = _dsmIsDlnaActive()
+    ? (_dsmMusic.dlnaState === 'PLAYING' || _dsmMusic.dlnaState === 'TRANSITIONING')
+    : Boolean(autoPlay || (audioEl && !audioEl.paused && !audioEl.ended));
+  const bandTxt = bandAlbum.band || '';
+  const bandLenCls = bandTxt.length > 42 ? ' is-xlong' : (bandTxt.length > 24 ? ' is-long' : '');
+  const pillDisplayTxt = isPlayingNow ? ('♪ ' + formattedSong) : formattedSong;
+  const songLenCls = pillDisplayTxt.length > 44 ? ' is-xlong' : (pillDisplayTxt.length > 28 ? ' is-long' : '');
   _dsmMusic.currentTitle = cleanTitle;
   _dsmMusic.currentAlbum = folderName;
   _dsmMusic.currentCoverUrl = _dsmCoverUrl('api/audio-cover', path);
@@ -11325,51 +11359,62 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
 
   stage.innerHTML = `
     <div id="dsm-mp-card" class="dsm-mp-card">
+      <button id="dsm-mp-theme-btn" type="button" class="dsm-player-theme-circle" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
       <div class="dsm-float-btns">
         <button id="dsm-mp-fs-btn" type="button" class="dsm-circle-btn" onclick="dsmTogglePreviewFullscreen()" title="Vollbild"></button>
       </div>
       <div id="dsm-mp-cover-slot" class="dsm-mp-cover-wrap" ondblclick="dsmTogglePreviewFullscreen()">
         <div style="width:100%; height:100%; border-radius:14px; background:rgba(148,163,184,0.12);"></div>
       </div>
-      <div class="dsm-mp-meta">
-        <div class="dsm-mp-title">${escapeHtml(cleanTitle)}</div>
-        <div class="dsm-mp-sub">
-          ${trackBadge}
-          ${folderName ? `<span>📁 ${escapeHtml(folderName)}</span>` : ''}
+      <div class="dsm-mp-right">
+        <div class="dsm-mp-land-bar">
+          <button type="button" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="togglePreviewPane(false)" title="Zurück zur Übersicht">← Zurück</button>
+          <span id="dsm-mp-land-counter" class="dsm-ipo-counter">${trackCounterText}</span>
+          <div class="dsm-mp-land-right-btns flex items-center">
+            ${audioList.length > 0 ? `<button type="button" id="dsm-mp-land-list-btn" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmToggleOnlineLandList()">Liste</button>` : ''}
+            <button type="button" class="dsm-ipo-btn dsm-ipo-btn-icon" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+          </div>
+        </div>
+        <div class="dsm-mp-meta">
+          ${bandTxt ? `<div id="dsm-mp-band" class="dsm-mp-band${bandLenCls}">${escapeHtml(bandTxt)}</div>` : ''}
+          ${bandAlbum.album ? `<div id="dsm-mp-album" class="dsm-mp-album">${escapeHtml(bandAlbum.album)}</div>` : ''}
+          <div id="dsm-mp-title" class="dsm-mp-song-pill${songLenCls}${isPlayingNow ? ' is-playing-song' : ''}" data-clean-song="${escapeHtml(formattedSong)}">${escapeHtml(pillDisplayTxt)}</div>
+          ${audioList.length > 1 ? `<span id="dsm-mp-fs-counter" class="dsm-mp-fs-counter">${trackCounterText}</span>` : ''}
+        </div>
+        <div class="dsm-mp-progress">
+          <input id="dsm-mp-seek" class="dsm-mp-seek" type="range" min="0" max="1000" value="0"
+            onpointerdown="dsmMusicSeekStart(event, this)" ontouchstart="dsmMusicSeekStart(event, this)" onmousedown="dsmMusicSeekStart(event, this)"
+            oninput="dsmMusicSeekPreview(this.value)"
+            onchange="dsmMusicSeekCommit(this.value)">
+          <div class="dsm-mp-times">
+            <span id="dsm-mp-cur">0:00</span>
+            <span id="dsm-mp-dur">--:--</span>
+          </div>
+        </div>
+        <div class="dsm-mp-controls">
+          <button id="dsm-mp-shuffle" type="button" class="dsm-mp-btn ${_dsmMusic.shuffle ? 'on' : ''}" onclick="dsmMusicToggleShuffle()" title="Zufallswiedergabe"><i class="fa-solid fa-shuffle text-xs"></i></button>
+          <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺10</button>
+          <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel / Neustart"><i class="fa-solid fa-backward-step text-sm"></i></button>
+          <button id="dsm-mp-play" type="button" class="dsm-mp-play" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause (Leertaste)"></button>
+          <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step text-sm"></i></button>
+          <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10↻</button>
+          <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
+        </div>
+        <div class="dsm-mp-extras">
+          <div class="dsm-mp-extras-group dsm-mp-extras-outputs">
+            ${dlnaBtnHtml}
+          </div>
+          <div class="dsm-mp-extras-group dsm-mp-extras-modes">
+            <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover</button>
+            <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmMusic.autoNext ? 'on' : 'off'}" onclick="dsmMusicToggleAutoNext()" title="Automatisch zum nächsten Titel wechseln">⏭ Auto-Weiter</button>
+          </div>
+          ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
+            <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
+            <input id="dsm-mp-vol" type="range" min="0" max="100" value="${(_dsmIsDlnaActive() && typeof _dsmMusic.dlnaVol === 'number') ? _dsmMusic.dlnaVol : volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
+          </div>`}
         </div>
       </div>
-      <div class="dsm-mp-progress">
-        <input id="dsm-mp-seek" class="dsm-mp-seek" type="range" min="0" max="1000" value="0"
-          onpointerdown="dsmMusicSeekStart(event, this)" ontouchstart="dsmMusicSeekStart(event, this)" onmousedown="dsmMusicSeekStart(event, this)"
-          oninput="dsmMusicSeekPreview(this.value)"
-          onchange="dsmMusicSeekCommit(this.value)">
-        <div class="dsm-mp-times">
-          <span id="dsm-mp-cur">0:00</span>
-          <span id="dsm-mp-dur">--:--</span>
-        </div>
-      </div>
-      <div class="dsm-mp-controls">
-        <button id="dsm-mp-shuffle" type="button" class="dsm-mp-btn ${_dsmMusic.shuffle ? 'on' : ''}" onclick="dsmMusicToggleShuffle()" title="Zufallswiedergabe"><i class="fa-solid fa-shuffle text-xs"></i></button>
-        <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(-10)" title="10 Sek. zurück">↺10</button>
-        <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(-1, true)" title="Vorheriger Titel / Neustart"><i class="fa-solid fa-backward-step text-sm"></i></button>
-        <button id="dsm-mp-play" type="button" class="dsm-mp-play" onclick="dsmMusicTogglePlay()" title="Abspielen / Pause (Leertaste)"></button>
-        <button type="button" class="dsm-mp-btn" onclick="dsmMusicStep(1, true)" title="Nächster Titel"><i class="fa-solid fa-forward-step text-sm"></i></button>
-        <button type="button" class="dsm-mp-btn dsm-mp-btn-sec" onclick="dsmMusicSkip(10)" title="10 Sek. vor">10↻</button>
-        <button id="dsm-mp-repeat" type="button" class="dsm-mp-btn ${_dsmMusic.repeat !== 'off' ? 'on' : ''}" onclick="dsmMusicCycleRepeat()" title="Wiederholen">${_dsmMusic.repeat === 'one' ? '<span class="text-xs font-extrabold">1</span>' : '<i class="fa-solid fa-repeat text-xs"></i>'}</button>
-      </div>
-      <div class="dsm-mp-extras">
-        <div class="dsm-mp-extras-group dsm-mp-extras-outputs">
-          ${dlnaBtnHtml}
-        </div>
-        <div class="dsm-mp-extras-group dsm-mp-extras-modes">
-          <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover</button>
-          <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmMusic.autoNext ? 'on' : 'off'}" onclick="dsmMusicToggleAutoNext()" title="Automatisch zum nächsten Titel wechseln">⏭ Auto-Weiter</button>
-        </div>
-        ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">
-          <i class="fa-solid fa-volume-high text-[11px] opacity-75"></i>
-          <input id="dsm-mp-vol" type="range" min="0" max="100" value="${(_dsmIsDlnaActive() && typeof _dsmMusic.dlnaVol === 'number') ? _dsmMusic.dlnaVol : volPct}" style="width:66px; accent-color:#2563eb;" oninput="dsmMusicSetVol(this.value)" title="Lautstärke">
-        </div>`}
-      </div>
+      <div id="dsm-mp-land-tracklist" class="dsm-mp-land-tracklist"></div>
     </div>`;
 
   _dsmRefreshOverlayIcons();
@@ -11482,10 +11527,54 @@ function _dsmRenderAudioPlaylist(audioList, activePath) {
       if (numEl) numEl.textContent = isCur ? '♪' : String(i + 1);
     }
   }
+  // Auch Vollbild-Querformat-Songliste (1:1 identisch zum Offline-Player) befüllen!
+  const landBox = document.getElementById('dsm-mp-land-tracklist');
+  if (landBox) {
+    const ba = typeof _dsmIpoSplitBandAndAlbum === 'function'
+      ? _dsmIpoSplitBandAndAlbum(_dsmMusic.currentAlbum || '')
+      : { band: _dsmMusic.currentAlbum || 'Titelliste', album: '' };
+    const hdrHtml = `
+      <div class="dsm-ipo-list-hdr">
+        <div class="min-w-0">
+          <div class="dsm-ipo-list-band">${escapeHtml(ba.band || 'Titelliste')}</div>
+          ${ba.album ? `<div class="dsm-ipo-list-alb">${escapeHtml(ba.album)}</div>` : ''}
+        </div>
+        <button type="button" class="dsm-ipo-list-close" onclick="dsmToggleOnlineLandList(false)" aria-label="Liste schließen">✕</button>
+      </div>
+    `;
+    const landRows = list.map((f, i) => {
+      const rawN = (f && f.name) || (f && f.path ? f.path.split('\\').pop() : ('Titel ' + (i + 1)));
+      const cleanT = _dsmCleanTrackTitle(rawN);
+      const isCur = i === activeIdx;
+      const sz = (f && typeof f.size === 'number' && f.size > 0) ? formatBytes(f.size) : '';
+      return `<div class="dsm-ipo-row${isCur ? ' is-cur' : ''}" onclick="dsmMusicPlayFromPlaylist(${i})">` +
+        `<span class="dsm-ipo-rn">${isCur ? '♪' : (i + 1)}</span>` +
+        `<span class="dsm-ipo-rname">${escapeHtml(cleanT)}</span>` +
+        (sz ? `<span class="dsm-ipo-rsz">${sz}</span>` : '') +
+      `</div>`;
+    }).join('');
+    landBox.innerHTML = hdrHtml + `<div class="dsm-ipo-list-scroll">${landRows}</div>`;
+  }
   requestAnimationFrame(() => {
     dsmScrollActivePlaylistRow(false);
     setTimeout(() => dsmScrollActivePlaylistRow(false), 90);
   });
+}
+
+function dsmToggleOnlineLandList(forceState = null) {
+  const card = document.getElementById('dsm-mp-card');
+  if (!card) return;
+  const next = typeof forceState === 'boolean' ? forceState : !card.classList.contains('show-land-list');
+  card.classList.toggle('show-land-list', next);
+  const btn = document.getElementById('dsm-mp-land-list-btn');
+  if (btn) btn.textContent = next ? '✕ Liste' : 'Liste';
+  if (next) {
+    requestAnimationFrame(() => {
+      const scrollEl = document.querySelector('#dsm-mp-land-tracklist .dsm-ipo-list-scroll');
+      const activeRow = scrollEl && scrollEl.querySelector('.dsm-ipo-row.is-cur');
+      if (scrollEl && activeRow) _dsmScrollRowToTopSlot(scrollEl, activeRow, false);
+    });
+  }
 }
 
 function _dsmScrollRowToTopSlot(scrollEl, activeRow, smooth = true) {
@@ -11516,6 +11605,8 @@ function dsmMusicPlayFromPlaylist(idx) {
     ? _dsmMusic._renderedPlaylist
     : _dsmGetActiveMusicPlaylist(_dsmMusic.currentPath);
   if (!list || idx < 0 || idx >= list.length) return;
+  const card = document.getElementById('dsm-mp-card');
+  if (card) card.classList.remove('show-land-list');
   _dsmMusic.autoPlayPending = true;
   selectPreviewRow(list[idx]);
 }
@@ -12980,18 +13071,23 @@ window.addEventListener('orientationchange', () => {
     if (ov) ov.classList.remove('show-land-list');
     dsmToggleInPageOfflineFullscreen(false);
   }
+  const mpCard = document.getElementById('dsm-mp-card');
+  if (mpCard) mpCard.classList.remove('show-land-list');
   setTimeout(() => {
     _dsmSyncAppNotchClass();
     if (_dsmIpo.open) {
-      if (window.innerWidth > window.innerHeight) {
-        try { window.scrollTo(0, 80); } catch (_) {}
-      } else if (typeof _dsmIpoScrollActiveRow === 'function') {
+      try { window.scrollTo(0, 0); } catch (_) {}
+      if (window.innerWidth <= window.innerHeight && typeof _dsmIpoScrollActiveRow === 'function') {
         _dsmIpoScrollActiveRow(false);
       }
     }
     const p = document.getElementById('preview-pane');
-    if (p && !p.classList.contains('hidden') && !p.classList.contains('dsm-fullscreen') && p.classList.contains('is-audio-preview')) {
-      dsmScrollActivePlaylistRow(false);
+    if (p && !p.classList.contains('hidden')) {
+      if (p.classList.contains('dsm-fullscreen')) {
+        try { window.scrollTo(0, 0); } catch (_) {}
+      } else if (p.classList.contains('is-audio-preview')) {
+        dsmScrollActivePlaylistRow(false);
+      }
     }
   }, 120);
 });
@@ -13207,9 +13303,11 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
     if (!forceStart && _dsmIpo.album && _dsmIpo.album.id === alb.id && _dsmIpo.tracks.length > 0 && _dsmIpo.idx >= 0 && _curEl && _curEl.src) {
       _dsmIpo.viewAlbum = _dsmIpo.album;
       _dsmIpo.viewTracks = _dsmIpo.tracks;
+      _dsmIpo._savedScrollY = window.scrollY || 0;
       _dsmIpo.open = true;
       dsmCloseOfflineMusicModal();
       document.body.classList.add('dsm-ipo-open');
+      try { window.scrollTo(0, 0); } catch (_) {}
       const ov = document.getElementById('dsm-inpage-offline');
       if (ov) ov.classList.remove('hidden', 'show-land-list');
       const covImg = document.getElementById('dsm-ipo-cover-img');
@@ -13228,9 +13326,6 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
       _dsmIpoSyncNowPlayingBanner();
       _dsmIpoSyncPlayBtn();
       _dsmIpoSyncProgress();
-      if (window.innerWidth > window.innerHeight) {
-        setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-      }
       return;
     }
 
@@ -13260,8 +13355,10 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
       }
     }
 
+    _dsmIpo._savedScrollY = window.scrollY || 0;
     dsmCloseOfflineMusicModal();
     document.body.classList.add('dsm-ipo-open');
+    try { window.scrollTo(0, 0); } catch (_) {}
     const ov = document.getElementById('dsm-inpage-offline');
     if (ov) ov.classList.remove('hidden', 'show-land-list');
     _dsmSyncAppNotchClass();
@@ -13287,9 +13384,6 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
       _dsmIpoRenderTrackList();
       _dsmIpoSyncNowPlayingBanner();
       _dsmIpoSyncPlayBtn();
-      if (window.innerWidth > window.innerHeight) {
-        setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-      }
       return;
     }
 
@@ -13305,9 +13399,6 @@ async function dsmOpenInPageOfflinePlayer(albumId = '', forceStart = false) {
     _dsmSyncMiniPlayer();
     _dsmIpoRenderTrackList();
     _dsmIpoPlayIndex(targetIdx, true, targetSec);
-    if (window.innerWidth > window.innerHeight) {
-      setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-    }
   } catch (e) {
     showToast('Offline-Album konnte nicht gestartet werden: ' + ((e && e.message) || e), 'error');
   }
@@ -13373,6 +13464,11 @@ function dsmCloseInPageOfflinePlayer() {
     ov.classList.remove('show-land-list', 'is-fs');
   }
   dsmToggleInPageOfflineFullscreen(false);
+  if (_dsmIpo._savedScrollY > 0) {
+    const y = _dsmIpo._savedScrollY;
+    _dsmIpo._savedScrollY = 0;
+    requestAnimationFrame(() => { try { window.scrollTo(0, y); } catch (_) {} });
+  }
   dsmOpenOfflineMusicModal();
 }
 

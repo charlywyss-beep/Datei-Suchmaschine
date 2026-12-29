@@ -435,6 +435,34 @@
       color: #ffffff !important;
       box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42) !important;
     }
+    .off-theme-circle {
+      display: none;
+      position: fixed;
+      top: max(14px, calc(env(safe-area-inset-top) + 10px));
+      left: max(14px, calc(env(safe-area-inset-left) + 10px));
+      z-index: 25;
+      width: 46px;
+      height: 46px;
+      border-radius: 999px;
+      border: 1px solid #94a3b8;
+      background: #ffffff;
+      color: #0f172a;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+    html.dark .off-theme-circle {
+      background: #1e293b;
+      border-color: rgba(255, 255, 255, 0.45);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(2, 6, 23, 0.42);
+    }
+    .off-theme-circle:active { transform: scale(0.92); }
+    body.is-fullscreen .off-theme-circle {
+      display: inline-flex;
+    }
     @media (min-width: 720px) {
       .player-main {
         flex-direction: row;
@@ -1035,53 +1063,44 @@
     }
 
     @media (orientation: landscape) and (max-height: 600px) {
-      /* WICHTIG für iOS Safari: body & .wrap müssen scrollbar bleiben (min-height > 100lvh),
-         damit Safari beim Wischen die obere Adress-/Tab-Leiste komplett ausblendet! */
-      html:has(body.player-open) {
-        overflow-x: clip !important;
-        overflow-y: auto !important;
-        scrollbar-width: none;
-      }
+      /* Seite im Querformat-Player fest fixiert -> kein Durchrutschen oder Verrutschen auf iOS Safari! */
+      html:has(body.player-open),
       body.player-open,
       body.player-open.is-fullscreen {
-        overflow-x: clip !important;
-        overflow-y: auto !important;
-        min-height: calc(100lvh + 260px) !important;
-        padding-bottom: 0;
+        overflow: hidden !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        min-height: 0 !important;
+        padding-bottom: 0 !important;
+        overscroll-behavior: none !important;
         scrollbar-width: none;
       }
       html:has(body.player-open)::-webkit-scrollbar,
       body.player-open::-webkit-scrollbar {
         display: none;
       }
-      @media (display-mode: standalone) {
-        html:has(body.player-open),
-        body.player-open,
-        body.player-open.is-fullscreen {
-          overflow: hidden !important;
-          min-height: 100dvh !important;
-        }
-      }
       body.player-open .topbar,
       body.player-open #quota-card,
       body.player-open #library-section,
       body.player-open #pwa-tip,
       body.player-open .player-top,
-      body.player-open .off-fs-circle {
+      body.player-open .off-fs-circle,
+      body.player-open .off-theme-circle {
         display: none !important;
       }
       body.player-open .wrap {
         max-width: none;
         padding: 0 !important;
         margin: 0;
-        min-height: calc(100lvh + 220px);
-        height: auto;
+        min-height: 0;
+        height: 100dvh;
+        overflow: hidden;
       }
       body.player-open #player-section {
         position: fixed;
         inset: 0;
         height: 100dvh;
-        touch-action: pan-y;
+        touch-action: manipulation;
         z-index: 60;
         border: none;
         border-radius: 0;
@@ -1268,17 +1287,22 @@
     }
 
     @media (orientation: landscape) and (max-height: 600px) {
-      /* Trackliste im iPhone-Querformat standardmäßig ausgeblendet -> per „Liste“-Button als Overlay */
+      /* Trackliste im iPhone-Querformat standardmäßig ausgeblendet -> per „Liste“-Button exakt über der rechten Spalte */
       body.player-open #track-list {
         display: none !important;
+      }
+      body.player-open.land-show-list .player-right {
+        visibility: hidden !important;
+        pointer-events: none !important;
       }
       body.player-open.land-show-list #track-list {
         display: flex !important;
         position: fixed;
         top: 6px;
         bottom: 6px;
-        right: max(12px, env(safe-area-inset-right));
-        width: min(50vw, 450px);
+        left: calc(max(58px, calc(env(safe-area-inset-left) - 1px)) + min(50vw, calc(100dvh + 10px)) + 10px);
+        right: 12px;
+        width: auto;
         max-height: none;
         margin: 0;
         padding: 0;
@@ -1297,7 +1321,8 @@
         padding: 6px 8px 10px;
       }
       html.notch-right body.player-open.land-show-list #track-list {
-        right: max(68px, calc(env(safe-area-inset-right) + 10px));
+        left: calc(16px + min(50vw, calc(100dvh + 10px)) + 10px);
+        right: max(58px, calc(env(safe-area-inset-right) - 1px));
       }
       body.player-open.land-show-list .track-list-close {
         display: inline-flex;
@@ -1384,6 +1409,7 @@
         </div>
       </div>
       <div class="player-main">
+        <button type="button" id="btn-fs-theme-circle" class="off-theme-circle" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
         <button type="button" id="btn-fullscreen" class="off-fs-circle" onclick="toggleFullscreen()" title="Vollbild" aria-label="Vollbild"></button>
         <div class="player-cover" ondblclick="toggleFullscreen()">
           <img id="p-cover" src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' fill='%231e293b'/%3E%3Cpath d='M100 158a18 18 0 1 1-12-17V82l64-12v62a18 18 0 1 1-12-17V85l-40 8v65z' fill='%233b82f6'/%3E%3C/svg%3E" alt="Cover">
@@ -1968,9 +1994,7 @@
         syncNowPlayingBanner();
         syncPlayBtn();
         syncProgress();
-        if (window.innerWidth > window.innerHeight) {
-          setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-        }
+        try { window.scrollTo(0, 0); } catch (_) {}
         return;
       }
 
@@ -2026,9 +2050,7 @@
         renderTrackList();
         syncNowPlayingBanner();
         syncPlayBtn();
-        if (window.innerWidth > window.innerHeight) {
-          setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-        }
+        try { window.scrollTo(0, 0); } catch (_) {}
         return;
       }
 
@@ -2041,9 +2063,7 @@
       state.curCoverUrl = covSrc;
       renderTrackList();
       playIndex(targetIdx, true, targetSec);
-      if (window.innerWidth > window.innerHeight) {
-        setTimeout(() => { try { window.scrollTo(0, 80); } catch (_) {} }, 80);
-      }
+      try { window.scrollTo(0, 0); } catch (_) {}
     }
 
     async function startViewingAlbum(explicitIdx = null) {
@@ -2607,7 +2627,7 @@
       setTimeout(() => {
         syncNotchOrientation();
         if (window.innerWidth > window.innerHeight && document.body.classList.contains('player-open')) {
-          try { window.scrollTo(0, 80); } catch (_) {}
+          try { window.scrollTo(0, 0); } catch (_) {}
         } else if (document.body.classList.contains('player-open')) {
           scrollActiveTrackToTop(false);
         }
