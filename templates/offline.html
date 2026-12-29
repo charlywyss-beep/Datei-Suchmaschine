@@ -1329,29 +1329,110 @@
       }
     }
 
-    /* IPAD / DESKTOP QUERFORMAT VOLLBILD (große Displays > 600px Höhe) */
+    /* IPAD / TABLET HOCHFORMAT VOLLBILD (541px–1100px Portrait — 1:1 identisch zum Online-Player!) */
+    @media (min-width: 541px) and (max-width: 1100px) and (orientation: portrait) {
+      body.is-fullscreen #player-section {
+        padding: max(68px, calc(env(safe-area-inset-top) + 54px)) 32px max(34px, calc(env(safe-area-inset-bottom) + 24px)) 32px !important;
+        justify-content: center !important;
+      }
+      body.is-fullscreen .off-fs-circle {
+        top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+        right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
+        width: 48px !important;
+        height: 48px !important;
+      }
+      body.is-fullscreen .off-theme-circle {
+        top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+        left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+        width: 48px !important;
+        height: 48px !important;
+      }
+      body.is-fullscreen .player-main {
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 22px !important;
+        text-align: center !important;
+      }
+      body.is-fullscreen .player-cover {
+        width: min(82vw, 52dvh, 620px) !important;
+        height: min(82vw, 52dvh, 620px) !important;
+        max-width: 620px !important;
+        max-height: 52dvh !important;
+        border-radius: 18px !important;
+      }
+      body.is-fullscreen .player-right {
+        width: 100% !important;
+        max-width: min(84vw, 620px) !important;
+        align-items: center !important;
+      }
+      body.is-fullscreen .album-head-block { gap: 8px !important; }
+      body.is-fullscreen .album-band { font-size: 28px !important; }
+      body.is-fullscreen .album-band.is-long { font-size: 23px !important; }
+      body.is-fullscreen .album-band.is-xlong { font-size: 20px !important; }
+      body.is-fullscreen .album-sub-name { font-size: 18px !important; }
+      body.is-fullscreen .song-pill { font-size: 20px !important; padding: 8px 20px !important; margin-top: 4px !important; }
+      body.is-fullscreen .song-pill.is-long { font-size: 17px !important; padding: 7px 16px !important; }
+      body.is-fullscreen .song-pill.is-xlong { font-size: 15.5px !important; padding: 6px 14px !important; }
+      body.is-fullscreen .seek-wrap { margin-top: 22px !important; }
+      body.is-fullscreen .seek-times { font-size: 14px !important; }
+      body.is-fullscreen .controls { gap: 18px !important; margin-top: 12px !important; }
+      body.is-fullscreen .ctrl-btn { width: 54px !important; height: 54px !important; font-size: 14px !important; }
+      body.is-fullscreen .ctrl-btn svg { width: 22px !important; height: 22px !important; }
+      body.is-fullscreen .ctrl-play { width: 76px !important; height: 76px !important; }
+      body.is-fullscreen .ctrl-play svg { width: 30px !important; height: 30px !important; }
+      body.is-fullscreen .toggles { margin-top: 26px !important; gap: 14px !important; }
+      body.is-fullscreen .pill-btn { height: 44px !important; padding: 0 20px !important; font-size: 15px !important; }
+    }
+
+    /* IPAD / DESKTOP QUERFORMAT VOLLBILD (große Displays > 600px Höhe — 1:1 identisch zum Online-Player!) */
     @media (orientation: landscape) and (min-height: 601px) {
       body.is-fullscreen #player-section {
         background: var(--bg);
-        padding: 20px 32px;
+        padding: 72px 36px 28px;
+        justify-content: center;
+      }
+      body.is-fullscreen .off-fs-circle {
+        top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+        right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
+        width: 48px !important;
+        height: 48px !important;
+      }
+      body.is-fullscreen .off-theme-circle {
+        top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+        left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+        width: 48px !important;
+        height: 48px !important;
       }
       body.is-fullscreen .player-main {
         flex-direction: row !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 38px !important;
-        max-width: 1160px !important;
-        text-align: left !important;
+        gap: 36px !important;
+        max-width: 1180px !important;
+        text-align: center !important;
       }
       body.is-fullscreen .player-cover {
-        width: min(46vw, 76dvh, 560px) !important;
-        height: min(46vw, 76dvh, 560px) !important;
+        width: min(46vw, 76dvh, 580px) !important;
+        height: min(46vw, 76dvh, 580px) !important;
+        border-radius: 18px !important;
       }
       body.is-fullscreen .player-right {
         flex: 1;
         min-width: 0;
+        max-width: 540px;
         align-items: stretch !important;
       }
+      body.is-fullscreen .album-band { font-size: clamp(22px, 2.5vw, 28px) !important; }
+      body.is-fullscreen .album-sub-name { font-size: clamp(15px, 1.8vw, 18px) !important; }
+      body.is-fullscreen .song-pill { font-size: clamp(16px, 2vw, 20px) !important; padding: 8px 18px !important; margin-top: 8px !important; }
+      body.is-fullscreen .seek-wrap { margin-top: 22px !important; }
+      body.is-fullscreen .seek-times { font-size: 13.5px !important; }
+      body.is-fullscreen .controls { gap: 14px !important; margin-top: 12px !important; }
+      body.is-fullscreen .ctrl-btn { width: 48px !important; height: 48px !important; }
+      body.is-fullscreen .ctrl-play { width: 68px !important; height: 68px !important; }
+      body.is-fullscreen .toggles { margin-top: 26px !important; gap: 12px !important; }
+      body.is-fullscreen .pill-btn { height: 42px !important; padding: 0 18px !important; font-size: 14.5px !important; }
     }
     .hidden { display: none !important; }
   </style>

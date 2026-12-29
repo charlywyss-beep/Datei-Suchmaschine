@@ -4109,13 +4109,14 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
   color: #1d4ed8 !important;
 }
 
-/* Musik-Player Vollbild (Desktop & iPad: 2 Spalten — links Cover volle Höhe, rechts harmonisiert mit Offline-Player!) */
+/* Musik-Player Vollbild (Desktop & iPad Querformat >= 601px Höhe: 2 Spalten — 1:1 harmonisiert mit Offline-Player!) */
 #preview-pane.dsm-fullscreen .dsm-mp-card {
   display: grid !important;
-  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 44%);
-  column-gap: 32px;
-  padding: 24px 32px !important;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1.08fr) minmax(360px, 46%);
+  column-gap: 36px;
+  padding: 72px 36px 28px !important;
+  align-items: center;
+  justify-items: center;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-card > .dsm-mp-cover-wrap,
 #preview-pane.dsm-fullscreen .dsm-mp-card > .dsm-mp-right,
@@ -4124,53 +4125,90 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
 }
 #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
   grid-column: 1;
-  width: 100% !important;
-  height: 100% !important;
-  max-height: none !important;
-  aspect-ratio: auto !important;
+  width: min(46vw, 76dvh, 580px) !important;
+  height: min(46vw, 76dvh, 580px) !important;
+  max-width: 100% !important;
+  max-height: 78dvh !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: 18px;
+  overflow: hidden;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-cover-img,
 #preview-pane.dsm-fullscreen .dsm-mp-cover-gif {
-  max-height: 100% !important;
+  width: 100% !important;
   height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  object-fit: contain !important;
+  border-radius: 18px !important;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-right {
   grid-column: 2;
   width: 100%;
-  max-width: none;
-  height: 100%;
+  max-width: 540px;
+  height: auto;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
   align-items: stretch;
   gap: 0;
-  padding: 12px 0;
+  padding: 8px 0;
   box-sizing: border-box;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-meta {
-  margin-top: auto;
-  margin-bottom: auto;
-  padding: 8px 0 18px;
-  gap: 4px;
+  margin: 0;
+  padding: 0;
+  gap: 6px;
 }
-#preview-pane.dsm-fullscreen .dsm-mp-band { font-size: clamp(20px, 2.4vw, 25px); }
-#preview-pane.dsm-fullscreen .dsm-mp-song-pill { font-size: clamp(15px, 1.9vw, 18px); padding: 7px 16px; margin-top: 10px; }
-#preview-pane.dsm-fullscreen .dsm-mp-fs-counter { display: inline-flex; margin-top: 8px; }
+#preview-pane.dsm-fullscreen .dsm-mp-band { font-size: clamp(22px, 2.5vw, 28px); }
+#preview-pane.dsm-fullscreen .dsm-mp-album { font-size: clamp(15px, 1.8vw, 18px); }
+#preview-pane.dsm-fullscreen .dsm-mp-song-pill { font-size: clamp(16px, 2vw, 20px); padding: 8px 18px; margin-top: 8px; }
+#preview-pane.dsm-fullscreen .dsm-mp-fs-counter { display: inline-flex; font-size: 13.5px; padding: 4px 14px; margin-top: 8px; }
 #preview-pane.dsm-fullscreen .dsm-mp-title { font-size: 22px; }
-#preview-pane.dsm-fullscreen .dsm-mp-progress { max-width: none; margin-top: 0; }
-#preview-pane.dsm-fullscreen .dsm-mp-controls { padding-top: 10px; }
-#preview-pane.dsm-fullscreen .dsm-mp-play { width: 60px; height: 60px; }
+#preview-pane.dsm-fullscreen .dsm-mp-progress { max-width: none; margin-top: 22px; }
+#preview-pane.dsm-fullscreen .dsm-mp-times { font-size: 13.5px; }
+#preview-pane.dsm-fullscreen .dsm-mp-controls { padding-top: 0; margin-top: 12px; gap: 14px; }
+#preview-pane.dsm-fullscreen .dsm-mp-btn { width: 48px; height: 48px; font-size: 15px; }
+#preview-pane.dsm-fullscreen .dsm-mp-play { width: 68px; height: 68px; }
 #preview-pane.dsm-fullscreen .dsm-mp-extras {
-  margin-top: 24px;
-  margin-bottom: 12px;
+  margin-top: 26px;
+  margin-bottom: 0;
   padding: 0;
   max-width: none;
-  gap: 10px;
+  gap: 12px;
 }
 #preview-pane.dsm-fullscreen .dsm-mp-mini {
-  height: 36px;
-  padding: 0 14px;
-  font-size: 13px;
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14.5px;
+}
+@media (orientation: landscape) and (min-height: 601px) {
+  #preview-pane.dsm-fullscreen,
+  #preview-pane.dsm-fullscreen #preview-pane-stage {
+    padding: 0 !important;
+    background: #0f172a !important;
+  }
+  html.light #preview-pane.dsm-fullscreen,
+  html.light #preview-pane.dsm-fullscreen #preview-pane-stage {
+    background: #f8fafc !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-float-btns {
+    position: fixed !important;
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-circle-btn {
+    width: 48px !important;
+    height: 48px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-player-theme-circle {
+    display: inline-flex !important;
+    position: fixed !important;
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
 }
 
 /* Musik-Player Vollbild im Hochformat (iPhone/Smartphone — 1:1 identisch zum Offline-Player Vollbild!) */
@@ -4294,8 +4332,17 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
   }
 }
 
-/* Musik-Player Vollbild im Hochformat auf iPad / Tablet (744px–1024px Portrait): Bildschirm voll ausnutzen! */
+/* Musik-Player Vollbild im Hochformat auf iPad / Tablet (744px–1024px Portrait): 1:1 identisch mit Offline-Player! */
 @media (min-width: 541px) and (max-width: 1100px) and (orientation: portrait) {
+  #preview-pane.dsm-fullscreen,
+  #preview-pane.dsm-fullscreen #preview-pane-stage {
+    padding: 0 !important;
+    background: #0f172a !important;
+  }
+  html.light #preview-pane.dsm-fullscreen,
+  html.light #preview-pane.dsm-fullscreen #preview-pane-stage {
+    background: #f8fafc !important;
+  }
   #preview-pane.dsm-fullscreen .dsm-mp-card {
     display: flex !important;
     flex-direction: column !important;
@@ -4303,14 +4350,17 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     justify-content: center !important;
     gap: 22px !important;
     padding: max(68px, calc(env(safe-area-inset-top) + 54px)) 32px max(34px, calc(env(safe-area-inset-bottom) + 24px)) 32px !important;
-    overflow-y: auto !important;
+    overflow: hidden !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-cover-wrap {
-    width: min(82vw, 56dvh, 660px) !important;
-    height: min(82vw, 56dvh, 660px) !important;
-    max-width: 660px !important;
-    max-height: 56dvh !important;
+    width: min(82vw, 52dvh, 620px) !important;
+    height: min(82vw, 52dvh, 620px) !important;
+    max-width: 620px !important;
+    max-height: 52dvh !important;
     aspect-ratio: 1 / 1 !important;
+    border-radius: 18px !important;
+    overflow: hidden !important;
+    box-shadow: 0 18px 46px rgba(2, 6, 23, 0.36);
     flex: 0 0 auto !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-cover-img,
@@ -4327,7 +4377,7 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     max-width: min(84vw, 620px) !important;
     height: auto !important;
     padding: 0 !important;
-    gap: 14px !important;
+    gap: 0 !important;
     align-items: center !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-meta,
@@ -4343,12 +4393,35 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     gap: 8px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-band {
-    font-size: 26px !important;
+    font-size: 28px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-band.is-long {
+    font-size: 23px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-band.is-xlong {
+    font-size: 20px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-album {
+    font-size: 18px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-song-pill {
-    font-size: 19px !important;
-    padding: 8px 18px !important;
+    font-size: 20px !important;
+    padding: 8px 20px !important;
     margin-top: 4px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-song-pill.is-long {
+    font-size: 17px !important;
+    padding: 7px 16px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-song-pill.is-xlong {
+    font-size: 15.5px !important;
+    padding: 6px 14px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-fs-counter {
+    display: inline-flex !important;
+    font-size: 14px !important;
+    padding: 4px 14px !important;
+    margin-top: 8px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-title {
     font-size: 28px !important;
@@ -4362,44 +4435,61 @@ html.light .dsm-mp-mini.dsm-mp-airplay.airplay-active {
     font-size: 13.5px !important;
     padding: 3px 12px !important;
   }
+  #preview-pane.dsm-fullscreen .dsm-mp-progress {
+    margin-top: 22px !important;
+  }
   #preview-pane.dsm-fullscreen .dsm-mp-times {
     font-size: 14px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-controls {
-    gap: 20px !important;
-    padding-top: 4px !important;
+    gap: 18px !important;
+    margin-top: 12px !important;
+    padding-top: 0 !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-btn {
     width: 54px !important;
     height: 54px !important;
-    font-size: 17px !important;
+    font-size: 16px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-btn-sec {
+    font-size: 14px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-play {
     width: 76px !important;
     height: 76px !important;
   }
+  #preview-pane.dsm-fullscreen .dsm-mp-play svg {
+    width: 30px !important;
+    height: 30px !important;
+  }
   #preview-pane.dsm-fullscreen .dsm-mp-extras {
-    margin-top: 20px !important;
+    margin-top: 26px !important;
     margin-bottom: 0 !important;
+    gap: 14px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-mp-mini {
-    height: 40px !important;
-    padding: 0 16px !important;
-    font-size: 14px !important;
+    height: 44px !important;
+    padding: 0 20px !important;
+    font-size: 15px !important;
     border-radius: 999px !important;
-    gap: 6px !important;
+    gap: 7px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-float-btns {
+    position: fixed !important;
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
   }
   #preview-pane.dsm-fullscreen .dsm-circle-btn {
-    width: 46px !important;
-    height: 46px !important;
+    width: 48px !important;
+    height: 48px !important;
   }
   #preview-pane.dsm-fullscreen .dsm-player-theme-circle {
     display: inline-flex !important;
     position: fixed !important;
-    top: max(16px, calc(env(safe-area-inset-top) + 12px)) !important;
-    left: max(16px, calc(env(safe-area-inset-left) + 12px)) !important;
-    width: 46px !important;
-    height: 46px !important;
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
   }
 }
 
@@ -6000,6 +6090,187 @@ html.light .dsm-ipo.is-fs .dsm-ipo-fs-btn {
   height: 38px;
   padding: 0 15px;
   font-size: 13px;
+}
+
+/* iPad / Tablet Hochformat im In-Page Offline-Player (Normal & Vollbild — 1:1 identisch zum Online-Player!) */
+@media (min-width: 541px) and (max-width: 1100px) and (orientation: portrait) {
+  .dsm-ipo:not(.is-fs) .dsm-ipo-cover {
+    width: min(46vw, 31dvh, 330px);
+    height: min(46vw, 31dvh, 330px);
+    border-radius: 16px;
+  }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-right {
+    max-width: min(84vw, 600px);
+    gap: 8px;
+  }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-band { font-size: 24px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-album { font-size: 16px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-song-pill { font-size: 17px; padding: 7px 16px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-ctrls { gap: 12px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-cbtn { width: 46px; height: 46px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-cbtn.is-sec { font-size: 12.5px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-cbtn.is-play { width: 62px; height: 62px; }
+  .dsm-ipo:not(.is-fs) .dsm-ipo-pill { height: 38px; padding: 0 16px; font-size: 13.5px; }
+
+  .dsm-ipo.is-fs {
+    padding: max(68px, calc(env(safe-area-inset-top) + 54px)) 32px max(34px, calc(env(safe-area-inset-bottom) + 24px)) 32px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-body {
+    gap: 22px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-fs-btn,
+  html.light .dsm-ipo.is-fs .dsm-ipo-fs-btn {
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-theme-btn {
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cover {
+    width: min(82vw, 52dvh, 620px) !important;
+    height: min(82vw, 52dvh, 620px) !important;
+    max-width: 620px !important;
+    max-height: 52dvh !important;
+    border-radius: 18px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-right {
+    width: 100% !important;
+    max-width: min(84vw, 620px) !important;
+    gap: 0 !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-head-block {
+    gap: 8px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-band {
+    font-size: 28px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-band.is-long {
+    font-size: 23px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-band.is-xlong {
+    font-size: 20px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-album {
+    font-size: 18px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-song-pill {
+    font-size: 20px !important;
+    padding: 8px 20px !important;
+    margin-top: 4px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-song-pill.is-long {
+    font-size: 17px !important;
+    padding: 7px 16px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-song-pill.is-xlong {
+    font-size: 15.5px !important;
+    padding: 6px 14px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-fs-counter {
+    font-size: 14px !important;
+    padding: 4px 14px !important;
+    margin-top: 8px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-seek-wrap {
+    margin-top: 22px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-times {
+    font-size: 14px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-ctrls {
+    gap: 18px !important;
+    margin-top: 12px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn {
+    width: 54px !important;
+    height: 54px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-sec {
+    font-size: 14px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-play {
+    width: 76px !important;
+    height: 76px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-play svg {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-pills {
+    margin-top: 26px !important;
+    gap: 14px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-pill {
+    height: 44px !important;
+    padding: 0 20px !important;
+    font-size: 15px !important;
+  }
+}
+
+/* iPad / Desktop Querformat Vollbild (>= 601px Höhe) im In-Page Offline-Player — 1:1 identisch zum Online-Player! */
+@media (orientation: landscape) and (min-height: 601px) {
+  .dsm-ipo.is-fs {
+    padding: 72px 36px 28px !important;
+    justify-content: center !important;
+    align-items: center !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-fs-btn,
+  html.light .dsm-ipo.is-fs .dsm-ipo-fs-btn {
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    right: max(18px, calc(env(safe-area-inset-right) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-theme-btn {
+    top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important;
+    left: max(18px, calc(env(safe-area-inset-left) + 12px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-body {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 36px !important;
+    max-width: 1180px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-cover {
+    width: min(46vw, 76dvh, 580px) !important;
+    height: min(46vw, 76dvh, 580px) !important;
+    max-width: 580px !important;
+    max-height: 76dvh !important;
+    border-radius: 18px !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-right {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: 540px !important;
+    gap: 0 !important;
+  }
+  .dsm-ipo.is-fs .dsm-ipo-head-block { gap: 6px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-band { font-size: clamp(22px, 2.5vw, 28px) !important; }
+  .dsm-ipo.is-fs .dsm-ipo-album { font-size: clamp(15px, 1.8vw, 18px) !important; }
+  .dsm-ipo.is-fs .dsm-ipo-song-pill { font-size: clamp(16px, 2vw, 20px) !important; padding: 8px 18px !important; margin-top: 8px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-fs-counter { font-size: 13.5px !important; padding: 4px 14px !important; margin-top: 8px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-seek-wrap { margin-top: 22px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-times { font-size: 13.5px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-ctrls { gap: 14px !important; margin-top: 12px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn { width: 48px !important; height: 48px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn svg { width: 20px !important; height: 20px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-sec { font-size: 13px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-play { width: 68px !important; height: 68px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-cbtn.is-play svg { width: 28px !important; height: 28px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-pills { margin-top: 26px !important; gap: 12px !important; }
+  .dsm-ipo.is-fs .dsm-ipo-pill { height: 42px !important; padding: 0 18px !important; font-size: 14.5px !important; }
 }
 .dsm-ipo-cover {
   width: min(62vw, 29dvh, 250px);
