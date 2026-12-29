@@ -8842,6 +8842,28 @@ def api_default_view():
     return jsonify({"success": True, "default_view": cfg.get("default_view")})
 
 
+@app.route("/api/quick-favorites", methods=["GET", "POST"])
+def api_quick_favorites():
+    """Speichert oder liefert die angepinnten Schnellauswahl-Ordner (Favoriten-Alben) in config.json."""
+    cfg = file_service.load_config() or {}
+    raw = cfg.get("quick_folder_favorites")
+    favs = [str(p).strip() for p in raw if isinstance(p, str) and p.strip()] if isinstance(raw, list) else []
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if isinstance(data.get("favorites"), list):
+            seen = set()
+            cleaned = []
+            for p in data["favorites"]:
+                s = str(p or "").strip().rstrip("\\/")
+                if s and s.lower() not in seen:
+                    seen.add(s.lower())
+                    cleaned.append(s)
+            favs = cleaned
+            cfg["quick_folder_favorites"] = favs
+            file_service.save_config(cfg)
+    return jsonify({"success": True, "favorites": favs})
+
+
 @app.route("/api/restart-local", methods=["POST"])
 def api_restart_local():
     """Startet die lokale Datei-Suchmaschine (inkl. Desktop-Fenster bzw. Server) sauber neu und übernimmt ggf. eine neuere lokale EXE."""

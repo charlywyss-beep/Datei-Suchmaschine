@@ -606,6 +606,7 @@ async function initSystemInfo() {
     renderLocationShortcuts();
     renderSearchHistoryAndSaved();
     updateEmailClientUI();
+    if (typeof _dsmLoadQuickFolderFavsFromBackend === 'function') _dsmLoadQuickFolderFavsFromBackend();
 
     // Brücke aus 7-Ordner-Pro / HTTP↔HTTPS-Wechsel: Direktziel via ?open_path=... oder ?open_offline=1
     const urlParams = new URLSearchParams(window.location.search);
@@ -1349,7 +1350,118 @@ function _suggestFavoriteName(dirPath) {
   return nameSuggest;
 }
 
+const DSM_QUICK_FAV_STORAGE_KEY = 'dsm_quick_folder_favs_v1';
+let _dsmQuickFolderFavs = (() => {
+  try {
+    const raw = localStorage.getItem(DSM_QUICK_FAV_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(arr)) return new Set(arr.map(p => String(p || '').trim().replace(/[\\/]+$/, '').toLowerCase()).filter(Boolean));
+  } catch (_) {}
+  return new Set();
+})();
+
+function _dsmNormQuickFavKey(dirPath) {
+  return String(dirPath || '').trim().replace(/[\\/]+$/, '').toLowerCase();
+}
+
+function _dsmIsQuickFolderFav(dirPath) {
+  const k = _dsmNormQuickFavKey(dirPath);
+  return Boolean(k && _dsmQuickFolderFavs.has(k));
+}
+
+function _dsmPersistQuickFolderFavs() {
+  const list = Array.from(_dsmQuickFolderFavs);
+  try { localStorage.setItem(DSM_QUICK_FAV_STORAGE_KEY, JSON.stringify(list)); } catch (_) {}
+  fetch('/api/quick-favorites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ favorites: list })
+  }).catch(() => {});
+}
+
+async function _dsmLoadQuickFolderFavsFromBackend() {
+  try {
+    const res = await fetch('/api/quick-favorites');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && Array.isArray(data.favorites)) {
+      _dsmQuickFolderFavs = new Set(data.favorites.map(_dsmNormQuickFavKey).filter(Boolean));
+      try { localStorage.setItem(DSM_QUICK_FAV_STORAGE_KEY, JSON.stringify(Array.from(_dsmQuickFolderFavs))); } catch (_) {}
+      if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+      if (state.currentFiles && state.currentFiles.length > 0 && typeof renderResults === 'function') renderResults();
+    }
+  } catch (_) {}
+}
+
+function dsmGetSelectedSubfolderPaths() {
+  const rows = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : [];
+  const out = [];
+  const seen = new Set();
+  rows.forEach(r => {
+    if (!r || !r.path) return;
+    const isSub = Boolean(r._isVirtualFolder || r.is_dir);
+    if (!isSub) return;
+    const selected = r._isVirtualFolder
+      ? (typeof dsmIsFolderFullySelected === 'function' && dsmIsFolderFullySelected(r.path))
+      : state.selectedFilePaths.has(r.path);
+    if (selected) {
+      const k = _dsmNormQuickFavKey(r.path);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        out.push({ path: r.path, name: r.name || r.path.split('\\').pop() || 'Ordner' });
+      }
+    }
+  });
+  return out;
+}
+
+function dsmToggleQuickFolderFavorite(dirPath, displayName = '') {
+  const k = _dsmNormQuickFavKey(dirPath);
+  if (!k) return;
+  const label = displayName || String(dirPath).split('\\').filter(Boolean).pop() || 'Ordner';
+  if (_dsmQuickFolderFavs.has(k)) {
+    _dsmQuickFolderFavs.delete(k);
+    showToast(`☆ „${label}“ aus der Schnellauswahl entfernt.`, 'info');
+  } else {
+    _dsmQuickFolderFavs.add(k);
+    showToast(`★ „${label}“ als Favorit in der Schnellauswahl eingetragen.`, 'success');
+  }
+  _dsmPersistQuickFolderFavs();
+  if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+  if (typeof renderResults === 'function') renderResults();
+}
+
+function dsmToggleSelectedSubfoldersAsQuickFav(explicitList = null) {
+  const items = Array.isArray(explicitList) ? explicitList : dsmGetSelectedSubfolderPaths();
+  if (!items.length) {
+    showToast('Bitte zuerst ein oder mehrere Alben / Ordner anhaken.', 'info');
+    return;
+  }
+  const allAlreadyFav = items.every(it => _dsmIsQuickFolderFav(it.path));
+  items.forEach(it => {
+    const k = _dsmNormQuickFavKey(it.path);
+    if (!k) return;
+    if (allAlreadyFav) _dsmQuickFolderFavs.delete(k);
+    else _dsmQuickFolderFavs.add(k);
+  });
+  _dsmPersistQuickFolderFavs();
+  const word = items.length === 1 ? `„${items[0].name}“` : `${items.length} Ordner`;
+  showToast(
+    allAlreadyFav
+      ? `☆ ${word} aus der Schnellauswahl entfernt.`
+      : `★ ${word} als Favorit in der Schnellauswahl eingetragen.`,
+    allAlreadyFav ? 'info' : 'success'
+  );
+  if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+  if (typeof renderResults === 'function') renderResults();
+}
+
 function dsmSaveCurrentDirAsFavorite() {
+  const selSubfolders = dsmGetSelectedSubfolderPaths();
+  if (selSubfolders.length > 0) {
+    dsmToggleSelectedSubfoldersAsQuickFav(selSubfolders);
+    return;
+  }
   const navDir = typeof _dsmNormPath === 'function' ? _dsmNormPath(_dsmNav.curDir) : '';
   const targetDir = document.getElementById('target-directory')?.value.trim() || '';
   const curDir = navDir || (!_isScopePlaceholderPath(targetDir) ? _normalizeUserFsPath(targetDir) : '');
@@ -2654,7 +2766,17 @@ function _getEffectiveDisplayColumnOrder() {
     const filtered = mobilePreferred.filter(k => k === 'name' || k === 'actions' || order.includes(k));
     return filtered.length ? filtered : ['name', 'actions'];
   }
-  return order;
+  // Im konkreten Ordner (Pfad steht bereits oben in der Adressleiste!) die redundante Spalte "Ordnerpfad" weglassen
+  const inConcreteFolder = Boolean(typeof _dsmNav !== 'undefined' && _dsmNav && _dsmNav.curDir && !_dsmNav.allLevels);
+  let eff = inConcreteFolder ? order.filter(k => k !== 'folder') : [...order];
+  // Bei sehr schmaler Tabellenbreite (z. B. iPad Querformat mit offener Vorschau rechts) optional "Geändert" ausblenden,
+  // damit "Ordnername" / "Dateiname" immer eine gut lesbare Mindestbreite behält und "Aktionen" nie abgeschnitten wird!
+  const scrollBox = document.getElementById('results-table-scroll') || document.getElementById('view-table-wrapper');
+  const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
+  if (availW > 0 && availW < 470 && eff.length > 4) {
+    eff = eff.filter(k => k !== 'modified');
+  }
+  return eff.length ? eff : ['name', 'actions'];
 }
 
 let _dsmTableScrollResizeObs = null;
@@ -2673,7 +2795,9 @@ function _ensureResultsTableResizeObserver(scrollBox) {
     _dsmTableScrollFitRaf = requestAnimationFrame(() => {
       _dsmTableScrollFitRaf = 0;
       if (!state.isResizingColumn && state.viewMode === 'table' && state.currentFiles && state.currentFiles.length > 0) {
-        renderTableHeader();
+        const nextSig = _getEffectiveDisplayColumnOrder().join(',') + (_dsmUseCompactActionMenu() ? '|mobact' : '|deskact');
+        if (nextSig !== _lastRenderedColSig) renderResults();
+        else renderTableHeader();
       }
     });
   });
@@ -2713,19 +2837,26 @@ function renderTableHeader(displayList) {
   }
   const tableEl = scrollBox ? scrollBox.querySelector('table') : null;
   const availW = scrollBox ? Math.floor(scrollBox.clientWidth || 0) : 0;
+  const remoteClient = isRemoteClient();
   const fixedMinMap = isCompactMobile
-    ? { ext: 48, size: 68, modified: 90, actions: 70, dup_status: 76 }
-    : { ext: 56, size: 76, modified: 114, actions: 152, dup_status: 90 };
-  const tightFloorMap = { ext: 44, size: 58, modified: 86, actions: 120, dup_status: 72 };
+    ? { ext: 52, size: 72, modified: 90, actions: 70, dup_status: 76 }
+    : (remoteClient
+        ? { ext: 66, size: 78, modified: 92, actions: 86, dup_status: 84 }
+        : { ext: 66, size: 80, modified: 108, actions: 138, dup_status: 88 });
+  const tightFloorMap = remoteClient
+    ? { ext: 60, size: 72, modified: 82, actions: 76, dup_status: 74 }
+    : { ext: 60, size: 72, modified: 86, actions: 112, dup_status: 74 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
-  const mobileSaved = isCompactMobile ? _getMobileColWidths() : {};
+  const nameMinFloor = isCompactMobile
+    ? 120
+    : Math.min(260, Math.max(195, Math.floor((availW || 600) * 0.42)));
   const rawWidths = {};
   const chkColW = isCompactMobile ? 34 : 36;
   let totalRaw = chkColW;
   order.forEach(k => {
     const baseW = isCompactMobile
       ? (fixedMinMap[k] || 160)
-      : Math.max(54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
+      : Math.max(k === 'name' ? nameMinFloor : 54, Number(widths[k]) || DEFAULT_COLUMN_WIDTHS[k] || 120);
     rawWidths[k] = baseW;
     totalRaw += baseW;
   });
@@ -2751,8 +2882,8 @@ function renderTableHeader(displayList) {
         finalWidths[k] = (i === activeFlex.length - 1) ? Math.max(100, rem - perFlex * i) : Math.max(100, perFlex);
       });
     }
-  } else if (availW > 320 && totalRaw > availW) {
-    // Erst kompakte Hilfsspalten auf kompaktes Soll bringen, dann Textspalten (Dateiname/Ordnerpfad) proportional anpassen
+  } else if (availW > 320) {
+    // Spalten sauber auf exakt 100% Breite verteilen: Name erhält garantierte Mindestbreite, kein Abschneiden von Aktionen!
     let fixedSum = chkColW;
     let flexRawSum = 0;
     const activeFlex = [];
@@ -2761,46 +2892,68 @@ function renderTableHeader(displayList) {
         activeFlex.push(k);
         flexRawSum += rawWidths[k];
       } else {
-        const fw = Math.min(rawWidths[k], fixedMinMap[k] || rawWidths[k]);
+        const fw = totalRaw > availW
+          ? Math.min(rawWidths[k], fixedMinMap[k] || rawWidths[k])
+          : (fixedMinMap[k] ? Math.max(fixedMinMap[k], Math.min(rawWidths[k], fixedMinMap[k] + 24)) : rawWidths[k]);
         finalWidths[k] = fw;
         fixedSum += fw;
       }
     });
     const targetAvail = Math.max(240, availW - 1);
     const remForFlex = targetAvail - fixedSum;
-    const minFlexNeeded = activeFlex.length * 80;
-    if (activeFlex.length > 0 && remForFlex >= minFlexNeeded && flexRawSum > 0) {
-      let usedFlex = 0;
-      activeFlex.forEach((k, i) => {
-        if (i === activeFlex.length - 1) {
-          finalWidths[k] = Math.max(80, remForFlex - usedFlex);
-        } else {
-          const share = Math.max(80, Math.floor((rawWidths[k] / flexRawSum) * remForFlex));
-          finalWidths[k] = share;
-          usedFlex += share;
-        }
-      });
-    } else if (order.length > 0) {
-      // Sehr schmale linke Spalte (z. B. weit aufgezogene Vorschau): alle Spalten proportional sauber einpassen
-      const usableW = Math.max(200, targetAvail - chkColW);
-      const curSum = order.reduce((acc, k) => acc + finalWidths[k], 0);
-      if (curSum > usableW) {
-        const ratio = usableW / curSum;
-        order.forEach(k => {
-          const floor = flexCols.has(k) ? 60 : (tightFloorMap[k] || 48);
-          finalWidths[k] = Math.max(floor, Math.floor(finalWidths[k] * ratio));
+    if (activeFlex.length === 1) {
+      const onlyKey = activeFlex[0];
+      if (remForFlex >= nameMinFloor) {
+        finalWidths[onlyKey] = remForFlex;
+      } else {
+        // Hilfsspalten bis tightFloorMap sanft kürzen, damit Name seine Mindestbreite behält
+        let need = nameMinFloor - remForFlex;
+        const nonFlex = order.filter(k => !flexCols.has(k));
+        nonFlex.forEach(k => {
+          if (need <= 0) return;
+          const floor = tightFloorMap[k] || 48;
+          const cut = Math.min(need, Math.max(0, finalWidths[k] - floor));
+          finalWidths[k] -= cut;
+          fixedSum -= cut;
+          need -= cut;
         });
+        finalWidths[onlyKey] = Math.max(140, targetAvail - fixedSum);
+      }
+    } else if (activeFlex.length > 1 && flexRawSum > 0) {
+      const minFlexNeeded = activeFlex.reduce((acc, k) => acc + (k === 'name' ? nameMinFloor : 80), 0);
+      if (remForFlex >= minFlexNeeded) {
+        let usedFlex = 0;
+        activeFlex.forEach((k, i) => {
+          const minK = k === 'name' ? nameMinFloor : 80;
+          if (i === activeFlex.length - 1) {
+            finalWidths[k] = Math.max(minK, remForFlex - usedFlex);
+          } else {
+            const share = Math.max(minK, Math.floor((rawWidths[k] / flexRawSum) * remForFlex));
+            finalWidths[k] = share;
+            usedFlex += share;
+          }
+        });
+      } else {
+        const usableW = Math.max(200, targetAvail - chkColW);
+        const curSum = order.reduce((acc, k) => acc + finalWidths[k], 0);
+        if (curSum > usableW) {
+          const ratio = usableW / curSum;
+          order.forEach(k => {
+            const floor = k === 'name' ? Math.min(nameMinFloor, 180) : (flexCols.has(k) ? 68 : (tightFloorMap[k] || 48));
+            finalWidths[k] = Math.max(floor, Math.floor(finalWidths[k] * ratio));
+          });
+        }
       }
     }
-    // Exakten Rundungsüberhang (1–3px) von der breitesten Spalte abziehen -> garantiert 0 horizontaler Scrollbalken!
+    // Exakten Rundungsüberhang (1–3px) sauber ausgleichen -> garantiert 0 horizontaler Scrollbalken!
     let finalSum = chkColW + order.reduce((acc, k) => acc + finalWidths[k], 0);
     if (finalSum > targetAvail && order.length > 0) {
       let overflow = finalSum - targetAvail;
-      const shrinkOrder = [...activeFlex, ...order.filter(k => !flexCols.has(k))]
-        .sort((a, b) => finalWidths[b] - finalWidths[a]);
+      const shrinkOrder = [...order.filter(k => k !== 'name'), ...(order.includes('name') ? ['name'] : [])]
+        .sort((a, b) => (a === 'name' ? 1 : (b === 'name' ? -1 : finalWidths[b] - finalWidths[a])));
       for (const k of shrinkOrder) {
         if (overflow <= 0) break;
-        const floor = flexCols.has(k) ? 56 : (tightFloorMap[k] || 44);
+        const floor = k === 'name' ? Math.min(nameMinFloor, 165) : (flexCols.has(k) ? 58 : (tightFloorMap[k] || 44));
         const canCut = Math.max(0, finalWidths[k] - floor);
         const cut = Math.min(canCut, overflow);
         finalWidths[k] -= cut;
@@ -3087,17 +3240,10 @@ function _renderFileCellByKey(key, file, ctx) {
             </button>
           </td>`;
       }
-      const playActionCall = file.is_dir
-        ? (remote ? `dsmOpenTypeFolderInApp('${escPath}')` : `dsmPlayFolderOrOpen('${escPath}')`)
-        : (_dsmIsAudioFile(file) ? `dsmPlaySingleAudioFile('${escPath}')` : `openFile('${escPath}')`);
-      const playActionTitle = file.is_dir
-        ? (remote ? 'Ordner öffnen' : (file.has_audio ? 'Alle Titel in diesem Ordner abspielen' : 'Ordner im Explorer öffnen'))
-        : (_dsmIsAudioFile(file)
-            ? 'Direkt im Musik-Player abspielen'
-            : (remote ? 'Direkt auf diesem Gerät öffnen' : `In ${getAppLabelForExt(file.ext)} öffnen`));
-      const playIconCls = (remote && !file.is_dir && !_dsmIsAudioFile(file))
-        ? 'fa-solid fa-up-right-from-square text-xs'
-        : 'fa-solid fa-play text-xs';
+      const isQuickFavDir = Boolean(file.is_dir && _dsmIsQuickFolderFav(file.path));
+      const favDirBtnHtml = file.is_dir
+        ? `<button onclick="dsmToggleQuickFolderFavorite('${escPath}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${isQuickFavDir ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFavDir ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFavDir ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`
+        : '';
       if (remote) {
         const dlBtn = !file.is_dir
           ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
@@ -3108,23 +3254,24 @@ function _renderFileCellByKey(key, file, ctx) {
         return `
           <td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="flex items-center justify-end gap-0.5">
-              <button onclick="${playActionCall}" class="p-1.5 rounded-lg text-blue-500 hover:text-blue-400 hover:bg-blue-500/20 transition" title="${playActionTitle}">
-                <i class="${playIconCls}"></i>
-              </button>
+              ${favDirBtnHtml}
               ${dlBtn}
               ${folderInAppBtn}
             </div>
           </td>`;
       }
+      const isMediaItem = Boolean(file.is_dir || _dsmIsAudioFile(file) || _dsmIsImageFile(file) || String(file.category || '').toLowerCase() === 'video');
+      const openDocBtn = !isMediaItem
+        ? `<button onclick="openFile('${escPath}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="In ${getAppLabelForExt(file.ext)} öffnen"><i class="fa-solid fa-up-right-from-square text-xs"></i></button>`
+        : '';
       const openInAppBtn = file.is_type_folder
         ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner in Suchmaschine öffnen (enthaltene Dateien anzeigen)"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
         : '';
       return `
         <td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
           <div class="flex items-center justify-end gap-0.5">
-            <button onclick="${playActionCall}" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="${playActionTitle}">
-              <i class="fa-solid fa-play text-xs"></i>
-            </button>
+            ${favDirBtnHtml}
+            ${openDocBtn}
             ${openInAppBtn}
             <button onclick="openTargetFolderModal(['${escPath}'])" class="p-1.5 rounded-lg text-sky-400 hover:text-sky-300 hover:bg-sky-500/20 transition" title="Speicher-Ordner wählen &amp; kopieren/verschieben">
               <i class="fa-solid fa-folder-plus text-xs"></i>
@@ -3197,12 +3344,8 @@ function renderResults() {
           : (file._fallbackGif
               ? `<img class="dsm-folder-thumb is-gif" src="${file._fallbackGif}" alt="" loading="lazy">`
               : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
-        const playBtnTitle = hasAudio
-          ? 'Dieses Album / diesen Ordner abspielen'
-          : (hasVideo ? 'Videos in diesem Ordner abspielen' : 'Bilder in diesem Ordner abspielen');
-        const playBtnHtml = hasPlayableMedia
-          ? `<button onclick="dsmPlayFolder('${escDir}')" class="p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition" title="${playBtnTitle}"><i class="fa-solid fa-play text-xs"></i></button>`
-          : '';
+        const isQuickFav = _dsmIsQuickFolderFav(file.path);
+        const favBtnHtml = `<button onclick="dsmToggleQuickFolderFavorite('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${isQuickFav ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFav ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFav ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`;
         const rowOffSaved = Boolean(isRemoteClient() && hasAudio && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(file.path));
         const offlineRowBtnHtml = (isRemoteClient() && hasAudio)
           ? `<button onclick="dsmHandleBannerOfflineBtn('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${rowOffSaved ? 'text-emerald-400 hover:bg-emerald-500/20' : 'text-sky-400 hover:text-sky-300 hover:bg-sky-500/20'} transition" title="${rowOffSaved ? 'Offline bereit (tippen zum Öffnen)' : 'Album offline speichern'}"><i class="fa-solid ${rowOffSaved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} text-xs"></i></button>`
@@ -3238,10 +3381,10 @@ function renderResults() {
                   </button>
                 </td>`;
               }
-              return `<td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+              return `<td class="py-1.5 px-2 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-end gap-0.5">
+                  ${favBtnHtml}
                   ${offlineRowBtnHtml}
-                  ${playBtnHtml}
                   <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
                   ${winExpBtnHtml}
                 </div>
@@ -8708,16 +8851,32 @@ function dsmRenderExplorerNavBar() {
       }
     }
 
-    if (chips.length > 0) {
+    // Oben in der Schnellauswahl-Leiste NUR angepinnte Favoriten-Alben/-Ordner anzeigen (nie doppelt alle 55 Ordner!)
+    const favChips = chips.filter(c => _dsmIsQuickFolderFav(c.path));
+    const btnFavTop = document.getElementById('btn-nav-save-fav');
+    if (btnFavTop) {
+      const selSubs = dsmGetSelectedSubfolderPaths();
+      const lblSpan = btnFavTop.querySelector('span');
+      if (selSubs.length > 0) {
+        const allPinned = selSubs.every(it => _dsmIsQuickFolderFav(it.path));
+        if (lblSpan) lblSpan.textContent = allPinned ? `Favorit entfernen (${selSubs.length})` : `Favorit (${selSubs.length})`;
+        btnFavTop.title = allPinned ? 'Angehakte Ordner aus der Schnellauswahl entfernen' : 'Angehakte Ordner als Favorit in die Schnellauswahl eintragen';
+        btnFavTop.classList.add('active');
+      } else {
+        if (lblSpan) lblSpan.textContent = 'Favorit';
+        btnFavTop.title = 'Aktuellen Ordner als Favorit speichern (oder unten Alben anhaken & hier als Schnellauswahl-Favorit eintragen)';
+        btnFavTop.classList.remove('active');
+      }
+    }
+    if (favChips.length > 0) {
       const expanded = Boolean(_dsmNav.chipsExpanded);
-      const htmlChips = chips.map(c => {
+      const htmlChips = favChips.map(c => {
         const active = !_dsmNav.allLevels && c.path.toLowerCase() === curNorm.toLowerCase();
-        return `<button type="button" class="dsm-subchip dsm-subchip-folder ${active ? 'active' : ''}" onclick="dsmNavigateToDir('${escapeJs(c.path)}')" title="${escapeHtml(c.name)} · ${c.cnt}"><i class="fa-solid fa-folder text-amber-400 text-[11px]"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button>`;
+        return `<span class="dsm-subchip dsm-subchip-folder dsm-subchip-fav ${active ? 'active' : ''}" title="${escapeHtml(c.name)} · ${c.cnt}"><button type="button" class="dsm-subchip-main" onclick="dsmNavigateToDir('${escapeJs(c.path)}')"><i class="fa-solid fa-star text-amber-400 text-[10.5px] shrink-0"></i><span class="truncate">${escapeHtml(c.name)}</span><span class="dsm-subchip-cnt">${c.cnt}</span></button><button type="button" class="dsm-subchip-unpin" onclick="event.stopPropagation(); dsmToggleQuickFolderFavorite('${escapeJs(c.path)}', '${escapeJs(c.name)}')" title="Aus Schnellauswahl entfernen" aria-label="Aus Schnellauswahl entfernen">×</button></span>`;
       }).join('');
       const moreBtnHtml = expanded
         ? `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more is-expanded" onclick="dsmToggleSubchipsExpanded()" title="Auf 2 Zeilen einklappen"><span>Weniger ▴</span></button>`
-        : `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more hidden" onclick="dsmToggleSubchipsExpanded()" title="Alle weiteren Ordner anzeigen"></button>`;
-      // Ausgeklappt steht „Weniger ▴“ ganz oben rechts in Zeile 1 (kein Herunterscrollen bei langen Ordnerlisten!)
+        : `<button type="button" id="dsm-subchips-more-btn" class="dsm-subchip dsm-subchip-more hidden" onclick="dsmToggleSubchipsExpanded()" title="Alle weiteren Favoriten anzeigen"></button>`;
       subRow.innerHTML = htmlChips + moreBtnHtml;
       subRow.classList.remove('hidden');
       if (!expanded) {
@@ -8821,13 +8980,14 @@ function dsmOpenRowActionSheet(rowKey) {
         openTargetFolderModal(scopePaths.length ? scopePaths : [file.path]);
       }
     });
+    const isQuickFavRow = _dsmIsQuickFolderFav(file.path);
     actions.push({
-      label: 'Als Favorit speichern',
-      icon: 'fa-solid fa-star',
+      label: isQuickFavRow ? 'Aus Schnellauswahl entfernen' : 'Als Favorit in Schnellauswahl',
+      icon: isQuickFavRow ? 'fa-solid fa-star' : 'fa-regular fa-star',
       variant: '',
       iconBg: 'rgba(245,158,11,0.16)',
       iconColor: '#f59e0b',
-      run: () => openSavePathModal(file.path)
+      run: () => dsmToggleQuickFolderFavorite(file.path, file.name || '')
     });
     if (hasAudio && typeof dsmOpenCoverSearchModal === 'function') {
       actions.push({
@@ -9312,10 +9472,12 @@ function dsmRenderMediaBanner(displayList) {
     }
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      ${thumbHtml}
-      <div class="flex-1 min-w-0">
-        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-        <div class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}</div>
+      <div class="dsm-banner-head">
+        ${thumbHtml}
+        <div class="flex-1 min-w-0">
+          <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+          <div class="dsm-banner-sub">${escapeHtml(breakdown)} · ${formatBytes(totalBytes)}</div>
+        </div>
       </div>`;
     return;
   }
@@ -9393,15 +9555,21 @@ function dsmRenderMediaBanner(displayList) {
         </button>`
       : '';
 
+    const selSubfolders = dsmGetSelectedSubfolderPaths();
+    const allSelFav = selSubfolders.length > 0 && selSubfolders.every(it => _dsmIsQuickFolderFav(it.path));
+    const quickFavBannerBtnHtml = (isParentMusicDir && selSubfolders.length > 0)
+      ? `<button type="button" onclick="dsmToggleSelectedSubfoldersAsQuickFav()" class="dsm-dup-pill px-3 py-2 rounded-xl ${allSelFav ? 'bg-amber-500/20 border-amber-500/60 text-amber-300' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 border-slate-600/70'} border text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="${allSelFav ? 'Angehakte Alben aus der Schnellauswahl oben entfernen' : 'Angehakte Alben als Favorit in die Schnellauswahl oben eintragen'}">
+          <i class="${allSelFav ? 'fa-solid' : 'fa-regular'} fa-star text-amber-400"></i><span>${allSelFav ? 'Aus Favoriten' : 'Als Favorit'} (${selSubfolders.length})</span>
+        </button>`
+      : '';
+
     const offlineSaveDir = (!isParentMusicDir && bannerDir) ? bannerDir : '';
     const offlineAlbumSaved = Boolean(isRemoteClient() && offlineSaveDir && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(offlineSaveDir));
     let offlineBannerBtnHtml = '';
-    let isMultiAlbumPair = false;
     if (isRemoteClient() && targetTracks.length > 0) {
       if (isParentMusicDir && selAudio.length > 0) {
-        isMultiAlbumPair = true;
         const albWord = selAlbumCount === 1 ? 'Album' : 'Alben';
-        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmSaveSelectedAlbumsOffline()" class="dsm-banner-pair-btn dsm-dup-pill px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5" title="Alle ${selAlbumCount} angehakten ${albWord} nacheinander offline auf diesem Gerät speichern">
+        offlineBannerBtnHtml = `<button id="dsm-banner-offline-btn" type="button" onclick="dsmSaveSelectedAlbumsOffline()" class="dsm-dup-pill px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 shrink-0" title="Alle ${selAlbumCount} angehakten ${albWord} nacheinander offline auf diesem Gerät speichern">
           <i class="fa-solid fa-cloud-arrow-down shrink-0"></i><span>${selAlbumCount} ${albWord} offline</span>
         </button>`;
       } else if (!isParentMusicDir && offlineSaveDir) {
@@ -9413,15 +9581,18 @@ function dsmRenderMediaBanner(displayList) {
 
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
-      <div class="flex-1 min-w-0">
-        <div class="dsm-banner-title">${escapeHtml(_dsmCleanAlbumTitle(curName))}</div>
-        <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
+      <div class="dsm-banner-head">
+        <img id="dsm-album-banner-img" class="dsm-banner-img" src="${coverSrc}" alt="Musik" onclick="dsmStartAlbumPlayback('auto')" onerror="this.onerror=null; this.src='${fallbackBannerGif}'; this.classList.add('is-gif');">
+        <div class="flex-1 min-w-0">
+          <div class="dsm-banner-title">${escapeHtml(_dsmCleanAlbumTitle(curName))}</div>
+          <div class="dsm-banner-sub">${escapeHtml(subText)}</div>
+        </div>
       </div>
-      <div class="dsm-banner-actions-wrap ${isMultiAlbumPair ? 'dsm-banner-actions-pair' : ''} flex items-center gap-2 min-w-0 max-w-full flex-wrap">
-        <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="${isMultiAlbumPair ? 'dsm-banner-pair-btn justify-center' : 'shrink-0'} px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+      <div class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
+        <button type="button" onclick="dsmStartAlbumPlayback('auto')" class="shrink-0 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold shadow-sm transition flex items-center gap-1.5">
           <i class="fa-solid fa-play shrink-0"></i><span>${escapeHtml(primaryBtnLabel)}</span>
         </button>
+        ${quickFavBannerBtnHtml}
         ${offlineBannerBtnHtml}
         ${appleExportBtnHtml}
         ${albumCoverBtnHtml}
@@ -9486,10 +9657,12 @@ function dsmRenderMediaBanner(displayList) {
       : _dsmBuildFilterEmblemHtml('image', emblemClick);
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      ${thumbHtml}
-      <div class="flex-1 min-w-0">
-        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-        <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(subText)}${cloudNote}</div>
+      <div class="dsm-banner-head">
+        ${thumbHtml}
+        <div class="flex-1 min-w-0">
+          <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+          <div id="dsm-banner-cloud-sub" class="dsm-banner-sub">${escapeHtml(subText)}${cloudNote}</div>
+        </div>
       </div>
       <div id="dsm-banner-actions" class="dsm-banner-actions-wrap flex items-center gap-2 min-w-0 max-w-full flex-wrap">
         ${loadBtnHtml}
@@ -9536,10 +9709,12 @@ function dsmRenderMediaBanner(displayList) {
   }
   banner.classList.remove('hidden');
   banner.innerHTML = `
-    ${_dsmBuildFilterEmblemHtml(primaryFilterCat)}
-    <div class="flex-1 min-w-0">
-      <div class="dsm-banner-title">${escapeHtml(curName)}</div>
-      <div class="dsm-banner-sub">${escapeHtml(subTextGen || `${rows.length} Einträge`)}${(!videoPlayBtnHtml && totalBytes > 0) ? ` · ${formatBytes(totalBytes)}` : ''}</div>
+    <div class="dsm-banner-head">
+      ${_dsmBuildFilterEmblemHtml(primaryFilterCat)}
+      <div class="flex-1 min-w-0">
+        <div class="dsm-banner-title">${escapeHtml(curName)}</div>
+        <div class="dsm-banner-sub">${escapeHtml(subTextGen || `${rows.length} Einträge`)}${(!videoPlayBtnHtml && totalBytes > 0) ? ` · ${formatBytes(totalBytes)}` : ''}</div>
+      </div>
     </div>
     ${videoPlayBtnHtml}`;
 }

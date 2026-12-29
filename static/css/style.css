@@ -2990,6 +2990,85 @@ html.light .dsm-subchip.active {
   color: #ffffff !important;
 }
 
+.dsm-subchip-fav {
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: hidden;
+}
+.dsm-subchip-main {
+  height: 100%;
+  padding: 0 7px 0 9px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  cursor: pointer;
+}
+.dsm-subchip-unpin {
+  height: 100%;
+  width: 22px;
+  padding: 0;
+  border: none;
+  border-left: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.dsm-subchip-unpin:hover {
+  opacity: 1;
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
+html.light .dsm-subchip-unpin {
+  border-left-color: #cbd5e1;
+}
+html.light .dsm-subchip-unpin:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.dsm-subchip.active .dsm-subchip-unpin {
+  border-left-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+.dsm-subchip.active .dsm-subchip-unpin:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+.dsm-subchip-fav.active .fa-star,
+html.light .dsm-subchip-fav.active .fa-star {
+  color: #fde047 !important;
+}
+html.light .dsm-subchip-fav:not(.active) .fa-star,
+html.light .action-cell .fa-solid.fa-star,
+html.light #results-media-banner .fa-star {
+  color: #d97706 !important;
+}
+html.light #results-media-banner #dsm-banner-offline-btn.bg-emerald-600 {
+  background-color: #059669 !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+}
+html.light #results-media-banner #dsm-banner-offline-btn.bg-emerald-600:hover {
+  background-color: #047857 !important;
+}
+html.light #results-media-banner #dsm-banner-offline-btn.bg-emerald-600 i {
+  color: #ffffff !important;
+}
+
 /* Ordner-Cover-Thumbnails in der Tabelle */
 .dsm-folder-thumb {
   width: 34px;
@@ -3014,11 +3093,28 @@ html.light .dsm-folder-thumb {
 /* Album- / Foto-Diashow-Banner direkt über der Tabelle */
 .dsm-media-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 10px 14px;
   padding: 10px 14px;
   border-bottom: 1px solid #334155;
   background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+}
+.dsm-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 240px;
+  min-width: min(240px, 100%);
+}
+.dsm-banner-actions-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 html.light .dsm-media-banner {
   background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%) !important;
