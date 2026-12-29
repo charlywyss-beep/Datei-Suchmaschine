@@ -10152,10 +10152,30 @@ html.light #remote-offline-notice .dsm-off-retry-btn {
   }
 }
 
-/* Kein 3px-Überstand am letzten Spalten-Griff -> verhindert unnötigen horizontalen Scrollbalken bei geöffneter Vorschau */
+/* Kein 3px-Überstand am letzten Spalten-Griff & KEIN horizontales Herumziehen von Tabellen auf iPad, iPhone & Desktop! */
+html, body {
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
 .seven-parity-table thead th.th-cell-last .col-resize-handle {
   right: 0 !important;
   width: 6px !important;
+}
+#view-table-wrapper,
+#results-table-scroll,
+#view-rename .overflow-y-auto {
+  overflow-x: hidden !important;
+  overscroll-behavior-x: none !important;
+  touch-action: pan-y !important;
+}
+#results-table-scroll table,
+#view-table-wrapper table,
+#view-rename table {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed !important;
+  touch-action: pan-y !important;
 }
 #results-table-scroll {
   scrollbar-width: thin;

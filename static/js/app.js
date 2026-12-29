@@ -1168,7 +1168,7 @@ function renderUnifiedFavorites() {
         <i class="fa-solid fa-xmark"></i>
       </button>
     `;
-    wrap.querySelector('button:first-child').onclick = () => setLocation(fav.path, false);
+    wrap.querySelector('button:first-child').onclick = () => setLocation(fav.path, false, { scrollToResults: true });
     wrap.querySelector('button:last-child').onclick = (e) => deleteCustomPath(fav.id, fav.name, e);
     list.appendChild(wrap);
   });
@@ -1187,7 +1187,7 @@ function renderUnifiedFavorites() {
     btnRun.innerHTML = `<i class="fa-solid fa-magnifying-glass text-indigo-400 text-[10px]"></i><span>${escapeHtml(item.name || item.query)}</span>` +
       (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold">${escapeHtml(scopeLabel)}</span>` : '') +
       (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">${escapeHtml(catLabel)}</span>` : '');
-    btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
+    btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '', { scrollToResults: true });
 
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
@@ -1415,9 +1415,67 @@ function dsmGetSelectedSubfolderPaths() {
   return out;
 }
 
-function dsmToggleQuickFolderFavorite(dirPath, displayName = '') {
+function _dsmSyncTopFavBtnState() {
+  const btnFavTop = document.getElementById('btn-nav-save-fav');
+  if (!btnFavTop) return;
+  const selSubs = dsmGetSelectedSubfolderPaths();
+  const lblSpan = btnFavTop.querySelector('span');
+  if (selSubs.length > 0) {
+    const allPinned = selSubs.every(it => _dsmIsQuickFolderFav(it.path));
+    if (lblSpan) lblSpan.textContent = allPinned ? `Favorit entfernen (${selSubs.length})` : `Favorit (${selSubs.length})`;
+    btnFavTop.title = allPinned ? 'Angehakte Ordner aus der Schnellauswahl entfernen' : 'Angehakte Ordner als Favorit in die Schnellauswahl eintragen';
+    btnFavTop.classList.add('active');
+  } else {
+    if (lblSpan) lblSpan.textContent = 'Favorit';
+    btnFavTop.title = 'Aktuellen Ordner als Favorit speichern (oder unten Alben anhaken & hier als Schnellauswahl-Favorit eintragen)';
+    btnFavTop.classList.remove('active');
+  }
+}
+
+function _dsmSyncSelectAllCheckbox() {
+  const cb = document.getElementById('select-all-checkbox');
+  if (!cb) return;
+  const scopeFiles = (typeof _dsmGetFilesInScope === 'function' && _dsmNav && _dsmNav.curDir)
+    ? _dsmGetFilesInScope(_dsmNav.curDir, true)
+    : (state.currentFiles || []);
+  cb.checked = scopeFiles.length > 0 && scopeFiles.every(f => state.selectedFilePaths.has(f.path));
+}
+
+function _dsmKeepRowAnchored(anchorRow, prevTop) {
+  if (!anchorRow || prevTop === null || !anchorRow.isConnected) return;
+  const nextTop = anchorRow.getBoundingClientRect().top;
+  const dy = nextTop - prevTop;
+  if (Math.abs(dy) <= 1) return;
+  const scrollBox = document.getElementById('results-table-scroll');
+  if (scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 2) {
+    const before = scrollBox.scrollTop;
+    scrollBox.scrollTop = Math.max(0, before + dy);
+    const applied = scrollBox.scrollTop - before;
+    const rem = dy - applied;
+    if (Math.abs(rem) > 1 && (window.scrollY || 0) + rem >= 0) {
+      try { window.scrollBy(0, rem); } catch (_) {}
+    }
+  } else if ((window.scrollY || 0) + dy >= 0) {
+    try { window.scrollBy(0, dy); } catch (_) {}
+  }
+}
+
+function _dsmSyncQuickFavIconsInPlace() {
+  document.querySelectorAll('#results-tbody button[data-quick-fav-path]').forEach(btn => {
+    const p = btn.getAttribute('data-quick-fav-path') || '';
+    const isFav = _dsmIsQuickFolderFav(p);
+    btn.className = `p-1.5 rounded-lg ${isFav ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition`;
+    btn.title = isFav ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen';
+    const ic = btn.querySelector('i');
+    if (ic) ic.className = `${isFav ? 'fa-solid' : 'fa-regular'} fa-star text-xs`;
+  });
+}
+
+function dsmToggleQuickFolderFavorite(dirPath, displayName = '', triggerEl = null) {
   const k = _dsmNormQuickFavKey(dirPath);
   if (!k) return;
+  const anchorRow = triggerEl ? triggerEl.closest('tr') : null;
+  const prevTop = anchorRow ? anchorRow.getBoundingClientRect().top : null;
   const label = displayName || String(dirPath).split('\\').filter(Boolean).pop() || 'Ordner';
   if (_dsmQuickFolderFavs.has(k)) {
     _dsmQuickFolderFavs.delete(k);
@@ -1427,8 +1485,10 @@ function dsmToggleQuickFolderFavorite(dirPath, displayName = '') {
     showToast(`★ „${label}“ als Favorit in der Schnellauswahl eingetragen.`, 'success');
   }
   _dsmPersistQuickFolderFavs();
+  _dsmSyncQuickFavIconsInPlace();
   if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
-  if (typeof renderResults === 'function') renderResults();
+  if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner();
+  _dsmKeepRowAnchored(anchorRow, prevTop);
 }
 
 function dsmToggleSelectedSubfoldersAsQuickFav(explicitList = null) {
@@ -1452,8 +1512,9 @@ function dsmToggleSelectedSubfoldersAsQuickFav(explicitList = null) {
       : `★ ${word} als Favorit in der Schnellauswahl eingetragen.`,
     allAlreadyFav ? 'info' : 'success'
   );
+  _dsmSyncQuickFavIconsInPlace();
   if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
-  if (typeof renderResults === 'function') renderResults();
+  if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner();
 }
 
 function dsmSaveCurrentDirAsFavorite() {
@@ -1954,7 +2015,30 @@ function clearSearchQuery() {
   }
 }
 
-function setLocation(path, isOneDrive) {
+let _dsmScrollToResultsAfterSearch = false;
+
+function dsmFocusResultsIntoView(opts = {}) {
+  const resetTable = opts.resetTableScroll !== false;
+  const scrollBox = document.getElementById('results-table-scroll');
+  if (resetTable && scrollBox) scrollBox.scrollTop = 0;
+  if (document.body.classList.contains('dsm-ipo-open') || document.documentElement.classList.contains('dsm-preview-fs-active')) return;
+  const anchor = document.getElementById('dsm-results-sticky-nav')
+    || document.getElementById('explorer-nav-bar')
+    || document.getElementById('view-table-wrapper');
+  if (!anchor || anchor.classList.contains('hidden')) return;
+  const hdr = document.querySelector('header');
+  const hdrH = (hdr && getComputedStyle(hdr).position === 'sticky') ? Math.ceil(hdr.getBoundingClientRect().height) : 0;
+  const rect = anchor.getBoundingClientRect();
+  const targetY = Math.max(0, Math.round((window.scrollY || 0) + rect.top - hdrH - 8));
+  try {
+    window.scrollTo({ top: targetY, behavior: opts.smooth ? 'smooth' : 'auto' });
+  } catch (_) {
+    try { window.scrollTo(0, targetY); } catch (_e) {}
+  }
+}
+
+function setLocation(path, isOneDrive, opts = {}) {
+  if (opts && opts.scrollToResults) _dsmScrollToResultsAfterSearch = true;
   const raw = String(path || '').trim();
   const dirInput = document.getElementById('target-directory');
 
@@ -2200,6 +2284,10 @@ async function executeSearch(opts = {}) {
       applySorting();
       renderResults();
       syncActiveLocationUI();
+      if (_dsmScrollToResultsAfterSearch && !silentRefresh) {
+        _dsmScrollToResultsAfterSearch = false;
+        requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
+      }
       if (silentRefresh) {
         const curName = _dsmNormPath(_dsmNav.curDir).split('\\').filter(Boolean).pop() || 'Ordner';
         const scopeCnt = _dsmGetFilesInScope(_dsmNav.curDir, true).length;
@@ -2333,7 +2421,7 @@ function renderSearchHistoryAndSaved() {
       btnRun.innerHTML = `<i class="fa-solid fa-magnifying-glass text-slate-500 text-[10px]"></i><span>${escapeHtml(item.query)}</span>` +
         (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold">${escapeHtml(scopeLabel)}</span>` : '') +
         (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${escapeHtml(catLabel)}</span>` : '');
-      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '');
+      btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '', { scrollToResults: true });
       chip.appendChild(btnRun);
 
       const btnPin = document.createElement('button');
@@ -2366,7 +2454,8 @@ function renderSearchHistoryAndSaved() {
   }
 }
 
-function applySavedOrHistorySearch(query, category, directory = '', scope = '') {
+function applySavedOrHistorySearch(query, category, directory = '', scope = '', opts = {}) {
+  if (opts && opts.scrollToResults) _dsmScrollToResultsAfterSearch = true;
   const input = document.getElementById('search-query');
   if (input) input.value = query || '';
 
@@ -3242,7 +3331,7 @@ function _renderFileCellByKey(key, file, ctx) {
       }
       const isQuickFavDir = Boolean(file.is_dir && _dsmIsQuickFolderFav(file.path));
       const favDirBtnHtml = file.is_dir
-        ? `<button onclick="dsmToggleQuickFolderFavorite('${escPath}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${isQuickFavDir ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFavDir ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFavDir ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`
+        ? `<button data-quick-fav-path="${escapeHtml(file.path)}" onclick="dsmToggleQuickFolderFavorite('${escPath}', '${escapeJs(file.name || '')}', this)" class="p-1.5 rounded-lg ${isQuickFavDir ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFavDir ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFavDir ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`
         : '';
       if (remote) {
         const dlBtn = !file.is_dir
@@ -3313,14 +3402,18 @@ function renderResults() {
   }
 
   if (state.viewMode === 'table') {
+    const scrollBox = document.getElementById('results-table-scroll');
+    const prevScrollTop = scrollBox ? scrollBox.scrollTop : 0;
+    const prevWinY = window.scrollY || 0;
+
     tableWrapper.classList.remove('hidden');
     gridWrapper.classList.add('hidden');
     if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
     const displayList = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : state.currentFiles;
     if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner(displayList);
     renderTableHeader(displayList);
-    tbody.innerHTML = '';
 
+    const frag = document.createDocumentFragment();
     const order = _getEffectiveDisplayColumnOrder();
     const useCompactAct = _dsmUseCompactActionMenu();
     _lastRenderedColSig = order.join(',') + (useCompactAct ? '|mobact' : '|deskact');
@@ -3329,7 +3422,9 @@ function renderResults() {
     displayList.forEach((file, rowIdx) => {
       if (file._isVirtualFolder) {
         const row = document.createElement('tr');
-        row.className = 'result-row dsm-folder-row transition cursor-pointer select-none';
+        const isDirSel = dsmIsFolderFullySelected(file.path);
+        row.className = `result-row dsm-folder-row transition cursor-pointer select-none ${isDirSel ? 'selected' : ''}`;
+        row.dataset.dirPath = file.path;
         row.onclick = () => dsmNavigateToDir(file.path);
         const escDir = escapeJs(file.path);
         const hasAudio = Boolean(file._hasDirectAudio || file._hasSubAudio);
@@ -3345,7 +3440,7 @@ function renderResults() {
               ? `<img class="dsm-folder-thumb is-gif" src="${file._fallbackGif}" alt="" loading="lazy">`
               : `<i class="fa-solid fa-folder text-amber-400 text-lg"></i>`);
         const isQuickFav = _dsmIsQuickFolderFav(file.path);
-        const favBtnHtml = `<button onclick="dsmToggleQuickFolderFavorite('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${isQuickFav ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFav ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFav ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`;
+        const favBtnHtml = `<button data-quick-fav-path="${escapeHtml(file.path)}" onclick="dsmToggleQuickFolderFavorite('${escDir}', '${escapeJs(file.name || '')}', this)" class="p-1.5 rounded-lg ${isQuickFav ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFav ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFav ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`;
         const rowOffSaved = Boolean(isRemoteClient() && hasAudio && typeof _dsmIsAlbumSavedOffline === 'function' && _dsmIsAlbumSavedOffline(file.path));
         const offlineRowBtnHtml = (isRemoteClient() && hasAudio)
           ? `<button onclick="dsmHandleBannerOfflineBtn('${escDir}', '${escapeJs(file.name || '')}')" class="p-1.5 rounded-lg ${rowOffSaved ? 'text-emerald-400 hover:bg-emerald-500/20' : 'text-sky-400 hover:text-sky-300 hover:bg-sky-500/20'} transition" title="${rowOffSaved ? 'Offline bereit (tippen zum Öffnen)' : 'Album offline speichern'}"><i class="fa-solid ${rowOffSaved ? 'fa-circle-check' : 'fa-cloud-arrow-down'} text-xs"></i></button>`
@@ -3393,8 +3488,8 @@ function renderResults() {
               return `<td class="py-1.5 px-2 text-center text-slate-500 text-[11px]">—</td>`;
           }
         }).join('');
-        row.innerHTML = `<td class="py-1.5 px-2 text-center" onclick="event.stopPropagation()"><input type="checkbox" ${dsmIsFolderFullySelected(file.path) ? 'checked' : ''} onchange="dsmToggleSelectFolderFiles('${escDir}', this.checked)" class="rounded border-slate-700 text-indigo-600 cursor-pointer" title="Alle Treffer in diesem Ordner auswählen"></td>` + folderCells;
-        tbody.appendChild(row);
+        row.innerHTML = `<td class="py-1.5 px-2 text-center" onclick="event.stopPropagation()"><input type="checkbox" ${isDirSel ? 'checked' : ''} onchange="dsmToggleSelectFolderFiles('${escDir}', this.checked, this)" class="rounded border-slate-700 text-indigo-600 cursor-pointer" title="Alle Treffer in diesem Ordner auswählen"></td>` + folderCells;
+        frag.appendChild(row);
         return;
       }
 
@@ -3405,6 +3500,7 @@ function renderResults() {
       const isDup = file.dup_status === 'Duplikat';
       const row = document.createElement('tr');
       row.className = `result-row transition cursor-pointer select-none ${isSelected ? 'selected' : ''} ${isPreviewActive ? 'active-preview-row' : ''} ${isDup && !isSelected && !isPreviewActive ? 'row-dup-highlight' : ''}`;
+      row.dataset.filePath = file.path;
       row.onclick = (e) => handleResultRowClick(e, file);
       row.ondblclick = () => {
         if (file.is_type_folder) dsmOpenTypeFolderInApp(file.path);
@@ -3454,8 +3550,13 @@ function renderResults() {
         </td>
       `;
       row.innerHTML = checkboxTd + order.map(k => _renderFileCellByKey(k, file, ctx)).join('');
-      tbody.appendChild(row);
+      frag.appendChild(row);
     });
+    tbody.replaceChildren(frag);
+    if (scrollBox && scrollBox.scrollTop !== prevScrollTop) scrollBox.scrollTop = prevScrollTop;
+    if (Math.abs((window.scrollY || 0) - prevWinY) > 2) {
+      try { window.scrollTo(0, prevWinY); } catch (_) {}
+    }
   } else {
     // Grid View (Kachelansicht — mit Ordner-Cover, lesbarer Schrift im Hell- & Dunkelmodus und direktem Abspielen!)
     tableWrapper.classList.add('hidden');
@@ -3709,8 +3810,24 @@ function handleFileCheckboxClick(event, path, checkbox) {
     }
   }
   state.lastSelectedPath = path;
+  const anchorRow = checkbox ? checkbox.closest('tr') : null;
+  const prevTop = anchorRow ? anchorRow.getBoundingClientRect().top : null;
   updateSelectedCounter();
-  renderResults();
+  if (state.viewMode === 'table') {
+    document.querySelectorAll('#results-tbody tr[data-file-path]').forEach(tr => {
+      const fp = tr.dataset.filePath || '';
+      const sel = state.selectedFilePaths.has(fp);
+      tr.classList.toggle('selected', sel);
+      const cb = tr.querySelector('input[type="checkbox"]');
+      if (cb && cb.checked !== sel) cb.checked = sel;
+    });
+    _dsmSyncSelectAllCheckbox();
+    _dsmSyncTopFavBtnState();
+    if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner();
+    _dsmKeepRowAnchored(anchorRow, prevTop);
+  } else {
+    renderResults();
+  }
 }
 
 function handleResultRowClick(event, file) {
@@ -8502,18 +8619,24 @@ function dsmNavigateToDir(dirPath) {
 
   // Liegt der gewünschte Ordner (z. B. Klick auf Eltern-Breadcrumb „Plex“ oder „D:“) OBERHALB des geladenen Ordners -> direkt live nachladen!
   if (norm && !insideLoadedRoot) {
-    setLocation(norm, false);
+    setLocation(norm, false, { scrollToResults: true });
     return;
   }
 
   _dsmPushNav(norm, false);
   _dsmSyncActiveDirToScope(norm);
+  const scrollBox = document.getElementById('results-table-scroll');
+  if (scrollBox) scrollBox.scrollTop = 0;
   renderResults();
+  requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
 }
 
 function dsmToggleAllLevels() {
   _dsmPushNav(_dsmNav.curDir, !_dsmNav.allLevels);
+  const scrollBox = document.getElementById('results-table-scroll');
+  if (scrollBox) scrollBox.scrollTop = 0;
   renderResults();
+  requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
 }
 
 function dsmNavHistory(delta) {
@@ -8524,7 +8647,10 @@ function dsmNavHistory(delta) {
   _dsmNav.curDir = entry.dir;
   _dsmNav.allLevels = entry.allLevels;
   _dsmSyncActiveDirToScope(entry.dir);
+  const scrollBox = document.getElementById('results-table-scroll');
+  if (scrollBox) scrollBox.scrollTop = 0;
   renderResults();
+  requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
 }
 
 function dsmNavUp() {
@@ -8708,14 +8834,35 @@ function dsmIsFolderFullySelected(dirPath) {
   return files.length > 0 && files.every(f => state.selectedFilePaths.has(f.path));
 }
 
-function dsmToggleSelectFolderFiles(dirPath, checked) {
+function dsmToggleSelectFolderFiles(dirPath, checked, checkboxEl = null) {
+  const anchorRow = checkboxEl ? checkboxEl.closest('tr') : null;
+  const prevTop = anchorRow ? anchorRow.getBoundingClientRect().top : null;
   const files = _dsmGetFilesInScope(dirPath, true);
   files.forEach(f => {
     if (checked) state.selectedFilePaths.add(f.path);
     else state.selectedFilePaths.delete(f.path);
   });
   updateSelectedCounter();
-  renderResults();
+  if (state.viewMode === 'table') {
+    if (anchorRow) {
+      anchorRow.classList.toggle('selected', !!checked);
+    } else {
+      const dirLow = String(dirPath || '').toLowerCase();
+      document.querySelectorAll('#results-tbody tr[data-dir-path]').forEach(tr => {
+        if ((tr.dataset.dirPath || '').toLowerCase() === dirLow) {
+          tr.classList.toggle('selected', !!checked);
+          const cb = tr.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = !!checked;
+        }
+      });
+    }
+    _dsmSyncSelectAllCheckbox();
+    _dsmSyncTopFavBtnState();
+    if (typeof dsmRenderMediaBanner === 'function') dsmRenderMediaBanner();
+    _dsmKeepRowAnchored(anchorRow, prevTop);
+  } else {
+    renderResults();
+  }
 }
 
 function dsmRenderExplorerNavBar() {
@@ -8853,21 +9000,7 @@ function dsmRenderExplorerNavBar() {
 
     // Oben in der Schnellauswahl-Leiste NUR angepinnte Favoriten-Alben/-Ordner anzeigen (nie doppelt alle 55 Ordner!)
     const favChips = chips.filter(c => _dsmIsQuickFolderFav(c.path));
-    const btnFavTop = document.getElementById('btn-nav-save-fav');
-    if (btnFavTop) {
-      const selSubs = dsmGetSelectedSubfolderPaths();
-      const lblSpan = btnFavTop.querySelector('span');
-      if (selSubs.length > 0) {
-        const allPinned = selSubs.every(it => _dsmIsQuickFolderFav(it.path));
-        if (lblSpan) lblSpan.textContent = allPinned ? `Favorit entfernen (${selSubs.length})` : `Favorit (${selSubs.length})`;
-        btnFavTop.title = allPinned ? 'Angehakte Ordner aus der Schnellauswahl entfernen' : 'Angehakte Ordner als Favorit in die Schnellauswahl eintragen';
-        btnFavTop.classList.add('active');
-      } else {
-        if (lblSpan) lblSpan.textContent = 'Favorit';
-        btnFavTop.title = 'Aktuellen Ordner als Favorit speichern (oder unten Alben anhaken & hier als Schnellauswahl-Favorit eintragen)';
-        btnFavTop.classList.remove('active');
-      }
-    }
+    _dsmSyncTopFavBtnState();
     if (favChips.length > 0) {
       const expanded = Boolean(_dsmNav.chipsExpanded);
       const htmlChips = favChips.map(c => {
