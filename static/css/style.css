@@ -10069,6 +10069,17 @@ html.light .dsm-preview-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
   border-left-color: #6ee7b7 !important;
   color: #047857 !important;
 }
+html.light #empty-state .dsm-empty-icon {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #64748b !important;
+}
+html.light #empty-state-title {
+  color: #0f172a !important;
+}
+html.light #empty-state-desc {
+  color: #475569 !important;
+}
 
 /* Modal: iCloud-Zielordner wählen (Light & Dark Fluent) */
 .dsm-icloud-folder-group-title {

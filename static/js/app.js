@@ -1771,7 +1771,7 @@ function _fileMatchesSingleCategory(f, cat) {
     case 'office': return ['pdf', 'word', 'excel', 'access', 'powerpoint'].includes(f.category) || ['PDF', 'DOCX', 'DOC', 'XLSX', 'XLS', 'CSV', 'ACCDB', 'MDB', 'ACCDE', 'ACCDR', 'PPTX', 'PPT', 'ODT', 'ODS'].includes(ext);
     case 'image': return f.category === 'image' || ['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'BMP', 'SVG', 'HEIC', 'TIFF', 'TIF'].includes(ext);
     case 'video': return f.category === 'video' || ['MP4', 'MKV', 'AVI', 'MOV', 'WMV', 'FLV', 'WEBM', 'M4V', 'MPG', 'MPEG', 'TS', 'M2TS', '3GP', 'VOB'].includes(ext);
-    case 'audio': return f.category === 'audio' || ['MP3', 'WAV', 'FLAC', 'M4A', 'AAC', 'OGG', 'WMA', 'OPUS'].includes(ext);
+    case 'audio': return f.category === 'audio' || ['MP3', 'WAV', 'FLAC', 'M4A', 'M4B', 'AAC', 'OGG', 'WMA', 'OPUS'].includes(ext);
     case 'email': return f.category === 'email' || ['MSG', 'EML', 'PST', 'OST', 'VCF', 'ICS'].includes(ext);
     case 'archive': return f.category === 'archive' || ['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(ext);
     case 'setup': return f.category === 'setup' || ['EXE', 'MSI', 'ISO', 'BAT', 'CMD', 'APPX', 'MSIX'].includes(ext);
@@ -1781,7 +1781,26 @@ function _fileMatchesSingleCategory(f, cat) {
 }
 
 function applyClientCategoryFilter() {
-  if (!state.allRawFiles || state.allRawFiles.length === 0) return;
+  const emptyState = document.getElementById('empty-state');
+  const tableWrapper = document.getElementById('view-table-wrapper');
+  const gridWrapper = document.getElementById('view-grid-wrapper');
+  const colWrap = document.getElementById('column-picker-wrap');
+  const resultsToolbar = document.getElementById('results-toolbar');
+
+  if (!state.allRawFiles || state.allRawFiles.length === 0) {
+    state.currentFiles = [];
+    const statCount = document.getElementById('stat-count');
+    if (statCount) statCount.textContent = '0';
+    const statSize = document.getElementById('stat-size');
+    if (statSize) statSize.textContent = '0 B';
+    if (emptyState) emptyState.classList.remove('hidden');
+    if (tableWrapper) tableWrapper.classList.add('hidden');
+    if (gridWrapper) gridWrapper.classList.add('hidden');
+    document.getElementById('results-preview-bar')?.classList.add('hidden');
+    if (typeof dsmUpdateEmptyStateMessage === 'function') dsmUpdateEmptyStateMessage();
+    if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
+    return;
+  }
 
   const cats = _getSelectedCategoriesList();
   const hasTypeFolders = state.allRawFiles.some(f => f && f.is_type_folder);
@@ -1801,18 +1820,14 @@ function applyClientCategoryFilter() {
     statSize.textContent = formatBytes(totalBytes);
   }
 
-  const emptyState = document.getElementById('empty-state');
-  const tableWrapper = document.getElementById('view-table-wrapper');
-  const gridWrapper = document.getElementById('view-grid-wrapper');
-  const colWrap = document.getElementById('column-picker-wrap');
   if (colWrap) colWrap.classList.toggle('hidden', state.viewMode === 'grid');
-  const resultsToolbar = document.getElementById('results-toolbar');
 
   if (state.currentFiles.length === 0) {
     if (emptyState) emptyState.classList.remove('hidden');
     if (tableWrapper) tableWrapper.classList.add('hidden');
     if (gridWrapper) gridWrapper.classList.add('hidden');
     document.getElementById('results-preview-bar')?.classList.add('hidden');
+    if (typeof dsmUpdateEmptyStateMessage === 'function') dsmUpdateEmptyStateMessage();
     if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
   } else {
     if (emptyState) emptyState.classList.add('hidden');
@@ -1821,6 +1836,52 @@ function applyClientCategoryFilter() {
     applySorting();
     renderResults();
   }
+}
+
+function dsmUpdateEmptyStateMessage() {
+  const titleEl = document.getElementById('empty-state-title');
+  const descEl = document.getElementById('empty-state-desc');
+  const actWrap = document.getElementById('empty-state-actions');
+  const btnLbl = document.getElementById('btn-empty-reset-filter-lbl');
+  if (!titleEl || !descEl) return;
+
+  const rawDir = (typeof _dsmNav !== 'undefined' && _dsmNav.curDir)
+    ? _dsmNav.curDir
+    : (document.getElementById('target-directory')?.value.trim() || '');
+  const displayDir = rawDir === 'THIS_PC'
+    ? 'Dieser PC (Alle Laufwerke)'
+    : (typeof toGermanDisplayPath === 'function' ? toGermanDisplayPath(rawDir) : rawDir);
+  const query = (document.getElementById('search-query')?.value || '').trim();
+  const cats = _getSelectedCategoriesList().filter(c => c !== 'all');
+  const catLabels = {
+    folder: 'Ordner', pdf: 'PDF', word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint',
+    access: 'Access', office: 'Office', image: 'Bilder', video: 'Video', audio: 'Audio',
+    email: 'E-Mail', archive: 'Archive', setup: 'Program', code: 'Text',
+  };
+  const catText = cats.map(c => catLabels[c] || c.toUpperCase()).join(' + ');
+  const hasFilter = cats.length > 0 || Boolean(query);
+
+  titleEl.textContent = 'Keine Treffer gefunden';
+  if (cats.length > 0) {
+    const qNote = query ? ` und Suche „${query}“` : '';
+    descEl.textContent = `In „${displayDir || 'diesem Bereich'}“ gibt es keine passenden Dateien für den aktiven Filter „${catText}“${qNote}.`;
+    if (btnLbl) btnLbl.textContent = `Filter „${catText}“ zurücksetzen („Alle“ anzeigen)`;
+  } else if (query) {
+    descEl.textContent = `In „${displayDir || 'diesem Bereich'}“ wurden keine Dateien für „${query}“ gefunden.`;
+    if (btnLbl) btnLbl.textContent = 'Suchbegriff zurücksetzen (alle Dateien anzeigen)';
+  } else {
+    descEl.textContent = `In „${displayDir || 'diesem Ordner'}“ wurden keine Dateien gefunden.`;
+  }
+  if (actWrap) actWrap.classList.toggle('hidden', !hasFilter);
+}
+
+function dsmResetFilterToAllFromEmpty() {
+  state.selectedCategories = new Set(['all']);
+  state.currentCategory = 'all';
+  if (typeof _syncCategoryPillsUI === 'function') _syncCategoryPillsUI();
+  const qInp = document.getElementById('search-query');
+  if (qInp && qInp.value.trim()) qInp.value = '';
+  executeSearch();
 }
 
 // ==========================================
@@ -2111,6 +2172,8 @@ function toggleAdvancedFilters() {
 // ==========================================
 async function executeSearch(opts = {}) {
   const silentRefresh = Boolean(opts && opts.silentRefresh);
+  const quietToast = Boolean(opts && opts.quietToast);
+  const keepHistory = Boolean(opts && opts.keepHistory);
   const queryInput = document.getElementById('search-query');
   let query = queryInput?.value.trim() || '';
   let directory = document.getElementById('target-directory')?.value.trim() || '';
@@ -2254,7 +2317,8 @@ async function executeSearch(opts = {}) {
     if (silentRefresh && opts.preserveDir !== undefined) {
       _dsmPendingNavPreserve = {
         dir: _dsmNormPath(opts.preserveDir),
-        allLevels: Boolean(opts.preserveAllLevels)
+        allLevels: Boolean(opts.preserveAllLevels),
+        keepHistory: keepHistory,
       };
     } else {
       _dsmPendingNavPreserve = null;
@@ -2283,7 +2347,13 @@ async function executeSearch(opts = {}) {
 
     if (state.currentFiles.length === 0) {
       _dsmPendingNavPreserve = null;
+      document.getElementById('view-table-wrapper')?.classList.add('hidden');
+      document.getElementById('view-grid-wrapper')?.classList.add('hidden');
+      document.getElementById('results-preview-bar')?.classList.add('hidden');
+      state.activePreviewPath = '';
+      if (state.previewVisible && typeof togglePreviewPane === 'function') togglePreviewPane(false);
       document.getElementById('empty-state').classList.remove('hidden');
+      if (typeof dsmUpdateEmptyStateMessage === 'function') dsmUpdateEmptyStateMessage();
       // Explorer-Pfadleiste auch bei 0 Treffern sichtbar halten, damit man Pfad bearbeiten, nach oben wechseln oder aktualisieren kann!
       if (typeof dsmRenderExplorerNavBar === 'function') dsmRenderExplorerNavBar();
       syncActiveLocationUI();
@@ -2299,7 +2369,7 @@ async function executeSearch(opts = {}) {
         _dsmScrollToResultsAfterSearch = false;
         requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
       }
-      if (silentRefresh) {
+      if (silentRefresh && !quietToast) {
         const curName = _dsmNormPath(_dsmNav.curDir).split('\\').filter(Boolean).pop() || 'Ordner';
         const scopeCnt = _dsmGetFilesInScope(_dsmNav.curDir, true).length;
         showToast(`🔄 Ordner „${curName}“ aktualisiert (${scopeCnt} Einträge)`, 'success');
@@ -9070,6 +9140,9 @@ function dsmInitFolderNavFromResults() {
     const keepAllLevels = Boolean(_dsmPendingNavPreserve.allLevels);
     _dsmNav.curDir = target;
     _dsmNav.allLevels = keepAllLevels;
+    if (_dsmPendingNavPreserve.keepHistory && Array.isArray(_dsmNav.history) && _dsmNav.history.length > 0) {
+      return;
+    }
     if (root && target.toLowerCase() !== rootLow) {
       _dsmNav.history = [{ dir: root, allLevels: false }, { dir: target, allLevels: keepAllLevels }];
       _dsmNav.histIdx = 1;
@@ -9141,8 +9214,11 @@ function dsmNavigateToDir(dirPath) {
     normLow.startsWith(rootPrefix)
   );
 
-  // Liegt der gewünschte Ordner (z. B. Klick auf Eltern-Breadcrumb „Plex“ oder „D:“) OBERHALB des geladenen Ordners -> direkt live nachladen!
-  if (norm && !insideLoadedRoot) {
+  const hasCachedInTarget = norm ? (_dsmGetFilesInScope(norm, true).length > 0) : hasLoaded;
+
+  // Liegt der gewünschte Ordner OBERHALB des geladenen Ordners, war der vorherige Scan abgeschnitten
+  // oder hat der Ordner im Cache 0 Dateien -> sofort live vom Server laden!
+  if (norm && (!insideLoadedRoot || state.lastSearchTruncated || !hasCachedInTarget)) {
     setLocation(norm, false, { scrollToResults: true });
     return;
   }
@@ -9153,6 +9229,17 @@ function dsmNavigateToDir(dirPath) {
   if (scrollBox) scrollBox.scrollTop = 0;
   renderResults();
   requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
+
+  // Auch innerhalb geladener Ordner sofort leise im Hintergrund live aktualisieren (kein manuelles „Aktualisieren“ nötig!)
+  if (norm && !_isScopePlaceholderPath(norm)) {
+    executeSearch({
+      silentRefresh: true,
+      quietToast: true,
+      preserveDir: norm,
+      preserveAllLevels: false,
+      keepHistory: true,
+    });
+  }
 }
 
 function dsmToggleAllLevels() {
@@ -9175,6 +9262,15 @@ function dsmNavHistory(delta) {
   if (scrollBox) scrollBox.scrollTop = 0;
   renderResults();
   requestAnimationFrame(() => dsmFocusResultsIntoView({ resetTableScroll: true, smooth: false }));
+  if (entry.dir && !_isScopePlaceholderPath(entry.dir)) {
+    executeSearch({
+      silentRefresh: true,
+      quietToast: true,
+      preserveDir: entry.dir,
+      preserveAllLevels: Boolean(entry.allLevels),
+      keepHistory: true,
+    });
+  }
 }
 
 function dsmNavUp() {
