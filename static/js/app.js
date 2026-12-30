@@ -5648,22 +5648,25 @@ function applySelectedTextCutFrom() {
 
 function applySelectedTextRemove() {
   if (!_renameSelectedSnippet) return;
-  const repBtn = document.querySelector('#rename-rules-tabs button[onclick*="\'replace\'"]');
-  setRenameRule('replace', repBtn);
-  const inpSearch = document.getElementById('rename-search');
-  const inpRepl = document.getElementById('rename-replace');
-  if (inpSearch) inpSearch.value = _renameSelectedSnippet;
-  if (inpRepl) inpRepl.value = '';
+  const trimBtn = document.querySelector('#rename-rules-tabs button[onclick*="\'trim\'"]');
+  setRenameRule('trim', trimBtn);
+  const modeSel = document.getElementById('rename-trim-mode');
+  const inp = document.getElementById('rename-trim-value');
+  if (modeSel) modeSel.value = 'cut_remove';
+  if (inp) inp.value = _renameSelectedSnippet;
   document.getElementById('rename-selection-bar')?.classList.add('hidden');
-  updateRenamePreview();
+  onRenameTrimModeChange();
 }
 
 function onRenameTrimModeChange() {
-  const mode = document.getElementById('rename-trim-mode')?.value || 'cut_from';
+  const mode = document.getElementById('rename-trim-mode')?.value || 'cut_remove';
   const lbl = document.getElementById('rename-trim-val-label');
   const inp = document.getElementById('rename-trim-value');
   if (lbl && inp) {
-    if (mode === 'cut_from') {
+    if (mode === 'cut_remove') {
+      lbl.textContent = 'Text zum Ausschneiden (wird entfernt):';
+      inp.placeholder = 'z. B. acdc- oder (128kbit_AAC)';
+    } else if (mode === 'cut_from') {
       lbl.textContent = 'Text ab dem abgeschnitten wird:';
       inp.placeholder = 'z. B. .720p oder _kopie';
     } else if (mode === 'cut_before') {
@@ -5793,12 +5796,51 @@ async function executeBatchRename() {
       body: JSON.stringify({ preview: state.renamePreview })
     });
     const d = await res.json();
-    if (d.success) {
-      showToast(`✅ ${d.success.length} Dateien erfolgreich umbenannt!`, 'success');
-      switchTab('search');
-      executeSearch();
+    const okList = Array.isArray(d.success) ? d.success : [];
+    const errList = Array.isArray(d.errors) ? d.errors : [];
+
+    // Studio sauber zurücksetzen & schließen
+    state.renameFiles = [];
+    state.renamePreview = [];
+    ['rename-search', 'rename-replace', 'rename-trim-value'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    state.selectedFilePaths.clear();
+    const badgeEl = document.getElementById('badge-rename-count');
+    if (badgeEl) {
+      badgeEl.textContent = '0';
+      badgeEl.classList.add('hidden');
+    }
+    const selCntEl = document.getElementById('rename-selected-count');
+    if (selCntEl) selCntEl.textContent = '0';
+    if (typeof updateSelectionUI === 'function') updateSelectionUI();
+
+    switchTab('search');
+    executeSearch();
+
+    const nounSg = kind === 'folder' ? 'Ordner' : (kind === 'mixed' ? 'Eintrag' : 'Datei');
+    if (okList.length > 0 && errList.length === 0) {
+      await showConfirmDialog({
+        title: 'Umbenennung erfolgreich',
+        message: `${okList.length} ${okList.length === 1 ? nounSg : nounPl} erfolgreich umbenannt!`,
+        detail: 'Alle neuen Namen wurden gespeichert und die Dateiliste aktualisiert.',
+        confirmText: 'Schließen',
+        hideCancel: true,
+        type: 'success',
+      });
+    } else if (errList.length > 0) {
+      const errDetail = errList.slice(0, 3).map(e => `${e.path || ''}: ${e.error || 'Fehler'}`).join(' · ');
+      await showConfirmDialog({
+        title: okList.length > 0 ? 'Umbenennung teilweise abgeschlossen' : 'Umbenennung fehlgeschlagen',
+        message: `${okList.length} erfolgreich, ${errList.length} fehlgeschlagen.`,
+        detail: errDetail,
+        confirmText: 'Schließen',
+        hideCancel: true,
+        type: okList.length > 0 ? 'warning' : 'danger',
+      });
     } else {
-      showToast('Einige Dateien konnten nicht umbenannt werden.', 'error');
+      showToast('Keine Dateien umbenannt.', 'info');
     }
   } catch (err) {
     showToast(`Fehler: ${err.message}`, 'error');
@@ -6703,7 +6745,8 @@ function showConfirmDialog({
   detail = '',
   confirmText = 'Bestätigen',
   cancelText = 'Abbrechen',
-  type = 'danger' // 'danger', 'warning', 'info'
+  hideCancel = false,
+  type = 'danger' // 'danger', 'warning', 'success', 'info'
 }) {
   return new Promise((resolve) => {
     const modal = document.getElementById('modal-confirm-dialog');
@@ -6730,11 +6773,16 @@ function showConfirmDialog({
     }
     btnConfirm.innerHTML = `<i class="fa-solid fa-check"></i><span>${confirmText}</span>`;
     btnCancel.textContent = cancelText;
+    btnCancel.classList.toggle('hidden', Boolean(hideCancel));
 
     if (type === 'danger') {
       iconContainer.className = 'w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center text-xl shrink-0';
       iconEl.className = 'fa-solid fa-trash-can';
       btnConfirm.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white text-xs font-bold transition shadow-lg shadow-rose-600/30 flex items-center gap-2 active:scale-95';
+    } else if (type === 'success') {
+      iconContainer.className = 'w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0';
+      iconEl.className = 'fa-solid fa-circle-check';
+      btnConfirm.className = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white text-xs font-bold transition shadow-lg shadow-emerald-600/30 flex items-center gap-2 active:scale-95';
     } else {
       iconContainer.className = 'w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-xl shrink-0';
       iconEl.className = 'fa-solid fa-triangle-exclamation';

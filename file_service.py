@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.24"
+APP_VERSION = "v2.0.25"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -1525,7 +1525,12 @@ def batch_rename_preview(files, rule_type, params):
             raw_val = str(params.get("value", "") or "")
             clean_sep = bool(params.get("clean_sep", False))
             candidate = stem
-            if trim_mode == "cut_from" and raw_val:
+            if trim_mode == "cut_remove" and raw_val:
+                removed = re.sub(re.escape(raw_val), "", stem, flags=re.IGNORECASE)
+                removed = re.sub(r"\s{2,}", " ", removed).strip()
+                if removed:
+                    candidate = removed
+            elif trim_mode == "cut_from" and raw_val:
                 pos = stem.lower().find(raw_val.lower())
                 if pos > 0:
                     candidate = stem[:pos].rstrip(" ._-")
