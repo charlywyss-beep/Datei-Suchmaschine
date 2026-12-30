@@ -5990,9 +5990,23 @@ html.light .dsm-cur-cov-badge-folder {
 }
 @media (max-width: 640px) {
   .dsm-cov-scope-btn {
-    height: 30px;
+    height: 28px;
     padding: 0 9px;
     font-size: 11px;
+  }
+  .dsm-cover-modal {
+    max-height: 94dvh !important;
+  }
+  #cover-search-quick-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  #cover-search-quick-chips > * {
+    flex-shrink: 0;
+  }
+  #cover-search-results {
+    min-height: 92px !important;
   }
 }
 
@@ -6085,6 +6099,110 @@ html.light .dsm-tf-src-chip-del {
 html.light .dsm-tf-src-chip-del:hover {
   background: #fee2e2 !important;
   color: #dc2626 !important;
+}
+
+/* Weites Einzel-Umbenennen-Modal (Dark & Light Fluent) */
+.dsm-rename-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.dsm-rename-quick-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+html.light .dsm-rename-modal {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-rename-modal h3,
+html.light .dsm-rename-modal #single-rename-label {
+  color: #0f172a !important;
+}
+html.light .dsm-rename-close,
+html.light .dsm-rename-cancel,
+html.light .dsm-rename-quick-btn {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-rename-close:hover,
+html.light .dsm-rename-cancel:hover,
+html.light .dsm-rename-quick-btn:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light .dsm-rename-orig {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #475569 !important;
+}
+html.light #single-rename-orig-text {
+  color: #0f172a !important;
+}
+html.light .dsm-rename-input {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-rename-input:focus {
+  border-color: #2563eb !important;
+}
+html.light .dsm-rename-ext-badge {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-rename-preview {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+html.light .dsm-rename-modal kbd {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+/* 2-Feld-Coversuche & Hinweis-Banner (Dark & Light Fluent) */
+html.light .dsm-cover-modal #cover-search-artist {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-cover-modal #cover-search-artist:focus {
+  border-color: #2563eb !important;
+}
+html.light .dsm-cover-modal .dsm-cov-field-lbl {
+  color: #475569 !important;
+}
+.dsm-cov-notice {
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  padding: 9px 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+html.light .dsm-cov-notice {
+  background: #fffbeb !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
 }
 
 /* ============================================================================

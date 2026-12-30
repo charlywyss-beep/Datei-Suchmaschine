@@ -2232,6 +2232,126 @@ def _extract_embedded_cover_bytes(audio_path: str):
     return None, None
 
 
+def _extract_audio_basic_tags(audio_path: str) -> dict:
+    """Liest schnell Basis-Tags (artist, album, title) aus lokalen .mp3/.m4a/.mp4/.m4b-Dateien ohne externe Libs."""
+    tags = {"artist": "", "album": "", "title": ""}
+    if not audio_path or not os.path.isfile(audio_path):
+        return tags
+    try:
+        if file_service.is_cloud_placeholder_or_stream(audio_path):
+            return tags
+    except Exception:
+        pass
+
+    ext = os.path.splitext(audio_path)[1].lower()
+    if ext == ".mp3":
+        try:
+            with open(audio_path, "rb") as f:
+                hdr = f.read(10)
+                if len(hdr) < 10 or hdr[:3] != b"ID3":
+                    return tags
+                ver = hdr[3]
+                if ver not in (3, 4):
+                    return tags
+                tag_size = ((hdr[6] & 0x7F) << 21) | ((hdr[7] & 0x7F) << 14) | ((hdr[8] & 0x7F) << 7) | (hdr[9] & 0x7F)
+                raw = f.read(min(tag_size, 262144))
+            pos = 0
+            frame_map = {b"TPE1": "artist", b"TALB": "album", b"TIT2": "title"}
+            while pos + 10 <= len(raw):
+                fid = raw[pos:pos + 4]
+                if fid == b"\x00\x00\x00\x00":
+                    break
+                if ver == 4:
+                    fsize = ((raw[pos + 4] & 0x7F) << 21) | ((raw[pos + 5] & 0x7F) << 14) | ((raw[pos + 6] & 0x7F) << 7) | (raw[pos + 7] & 0x7F)
+                else:
+                    fsize = int.from_bytes(raw[pos + 4:pos + 8], "big")
+                if fsize <= 0 or pos + 10 + fsize > len(raw):
+                    break
+                if fid in frame_map and not tags[frame_map[fid]]:
+                    payload = raw[pos + 10:pos + 10 + fsize]
+                    if len(payload) > 1:
+                        enc = payload[0]
+                        body = payload[1:]
+                        txt = ""
+                        try:
+                            if enc == 0:
+                                txt = body.decode("latin-1", "replace")
+                            elif enc == 1:
+                                txt = body.decode("utf-16", "replace")
+                            elif enc == 2:
+                                txt = body.decode("utf-16-be", "replace")
+                            else:
+                                txt = body.decode("utf-8", "replace")
+                        except Exception:
+                            txt = ""
+                        txt = txt.replace("\x00", "").strip()
+                        if txt:
+                            tags[frame_map[fid]] = txt
+                pos += 10 + fsize
+                if all(tags.values()):
+                    break
+        except Exception:
+            pass
+        return tags
+
+    if ext in {".m4a", ".mp4", ".m4b", ".aac"}:
+        try:
+            fsize = os.path.getsize(audio_path)
+
+            def _iter_boxes(fh, start, end):
+                pos = start
+                while pos + 8 <= end:
+                    fh.seek(pos)
+                    hdr = fh.read(8)
+                    if len(hdr) < 8:
+                        break
+                    sz = int.from_bytes(hdr[:4], "big")
+                    btype = hdr[4:8]
+                    hdr_len = 8
+                    if sz == 1:
+                        ext_b = fh.read(8)
+                        if len(ext_b) < 8:
+                            break
+                        sz = int.from_bytes(ext_b, "big")
+                        hdr_len = 16
+                    elif sz == 0:
+                        sz = end - pos
+                    if sz < hdr_len or pos + sz > end:
+                        break
+                    yield btype, pos + hdr_len, pos + sz
+                    pos += sz
+
+            atom_map = {b"\xa9ART": "artist", b"\xa9alb": "album", b"\xa9nam": "title"}
+            with open(audio_path, "rb") as fh:
+                for b1, s1, e1 in _iter_boxes(fh, 0, fsize):
+                    if b1 != b"moov":
+                        continue
+                    for b2, s2, e2 in _iter_boxes(fh, s1, e1):
+                        if b2 != b"udta":
+                            continue
+                        for b3, s3, e3 in _iter_boxes(fh, s2, e2):
+                            if b3 != b"meta":
+                                continue
+                            for b4, s4, e4 in _iter_boxes(fh, s3 + 4, e3):
+                                if b4 != b"ilst":
+                                    continue
+                                for b5, s5, e5 in _iter_boxes(fh, s4, e4):
+                                    key = atom_map.get(b5)
+                                    if not key or tags[key]:
+                                        continue
+                                    for b6, s6, e6 in _iter_boxes(fh, s5, e5):
+                                        if b6 == b"data" and e6 - s6 > 8:
+                                            fh.seek(s6 + 8)
+                                            raw = fh.read(min(e6 - (s6 + 8), 512))
+                                            txt = raw.decode("utf-8", "replace").replace("\x00", "").strip()
+                                            if txt:
+                                                tags[key] = txt
+                                                break
+        except Exception:
+            pass
+    return tags
+
+
 def _norm_cover_key(s: str) -> str:
     import re
     return re.sub(r"[\s_\-]+", " ", (s or "").strip().lower()).strip()
@@ -2664,8 +2784,13 @@ def api_audio_covers():
             _add_file_cover(img_p, scope="folder")
         return jsonify({"covers": covers, "isolated": False})
 
-    # 1) Eingebettetes Cover aus MP3/FLAC/M4A (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
+    # 1) Eingebettetes Cover & Basis-Tags aus MP3/FLAC/M4A (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
+    audio_tags = {"artist": "", "album": "", "title": ""}
     if not file_service.is_cloud_placeholder_or_stream(path):
+        try:
+            audio_tags = _extract_audio_basic_tags(path)
+        except Exception:
+            pass
         try:
             emb_data, _ = _extract_embedded_cover_bytes(path)
             if emb_data:
@@ -2702,7 +2827,7 @@ def api_audio_covers():
             has_song_sidecar = True
 
     if _should_isolate_song_covers(track_dir, path, song_has_own_cover=bool(covers), has_song_sidecar=has_song_sidecar):
-        return jsonify({"covers": covers, "isolated": True})
+        return jsonify({"covers": covers, "isolated": True, "tags": audio_tags})
 
     for img_p in folder_level_imgs:
         _add_file_cover(img_p, scope="folder")
@@ -2731,7 +2856,7 @@ def api_audio_covers():
         except Exception:
             pass
 
-    return jsonify({"covers": covers, "isolated": False})
+    return jsonify({"covers": covers, "isolated": False, "tags": audio_tags})
 
 
 def _clean_tv_album_title(name: str) -> str:
@@ -6430,12 +6555,19 @@ def api_cover_search():
     import urllib.request
 
     raw_q = (request.args.get("q") or "").strip()
+    artist_raw = (request.args.get("artist") or "").strip()
+    title_raw = (request.args.get("title") or request.args.get("album") or "").strip()
     is_dir = (request.args.get("is_dir") or "").lower() in ("1", "true", "yes")
     media_mode = (request.args.get("media") or "music").strip().lower()
-    artist_filter = _clean_cover_query_text(request.args.get("artist") or "").lower()
-    q = _clean_cover_query_text(raw_q) or raw_q
+    artist_clean = _clean_cover_query_text(artist_raw)
+    title_clean = _clean_cover_query_text(title_raw)
+    artist_filter = artist_clean.lower()
+    if artist_clean or title_clean:
+        q = f"{artist_clean} {title_clean}".strip()
+    else:
+        q = _clean_cover_query_text(raw_q) or raw_q
     if not q:
-        return jsonify({"ok": True, "results": []})
+        return jsonify({"ok": True, "results": [], "artist_not_found": False})
 
     if media_mode == "video":
         vid_results = []
@@ -6503,11 +6635,18 @@ def api_cover_search():
         "best", "ultimate", "collection", "greatest", "hits", "very", "edition", "deluxe", "remaster",
         "remastered", "version", "mix", "remix", "radio", "edit", "original", "vol", "volume",
         "part", "disc", "cd", "va", "various", "artists", "all", "new", "super", "mega", "week", "us",
+        "digital", "theme", "intro", "outro", "cover", "synth", "bonus", "track", "single",
+        "official", "audio", "video", "instrumental", "extended", "club", "dance", "music",
+        "song", "album", "128kbit", "320kbit", "aac", "mp3", "flac",
     }
     all_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9ÄÖÜäöüß]+", q) if len(w) >= 2]
     core_tokens = [w for w in all_tokens if w not in filler_words and not re.fullmatch(r"(?:19|20)\d{2}", w)]
     if not core_tokens:
         core_tokens = all_tokens[:]
+    title_all_tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9ÄÖÜäöüß]+", title_clean) if len(w) >= 2]
+    title_core_tokens = [w for w in title_all_tokens if w not in filler_words and not re.fullmatch(r"(?:19|20)\d{2}", w)]
+    if not title_core_tokens:
+        title_core_tokens = title_all_tokens[:]
     year_tokens = [w for w in all_tokens if re.fullmatch(r"(?:19|20)\d{2}", w)]
 
     results = []
@@ -6532,11 +6671,12 @@ def api_cover_search():
             "_custom_art": 1 if custom_art else 0,
         })
 
-    def _query_itunes(term: str, entity: str, limit: int, country: str = "DE"):
+    def _query_itunes(term: str, entity: str, limit: int, country: str = "DE", attribute: str = ""):
         url = (
             "https://itunes.apple.com/search?term="
             + urllib.parse.quote(term)
             + f"&country={country}&entity={entity}&limit={limit}"
+            + (f"&attribute={urllib.parse.quote(attribute)}" if attribute else "")
         )
         req = urllib.request.Request(url, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
         with urllib.request.urlopen(req, timeout=7) as resp:
@@ -6600,55 +6740,83 @@ def api_cover_search():
         # z. B. "Prince & The Revolution", "Prince and The New Power Generation"
         if re.match(r"^" + re.escape(want) + r"(?:\s*(?:&|and|feat\.?|ft\.?|,|\+)|$)", ia):
             return 2
-        if re.search(r"\b" + re.escape(want) + r"\b", ia):
+        want_words = [w for w in re.findall(r"[A-Za-z0-9ÄÖÜäöüß]+", want) if len(w) >= 2]
+        if len(want_words) >= 2:
+            if all(re.search(r"\b" + re.escape(w) + r"\b", ia) for w in want_words):
+                return 2
+            return 0
+        if len(want) >= 4 and re.search(r"\b" + re.escape(want) + r"\b", ia):
             return 1
         return 0
 
-    def _filter_relevant(items: list) -> list:
+    def _filter_relevant(items: list):
         if not core_tokens:
-            return items
+            return items, False
         scored = []
+        title_phrase = title_clean.lower().strip()
         for idx_orig, it in enumerate(items):
             hay = f"{it.get('artist', '')} {it.get('title', '')} {it.get('album', '')}".lower()
+            ta_hay = f"{it.get('title', '')} {it.get('album', '')}".lower()
             core_hits = sum(1 for tok in core_tokens if tok in hay)
-            if core_hits == 0:
+            title_hits = sum(1 for tok in title_core_tokens if tok in ta_hay)
+            phrase_hit = 1 if (len(title_phrase) >= 4 and title_phrase in ta_hay) else 0
+            a_match = _artist_matches(it.get("artist") or "", artist_filter) if artist_filter else (1 if core_tokens[0] in (it.get("artist") or "").lower() else 0)
+            if core_hits == 0 and a_match == 0 and phrase_hit == 0:
                 continue
             all_hits = sum(1 for tok in all_tokens if tok in hay)
             year_hit = sum(1 for y in year_tokens if y in hay)
             lead_hit = 1 if core_tokens[0] in hay else 0
-            a_match = _artist_matches(it.get("artist") or "", artist_filter) if artist_filter else (1 if core_tokens[0] in (it.get("artist") or "").lower() else 0)
             custom_art = it.get("_custom_art", 1)
-            scored.append(((-a_match, -core_hits, -custom_art, -lead_hit, -year_hit, -all_hits, idx_orig), it))
+            scored.append(((-a_match, -phrase_hit, -title_hits, -core_hits, -custom_art, -lead_hit, -year_hit, -all_hits, idx_orig), it))
         scored.sort(key=lambda x: x[0])
-        if artist_filter and scored:
+
+        if artist_filter:
             exact_artist = [it for sc, it in scored if (-sc[0]) >= 2]
             if exact_artist:
-                return exact_artist
+                return exact_artist, False
             any_artist = [it for sc, it in scored if (-sc[0]) >= 1]
             if any_artist:
-                return any_artist
-        if len(core_tokens) >= 2 and scored and (-scored[0][0][1]) >= 2:
-            strong = [it for sc, it in scored if (-sc[1]) >= 2]
+                return any_artist, False
+            # Künstler existiert bei iTunes/Deezer nicht -> KEINEN zufälligen Wort-Salat (z. B. David Bowie) zurückgeben!
+            if len(title_phrase) >= 4:
+                exact_title = [it for sc, it in scored if (-sc[1]) >= 1]
+                if exact_title:
+                    return exact_title[:8], True
+            return [], True
+
+        if len(core_tokens) >= 2 and scored and (-scored[0][0][3]) >= 2:
+            strong = [it for sc, it in scored if (-sc[3]) >= 2]
             if len(strong) >= 2:
-                return strong
-        return [it for _, it in scored]
+                return strong, False
+        return [it for _, it in scored], False
 
     last_err = None
-    primary_entity = "album" if is_dir else "song"
-    secondary_entity = "song" if is_dir else "album"
-    dz_mode = "album" if is_dir else "track"
+    primary_entity = "album" if (is_dir or (artist_clean and not title_clean)) else "song"
+    secondary_entity = "song" if primary_entity == "album" else "album"
+    dz_mode = "album" if primary_entity == "album" else "track"
     clean_core_q = " ".join(core_tokens[:4]) if core_tokens else q
 
-    # 1) Apple iTunes DE
+    # 1) Apple iTunes DE (bei reinem Künstler-Filter direkt attribute=artistTerm nutzen!)
     try:
-        _query_itunes(q, primary_entity, 10, "DE")
-        if len(_filter_relevant(results)) < 6:
-            _query_itunes(q, secondary_entity, 6, "DE")
+        if artist_clean and not title_clean:
+            _query_itunes(artist_clean, "album", 10, "DE", attribute="artistTerm")
+            _query_itunes(artist_clean, "song", 6, "DE", attribute="artistTerm")
+        else:
+            _query_itunes(q, primary_entity, 10, "DE")
+            rel_now, _ = _filter_relevant(results)
+            if len(rel_now) < 6:
+                _query_itunes(q, secondary_entity, 6, "DE")
     except Exception as e:
         last_err = e
 
-    # 2) Deezer 1000x1000 HD (bei Ordnern/Charts auch Deezer-Playlists wie "Billboard Top 40", "Club Sounds"!)
+    # 2) Deezer 1000x1000 HD (mit strukturierter artist/track/album-Syntax wenn Künstler angegeben!)
     try:
+        if artist_clean and title_clean:
+            dz_field = "album" if is_dir else "track"
+            _query_deezer(f'artist:"{artist_clean}" {dz_field}:"{title_clean}"', 8, mode=dz_mode)
+        elif artist_clean:
+            _query_deezer(f'artist:"{artist_clean}"', 8, mode="album")
+            _query_deezer(f'artist:"{artist_clean}"', 6, mode="track")
         _query_deezer(q, 8, mode=dz_mode)
         if is_dir:
             _query_deezer(clean_core_q, 8, mode="playlist")
@@ -6656,15 +6824,19 @@ def api_cover_search():
         last_err = last_err or e
 
     # 3) Apple iTunes US Fallback
-    if len(_filter_relevant(results)) < 6:
+    rel_now, _ = _filter_relevant(results)
+    if len(rel_now) < 6:
         try:
-            _query_itunes(q, primary_entity, 8, "US")
+            if artist_clean and not title_clean:
+                _query_itunes(artist_clean, "album", 8, "US", attribute="artistTerm")
+            else:
+                _query_itunes(q, primary_entity, 8, "US")
         except Exception as e:
             last_err = last_err or e
 
-    # 4) Smarter Kurz-Fallback mit den Kernwörtern (z. B. "Billboard Top 40" oder "Club Sounds")
-    relevant = _filter_relevant(results)
-    if len(relevant) < 2 and len(core_tokens) >= 2:
+    # 4) Smarter Kurz-Fallback mit den Kernwörtern (nur wenn kein strikter Künstler-Filter fehlgeschlagen ist)
+    relevant, artist_not_found = _filter_relevant(results)
+    if len(relevant) < 2 and len(core_tokens) >= 2 and not artist_filter:
         fallback_terms = []
         if len(core_tokens) >= 3:
             fallback_terms.append(" ".join(core_tokens[:3]))
@@ -6683,15 +6855,15 @@ def api_cover_search():
                     _query_deezer(ft, 6, mode="playlist")
             except Exception as e:
                 last_err = last_err or e
-            relevant = _filter_relevant(results)
+            relevant, artist_not_found = _filter_relevant(results)
             if len(relevant) >= 4:
                 break
 
-    if not relevant and last_err is not None:
-        return jsonify({"ok": False, "error": f"Cover-Suche fehlgeschlagen: {last_err}", "results": []}), 502
+    if not relevant and not artist_not_found and last_err is not None:
+        return jsonify({"ok": False, "error": f"Cover-Suche fehlgeschlagen: {last_err}", "results": [], "artist_not_found": False}), 502
 
     out = [{k: v for k, v in it.items() if not k.startswith("_")} for it in relevant[:16]]
-    return jsonify({"ok": True, "query": q, "results": out})
+    return jsonify({"ok": True, "query": q, "results": out, "artist_not_found": artist_not_found})
 
 
 def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:

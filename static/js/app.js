@@ -482,33 +482,62 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Tastatur-Steuerung: Escape (Vollbild -> Vorschau -> Modals), Pfeile & Leertaste (Musik/Fotos)
+  function _dsmAnyModalOpen() {
+    const ids = [
+      'modal-single-rename',
+      'modal-cover-search',
+      'modal-target-folder',
+      'modal-icloud-ebooks-folder',
+      'modal-apple-music-export',
+      'modal-share',
+      'modal-settings',
+      'modal-save-path',
+      'modal-add-network',
+      'modal-onedrive-settings',
+      'modal-gdrive-settings',
+      'modal-git',
+      'modal-mobile',
+      'modal-confirm',
+    ];
+    return ids.some(id => {
+      const el = document.getElementById(id);
+      return Boolean(el && !el.classList.contains('hidden'));
+    });
+  }
+
+  // Tastatur-Steuerung: Escape (Modals -> Vollbild -> Vorschau), Pfeile & Leertaste (Musik/Fotos)
   document.addEventListener('keydown', (e) => {
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const modalOpen = _dsmAnyModalOpen();
     if (e.key === 'Escape') {
       const colPop = document.getElementById('column-picker-popover');
       if (colPop && !colPop.classList.contains('hidden')) { colPop.classList.add('hidden'); return; }
+      if (modalOpen) {
+        if (typeof closeSingleRenameModal === 'function') closeSingleRenameModal();
+        if (typeof dsmCloseCoverSearchModal === 'function') dsmCloseCoverSearchModal();
+        if (typeof closeSavePathModal === 'function') closeSavePathModal();
+        if (typeof closeAddNetworkModal === 'function') closeAddNetworkModal();
+        if (typeof closeOneDriveSettingsModal === 'function') closeOneDriveSettingsModal();
+        if (typeof closeSettingsModal === 'function') closeSettingsModal();
+        if (typeof closeGdriveSettingsModal === 'function') closeGdriveSettingsModal();
+        if (typeof closeShareModal === 'function') closeShareModal();
+        if (typeof closeTargetFolderModal === 'function') closeTargetFolderModal();
+        if (typeof dsmCloseIcloudFolderModal === 'function') dsmCloseIcloudFolderModal();
+        if (typeof dsmCloseAppleMusicExportModal === 'function') dsmCloseAppleMusicExportModal();
+        if (typeof closeGitModal === 'function') closeGitModal();
+        if (typeof closeMobileModal === 'function') closeMobileModal();
+        return;
+      }
       const pane = document.getElementById('preview-pane');
       if (pane && pane.classList.contains('dsm-fullscreen')) {
         if (typeof dsmTogglePreviewFullscreen === 'function') dsmTogglePreviewFullscreen(true);
         return;
       }
       if (state.previewVisible && typeof togglePreviewPane === 'function') togglePreviewPane(false);
-      if (typeof closeSingleRenameModal === 'function') closeSingleRenameModal();
-      if (typeof closeSavePathModal === 'function') closeSavePathModal();
-      if (typeof closeAddNetworkModal === 'function') closeAddNetworkModal();
-      if (typeof closeOneDriveSettingsModal === 'function') closeOneDriveSettingsModal();
-      if (typeof closeSettingsModal === 'function') closeSettingsModal();
-      if (typeof closeGdriveSettingsModal === 'function') closeGdriveSettingsModal();
-      if (typeof closeShareModal === 'function') closeShareModal();
-      if (typeof closeTargetFolderModal === 'function') closeTargetFolderModal();
-      if (typeof dsmCloseIcloudFolderModal === 'function') dsmCloseIcloudFolderModal();
-      if (typeof closeGitModal === 'function') closeGitModal();
-      if (typeof closeMobileModal === 'function') closeMobileModal();
       return;
     }
-    if (!isEditing && state.previewVisible && state.activePreviewPath) {
+    if (!isEditing && !modalOpen && state.previewVisible && state.activePreviewPath) {
       if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (typeof dsmRotatePreview === 'function') {
           e.preventDefault();
@@ -4518,30 +4547,117 @@ async function previewFile(path) {
 // ==========================================
 // EINZEL-UMBENENNUNG
 // ==========================================
+function dsmUpdateSingleRenamePreview() {
+  const inp = document.getElementById('single-rename-input');
+  const prevEl = document.getElementById('single-rename-preview-text');
+  if (!inp || !prevEl) return;
+  const raw = inp.value.trim();
+  const isDir = inp.dataset.isDir === '1';
+  const extLocked = inp.dataset.extLocked === '1';
+  const lockedExt = inp.dataset.lockedExt || '';
+  const finalName = (!isDir && extLocked && lockedExt) ? `${raw}${lockedExt}` : raw;
+  prevEl.textContent = finalName || '—';
+}
+
+function dsmRenameToggleEditExt() {
+  const inp = document.getElementById('single-rename-input');
+  const badge = document.getElementById('single-rename-ext-badge');
+  const btn = document.getElementById('btn-single-rename-edit-ext');
+  if (!inp || inp.dataset.isDir === '1') return;
+  const lockedExt = inp.dataset.lockedExt || '';
+  if (!lockedExt) return;
+  const currentlyLocked = inp.dataset.extLocked === '1';
+  if (currentlyLocked) {
+    inp.dataset.extLocked = '0';
+    inp.value = `${inp.value}${lockedExt}`;
+    if (badge) badge.classList.add('hidden');
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-lock-open text-[10px] mr-1"></i><span>Endung wieder schützen</span>';
+  } else {
+    const { stem, ext } = _splitFileExt(inp.value);
+    if (ext) inp.dataset.lockedExt = ext;
+    inp.dataset.extLocked = '1';
+    inp.value = stem;
+    if (badge) {
+      badge.textContent = inp.dataset.lockedExt;
+      badge.classList.remove('hidden');
+    }
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-lock text-[10px] mr-1"></i><span>Endung ändern</span>';
+  }
+  dsmUpdateSingleRenamePreview();
+  inp.focus();
+}
+
+function dsmRenameApplyQuickClean(mode) {
+  const inp = document.getElementById('single-rename-input');
+  if (!inp) return;
+  const isDir = inp.dataset.isDir === '1';
+  const origName = inp.dataset.origName || '';
+  const { stem: origStem } = isDir ? { stem: origName } : _splitFileExt(origName);
+  if (mode === 'reset') {
+    inp.value = (inp.dataset.extLocked === '1' || isDir) ? origStem : origName;
+  } else if (mode === 'brackets') {
+    let s = inp.value;
+    s = s.replace(/\s*[\(\[](?:[^()\[\]]*(?:kbit|kbps|aac|mp3|flac|wav|hq|hd|official|video|lyric|audio|cover|remix|remaster|intro|synth|bloodman|\d{4})[^()\[\]]*)[\)\]]/gi, ' ');
+    s = s.replace(/\s*\([^)]*\)\s*$/g, ' ');
+    s = s.replace(/\s*\[[^\]]*\]\s*$/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    if (s) inp.value = s;
+  } else if (mode === 'underscores') {
+    inp.value = inp.value.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  dsmUpdateSingleRenamePreview();
+  inp.focus();
+}
+
 function openSingleRename(path, name) {
   const inp = document.getElementById('single-rename-input');
+  const badge = document.getElementById('single-rename-ext-badge');
+  const extBtn = document.getElementById('btn-single-rename-edit-ext');
+  const origTextEl = document.getElementById('single-rename-orig-text');
+  const btnBrackets = document.getElementById('btn-rename-clean-brackets');
+  const btnUnder = document.getElementById('btn-rename-clean-underscores');
   const rec = (state.currentFiles || []).find(f => f.path === path) || (state.allRawFiles || []).find(f => f.path === path);
   const isDir = !!(rec && (rec.is_dir || String(rec.type || '').toUpperCase() === 'ORDNER'));
+  const origName = name || path.split('\\').pop() || '';
+  const { stem, ext } = isDir ? { stem: origName, ext: '' } : _splitFileExt(origName);
+
   document.getElementById('single-rename-oldpath').value = path;
-  inp.value = name;
-  inp.dataset.origName = name || '';
+  inp.dataset.origName = origName;
   inp.dataset.isDir = isDir ? '1' : '0';
+  inp.dataset.lockedExt = ext || '';
+  inp.dataset.extLocked = (!isDir && ext) ? '1' : '0';
+  inp.value = (!isDir && ext) ? stem : origName;
+
+  if (origTextEl) origTextEl.textContent = origName;
+  if (badge) {
+    badge.textContent = ext || '';
+    badge.classList.toggle('hidden', isDir || !ext);
+  }
+  if (extBtn) {
+    extBtn.classList.toggle('hidden', isDir || !ext);
+    extBtn.innerHTML = '<i class="fa-solid fa-lock text-[10px] mr-1"></i><span>Endung ändern</span>';
+  }
+  if (btnBrackets) btnBrackets.classList.toggle('hidden', !/[\(\[\)\]]/.test(stem));
+  if (btnUnder) btnUnder.classList.toggle('hidden', !stem.includes('_'));
 
   const titleEl = document.getElementById('single-rename-title');
   const labelEl = document.getElementById('single-rename-label');
   if (titleEl) titleEl.textContent = isDir ? 'Ordner umbenennen' : 'Datei umbenennen';
-  if (labelEl) labelEl.textContent = isDir ? 'Neuer Ordnername:' : 'Neuer Dateiname (inklusive Endung):';
+  if (labelEl) labelEl.textContent = isDir ? 'Neuer Ordnername:' : 'Neuer Dateiname (Endung geschützt):';
 
+  dsmUpdateSingleRenamePreview();
   document.getElementById('modal-single-rename').classList.remove('hidden');
-  setTimeout(() => {
+  // Sofort fokussieren (kein 100ms-Loch, in dem Leertaste/Pfeiltasten die Musik pausieren!)
+  try {
     inp.focus();
-    // Bei Dateien wie im Windows Explorer (F2) nur vor der Endung markieren; bei Ordnern den ganzen Namen
-    const dot = isDir ? -1 : (name || '').lastIndexOf('.');
+    inp.select();
+  } catch (_) {}
+  requestAnimationFrame(() => {
     try {
-      if (dot > 0) inp.setSelectionRange(0, dot);
-      else inp.select();
+      inp.focus();
+      inp.select();
     } catch (_) {}
-  }, 100);
+  });
 }
 
 function closeSingleRenameModal() {
@@ -4558,19 +4674,22 @@ function _splitFileExt(fname) {
 async function submitSingleRename() {
   const oldPath = document.getElementById('single-rename-oldpath').value;
   const inp = document.getElementById('single-rename-input');
-  let newName = inp.value.trim();
-  if (!newName) {
+  let rawVal = inp.value.trim();
+  if (!rawVal) {
     showToast('Bitte einen neuen Namen eingeben', 'error');
     return;
   }
 
   const isDir = inp.dataset.isDir === '1';
+  const extLocked = inp.dataset.extLocked === '1';
+  const lockedExt = inp.dataset.lockedExt || '';
+  let newName = (!isDir && extLocked && lockedExt) ? `${rawVal}${lockedExt}` : rawVal;
   const origName = inp.dataset.origName || oldPath.split('\\').pop().split('/').pop() || '';
   const { ext: oldExt } = _splitFileExt(origName);
   const { ext: newExt } = _splitFileExt(newName);
 
   // Sicherheitsschutz für Dateiendungen (.mkv, .pdf, .docx, ...) – gilt nur für Dateien, nicht für Ordner
-  if (!isDir && oldExt && newExt.toLowerCase() !== oldExt.toLowerCase()) {
+  if (!isDir && !extLocked && oldExt && newExt.toLowerCase() !== oldExt.toLowerCase()) {
     if (!newExt) {
       const keepExt = await showConfirmDialog({
         title: `Dateiendung „${oldExt}“ fehlt`,
@@ -4585,7 +4704,6 @@ async function submitSingleRename() {
         return;
       }
       newName = `${newName}${oldExt}`;
-      inp.value = newName;
     } else {
       const proceed = await showConfirmDialog({
         title: `Dateiendung ändern (${oldExt} → ${newExt})?`,
@@ -4602,6 +4720,18 @@ async function submitSingleRename() {
     }
   }
 
+  // Nur falls exakt die GERADE laufende Audiodatei umbenannt wird, Handle kurz für Windows freigeben & danach nahtlos fortsetzen!
+  const audioEl = document.getElementById('dsm-global-audio');
+  const oldLow = String(oldPath || '').toLowerCase();
+  const isPlayingThisTrack = Boolean(
+    !isDir && _dsmMusic && _dsmMusic.currentPath && _dsmMusic.currentPath.toLowerCase() === oldLow && audioEl
+  );
+  const wasPlayingSame = Boolean(isPlayingThisTrack && !audioEl.paused && !audioEl.ended);
+  const resumeAt = (isPlayingThisTrack && Number.isFinite(audioEl.currentTime)) ? audioEl.currentTime : 0;
+  if (isPlayingThisTrack) {
+    try { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); } catch (_) {}
+  }
+
   try {
     const res = await fetch('/api/rename-file', {
       method: 'POST',
@@ -4610,13 +4740,72 @@ async function submitSingleRename() {
     });
     const d = await res.json();
     if (d.success) {
-      showToast('Datei erfolgreich umbenannt!', 'success');
+      const newPath = d.new_path || (oldPath.slice(0, oldPath.lastIndexOf('\\') + 1) + newName);
+      const finalExt = isDir ? 'ORDNER' : (_splitFileExt(newName).ext.replace(/^\./, '').toUpperCase() || '');
+
+      const _patchList = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(item => {
+          if (!item || !item.path) return;
+          const pLow = String(item.path).toLowerCase();
+          if (pLow === oldLow) {
+            item.path = newPath;
+            item.name = newName;
+            if (!isDir && finalExt) item.ext = finalExt;
+          } else if (isDir && pLow.startsWith(oldLow + '\\')) {
+            item.path = newPath + item.path.slice(oldPath.length);
+            if (item.folder && String(item.folder).toLowerCase().startsWith(oldLow)) {
+              item.folder = newPath + item.folder.slice(oldPath.length);
+            }
+          }
+        });
+      };
+      _patchList(state.currentFiles);
+      _patchList(state.allRawFiles);
+      if (_dsmMusic && Array.isArray(_dsmMusic.playlist)) _patchList(_dsmMusic.playlist);
+
+      if (state.selectedFilePaths && state.selectedFilePaths.has(oldPath)) {
+        state.selectedFilePaths.delete(oldPath);
+        state.selectedFilePaths.add(newPath);
+      }
+
+      showToast(isDir ? 'Ordner erfolgreich umbenannt!' : 'Datei erfolgreich umbenannt!', 'success');
       closeSingleRenameModal();
-      executeSearch();
+      applySorting();
+      renderResults();
+
+      if (state.activePreviewPath && state.activePreviewPath.toLowerCase() === oldLow) {
+        state.activePreviewPath = newPath;
+        if (isPlayingThisTrack) {
+          _dsmMusic.autoPlayPending = wasPlayingSame;
+          _dsmMusic.currentPath = '';
+          loadPreviewPaneForPath(newPath);
+          if (resumeAt > 0.5 && audioEl) {
+            const restorePos = () => {
+              audioEl.removeEventListener('loadedmetadata', restorePos);
+              try { audioEl.currentTime = resumeAt; } catch (_) {}
+            };
+            audioEl.addEventListener('loadedmetadata', restorePos);
+          }
+        } else {
+          const nameEl = document.getElementById('preview-pane-name');
+          if (nameEl) nameEl.textContent = newName;
+        }
+      }
     } else {
+      if (isPlayingThisTrack) {
+        _dsmMusic.autoPlayPending = wasPlayingSame;
+        _dsmMusic.currentPath = '';
+        loadPreviewPaneForPath(oldPath);
+      }
       showToast(d.error || 'Fehler beim Umbenennen', 'error');
     }
   } catch (err) {
+    if (isPlayingThisTrack) {
+      _dsmMusic.autoPlayPending = wasPlayingSame;
+      _dsmMusic.currentPath = '';
+      loadPreviewPaneForPath(oldPath);
+    }
     showToast(`Fehler: ${err.message}`, 'error');
   }
 }
@@ -13246,12 +13435,117 @@ function _dsmResolveCoverPair(path, isDir, rawName) {
   };
 }
 
+function _dsmExtractSongTitle(rawName) {
+  let s = String(rawName || '').replace(/\.[^.]+$/, '').trim();
+  if (!s) return '';
+  s = s.replace(/^\d{1,3}\s*[.)]\s+/, '');
+  s = s.replace(/^\d{1,3}\s*[-–_]\s+(?=.+?\s+[-–]\s+)/, '');
+  s = s.replace(/^\d{1,3}\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
+  const m = s.match(/^(.+?)\s+[-–]\s+(.+)$/);
+  let title = m ? m[2] : s.replace(/^\d{1,3}\s*[-–_.]\s*/, '');
+  title = title.replace(/[_]+/g, ' ');
+  title = title.replace(/\([^)]*(?:official|video|lyric|audio|hq|bq|hd|128kbit|320kbit|aac|mp3|remaster|live|radio|edit|remix|mix|version|dirty|clean|\d{1,2}\.\d{1,2}\.\d{4})[^)]*\)/gi, ' ');
+  title = title.replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ');
+  title = title.replace(/\[[^\]]*\]/g, ' ');
+  title = title.replace(/\s+/g, ' ').trim();
+  return title;
+}
+
+function _dsmExtractFolderAlbum(fullPath, isDir = false) {
+  const norm = String(fullPath || '').replace(/\//g, '\\').replace(/\\+$/, '');
+  const parts = norm.split('\\').filter(Boolean);
+  if (parts.length < (isDir ? 1 : 2)) return { artist: '', album: '', full: '' };
+  let folderName = isDir ? parts[parts.length - 1] : parts[parts.length - 2];
+  if (!isDir && /^(?:cd|disc|disk|part|vol|seite|side)\s*\d*\b/i.test(folderName) && parts.length >= 3) {
+    folderName = parts[parts.length - 3];
+  }
+  const cleanFolder = folderName.trim();
+  if (!cleanFolder || _dsmIsGenericCoverFolderName(cleanFolder)) return { artist: '', album: '', full: '' };
+  const artist = _dsmExtractFolderArtist(fullPath, isDir);
+  let album = cleanFolder;
+  if (artist) {
+    const m = cleanFolder.match(/^.+?\s+[-–]\s+(.+)$/);
+    if (m) album = m[1].trim();
+  }
+  album = album.replace(/[_]+/g, ' ').replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const full = artist && album ? `${artist} · ${album}` : (album || cleanFolder);
+  return { artist, album, full };
+}
+
+function _dsmRenderCoverQuickChips(tagMeta = null) {
+  const chipsBar = document.getElementById('cover-search-quick-chips');
+  if (!chipsBar) return;
+  if (_dsmCoverSearch.isVideo) {
+    chipsBar.innerHTML = '';
+    chipsBar.classList.add('hidden');
+    return;
+  }
+
+  const isDir = Boolean(_dsmCoverSearch.isDir);
+  const path = _dsmCoverSearch.targetPath;
+  const targetName = _dsmCoverSearch.targetName;
+  const songArtist = !isDir ? _dsmExtractSongArtist(targetName) : '';
+  const songTitle = !isDir ? _dsmExtractSongTitle(targetName) : '';
+  const folderInfo = _dsmExtractFolderAlbum(path, isDir);
+
+  const chips = [];
+  const seen = new Set();
+  const addChip = (icon, label, artistVal, titleVal) => {
+    const a = String(artistVal || '').trim();
+    const t = String(titleVal || '').trim();
+    if (!a && !t) return;
+    const key = `${a.toLowerCase()}|${t.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    chips.push({ icon, label, artistVal: a, titleVal: t });
+  };
+
+  if (isDir) {
+    if (folderInfo.artist) addChip('fa-solid fa-user', `Nur ${folderInfo.artist}`, folderInfo.artist, '');
+    if (folderInfo.artist && folderInfo.album) addChip('fa-solid fa-compact-disc', `Album: ${folderInfo.artist} · ${folderInfo.album}`, folderInfo.artist, folderInfo.album);
+    else if (folderInfo.album) addChip('fa-solid fa-compact-disc', `Album: ${folderInfo.album}`, '', folderInfo.album);
+  } else {
+    if (songArtist) addChip('fa-solid fa-user', `Nur ${songArtist}`, songArtist, '');
+    if (songArtist && songTitle) addChip('fa-solid fa-music', `${songArtist} · ${songTitle}`, songArtist, songTitle);
+    if (songTitle) addChip('fa-solid fa-tag', `Nur Titel: ${songTitle}`, '', songTitle);
+    if (folderInfo.artist && folderInfo.artist.toLowerCase() !== songArtist.toLowerCase()) {
+      addChip('fa-solid fa-user', `Ordner: ${folderInfo.artist}`, folderInfo.artist, '');
+    }
+    if (folderInfo.album) {
+      addChip('fa-solid fa-compact-disc', `Album: ${folderInfo.full}`, folderInfo.artist, folderInfo.album);
+    }
+    if (tagMeta && typeof tagMeta === 'object') {
+      const ta = String(tagMeta.artist || '').trim();
+      const talb = String(tagMeta.album || '').trim();
+      if (talb) {
+        addChip('fa-solid fa-compact-disc', `Tag-Album: ${talb}`, ta || songArtist, talb);
+      }
+      if (ta && ta.toLowerCase() !== songArtist.toLowerCase()) {
+        addChip('fa-solid fa-user', `Tag: ${ta}`, ta, '');
+      }
+    }
+  }
+
+  if (!chips.length) {
+    chipsBar.innerHTML = '';
+    chipsBar.classList.add('hidden');
+    return;
+  }
+
+  chipsBar.innerHTML = `<span class="text-slate-400 mr-1">Schnellsuche:</span>` + chips.map(ch => {
+    const escA = escapeJs(ch.artistVal);
+    const escT = escapeJs(ch.titleVal);
+    return `<button type="button" class="dsm-subchip max-w-[260px]" onclick="dsmQuickCoverQuery('${escA}', '${escT}')"><i class="${ch.icon} text-blue-500 text-[10px]"></i><span class="truncate">${escapeHtml(ch.label)}</span></button>`;
+  }).join('');
+  chipsBar.classList.remove('hidden');
+}
+
 function _dsmApplyCoverSearchTarget() {
   const modal = document.getElementById('modal-cover-search');
   const lbl = document.getElementById('cover-search-target-label');
+  const artistInp = document.getElementById('cover-search-artist');
   const inp = document.getElementById('cover-search-input');
   const embWrap = document.getElementById('cover-embed-opt-wrap');
-  const chipsBar = document.getElementById('cover-search-quick-chips');
   const scopeBar = document.getElementById('cover-search-scope-bar');
   const btnSong = document.getElementById('btn-cover-scope-song');
   const btnFolder = document.getElementById('btn-cover-scope-folder');
@@ -13267,20 +13561,30 @@ function _dsmApplyCoverSearchTarget() {
   _dsmCoverSearch.results = [];
   _dsmCoverSearch.dirtyRemoved = false;
 
+  const folderInfo = _dsmExtractFolderAlbum(path, isDir);
   const activeArtist = isVideo
     ? ''
     : (isDir
-      ? _dsmExtractFolderArtist(path, true)
-      : (_dsmExtractSongArtist(targetName) || _dsmExtractFolderArtist(path, false)));
+      ? folderInfo.artist
+      : (_dsmExtractSongArtist(targetName) || folderInfo.artist));
+  const titleOrAlbum = isVideo
+    ? _dsmBuildSmartCoverQuery(targetName, isDir, path)
+    : (isDir
+      ? (folderInfo.album || _dsmBuildSmartCoverQuery(targetName, true, path))
+      : (_dsmExtractSongTitle(targetName) || _dsmBuildSmartCoverQuery(targetName, false, path)));
+
   _dsmCoverSearch.folderArtist = activeArtist;
   _dsmCoverSearch.activeArtist = activeArtist;
 
-  const smartQ = _dsmBuildSmartCoverQuery(targetName, isDir, path);
   if (lbl) {
     const prefix = isVideo ? 'Video: ' : (isDir ? 'Ordner / Album: ' : 'Song: ');
     lbl.textContent = prefix + targetName;
   }
-  if (inp) inp.value = smartQ;
+  if (artistInp) {
+    artistInp.value = activeArtist;
+    artistInp.closest('.dsm-cov-field-wrap')?.classList.toggle('hidden', isVideo);
+  }
+  if (inp) inp.value = titleOrAlbum;
   if (embWrap) embWrap.classList.toggle('hidden', isDir || isVideo);
 
   if (scopeBar) {
@@ -13303,25 +13607,10 @@ function _dsmApplyCoverSearchTarget() {
     }
   }
 
-  if (chipsBar) {
-    if (activeArtist) {
-      const escA = escapeJs(activeArtist);
-      const escQ = escapeJs(smartQ);
-      chipsBar.innerHTML = `
-        <span class="text-slate-400 mr-1">Schnellsuche:</span>
-        <button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escA}', '${escA}')"><i class="fa-solid fa-user text-blue-500 text-[10px]"></i><span class="truncate">Nur ${escapeHtml(activeArtist)}</span></button>
-        ${smartQ.toLowerCase() !== activeArtist.toLowerCase() ? `<button type="button" class="dsm-subchip max-w-[340px]" onclick="dsmQuickCoverQuery('${escQ}', '${escA}')"><i class="fa-solid fa-music text-blue-500 text-[10px]"></i><span class="truncate">${escapeHtml(smartQ)}</span></button>` : ''}
-      `;
-      chipsBar.classList.remove('hidden');
-    } else {
-      chipsBar.innerHTML = '';
-      chipsBar.classList.add('hidden');
-    }
-  }
-
+  _dsmRenderCoverQuickChips(null);
   _dsmSyncCoverSearchSelectionUi();
   dsmLoadCurrentCoversStrip();
-  dsmRunCoverSearch(activeArtist || '');
+  dsmRunCoverSearch();
 }
 
 function dsmSwitchCoverSearchScope(toDir) {
@@ -13362,6 +13651,9 @@ async function dsmLoadCurrentCoversStrip() {
     const bust = Date.now();
     const r = await fetch('/api/audio-covers?path=' + encodeURIComponent(path) + '&_t=' + bust);
     const d = await r.json();
+    if (d && d.tags && !_dsmCoverSearch.isDir && !_dsmCoverSearch.isVideo && _dsmCoverSearch.targetPath === path) {
+      _dsmRenderCoverQuickChips(d.tags);
+    }
     const list = (d && Array.isArray(d.covers)) ? d.covers : [];
     if (!list.length) {
       strip.innerHTML = '';
@@ -13491,10 +13783,12 @@ async function dsmRemoveAssignedCover(filePath, isEmbedded) {
   }
 }
 
-function dsmQuickCoverQuery(q, artistFilter = '') {
+function dsmQuickCoverQuery(artistVal = '', titleVal = '') {
+  const artistInp = document.getElementById('cover-search-artist');
   const inp = document.getElementById('cover-search-input');
-  if (inp) inp.value = q;
-  dsmRunCoverSearch(artistFilter);
+  if (artistInp) artistInp.value = String(artistVal || '').trim();
+  if (inp) inp.value = String(titleVal || '').trim();
+  dsmRunCoverSearch();
 }
 
 function dsmCloseCoverSearchModal() {
@@ -15212,42 +15506,54 @@ function dsmToggleCoverCandidate(url) {
   _dsmSyncCoverSearchSelectionUi();
 }
 
-async function dsmRunCoverSearch(artistFilter = '') {
+async function dsmRunCoverSearch() {
+  const artistInp = document.getElementById('cover-search-artist');
   const inp = document.getElementById('cover-search-input');
   const box = document.getElementById('cover-search-results');
   if (!inp || !box) return;
   box.classList.toggle('is-video-posters', Boolean(_dsmCoverSearch.isVideo));
-  const q = inp.value.trim();
+  const artistVal = (_dsmCoverSearch.isVideo || !artistInp) ? '' : artistInp.value.trim();
+  const titleVal = inp.value.trim();
+  const q = [artistVal, titleVal].filter(Boolean).join(' ').trim();
   if (!q) {
-    box.innerHTML = '<div class="text-center text-xs text-slate-400 py-10">Bitte Interpret oder Titel eingeben.</div>';
+    box.innerHTML = '<div class="text-center text-xs text-slate-400 py-10">Bitte Künstler oder Album/Titel eingeben.</div>';
     return;
   }
   box.innerHTML = '<div class="text-center text-xs text-slate-400 py-10"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Suche hochauflösende Cover…</div>';
   try {
-    const baseArtist = _dsmCoverSearch.activeArtist || _dsmCoverSearch.folderArtist || '';
-    const effArtist = typeof artistFilter === 'string' && artistFilter
-      ? artistFilter
-      : (baseArtist && q.toLowerCase().includes(baseArtist.toLowerCase()) ? baseArtist : '');
     const r = await fetch(
       '/api/cover-search?q=' + encodeURIComponent(q)
       + (_dsmCoverSearch.isDir ? '&is_dir=1' : '')
       + (_dsmCoverSearch.isVideo ? '&media=video' : '')
-      + (effArtist ? '&artist=' + encodeURIComponent(effArtist) : '')
+      + (artistVal ? '&artist=' + encodeURIComponent(artistVal) : '')
+      + (titleVal ? '&title=' + encodeURIComponent(titleVal) : '')
     );
     const d = await r.json();
     const list = (d && Array.isArray(d.results)) ? d.results : [];
+    const artistNotFound = Boolean(d && d.artist_not_found);
     _dsmCoverSearch.results = list;
+
+    const noticeHtml = (artistNotFound && artistVal)
+      ? `<div class="dsm-cov-notice"><strong>Kein direkter Treffer für Künstler „${escapeHtml(artistVal)}“</strong> bei iTunes/Deezer – wähle oben einen <strong>Album-/Titel-Chip</strong>, leere das Künstlerfeld oder nutze <strong>Google</strong> (Bild kopieren → Strg+V).</div>`
+      : '';
+
     if (!list.length) {
-      box.innerHTML = `<div class="text-center py-8 px-4 flex flex-col items-center gap-3">
-        <div class="text-xs text-slate-400">Keine Online-Treffer gefunden – versuche den Suchbegriff oben etwas kürzer oder weise ein Bild direkt aus dem Titel-Ordner zu.</div>
-        <button type="button" onclick="dsmPickLocalCoverFile()" class="dsm-btn-local-cover h-9 px-4 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-2">
-          <i class="fa-regular fa-folder-open text-amber-500"></i>
-          <span>Bilddatei aus Titel-Ordner wählen…</span>
-        </button>
+      box.innerHTML = `${noticeHtml}<div class="text-center py-6 px-4 flex flex-col items-center gap-3">
+        <div class="text-xs text-slate-400">${artistNotFound ? 'Keine unpassenden Zufallstreffer angezeigt.' : 'Keine Online-Treffer gefunden – wähle oben einen Schnellsuche-Chip oder weise ein Bild direkt zu.'}</div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button type="button" onclick="dsmOpenGoogleCoverSearch()" class="dsm-btn-local-cover h-9 px-4 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-2">
+            <i class="fa-brands fa-google text-blue-500"></i>
+            <span>In Google Bilder suchen (Strg+V)</span>
+          </button>
+          <button type="button" onclick="dsmPickLocalCoverFile()" class="dsm-btn-local-cover h-9 px-4 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-2">
+            <i class="fa-regular fa-folder-open text-amber-500"></i>
+            <span>Bilddatei wählen…</span>
+          </button>
+        </div>
       </div>`;
       return;
     }
-    box.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${list.map(item => {
+    box.innerHTML = `${noticeHtml}<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${list.map(item => {
       const escU = escapeJs(item.url);
       const sub = [item.artist, item.album].filter(Boolean).join(' · ');
       return `<button type="button" class="dsm-cov-pick" data-url="${escapeHtml(item.url)}" onclick="dsmToggleCoverCandidate('${escU}')">
@@ -15455,8 +15761,11 @@ async function _dsmUploadCoverBlobs(files) {
 }
 
 function dsmOpenGoogleCoverSearch() {
+  const artistInp = document.getElementById('cover-search-artist');
   const inp = document.getElementById('cover-search-input');
-  const q = (inp && inp.value.trim()) || _dsmCoverSearch.targetName || '';
+  const a = (artistInp && !artistInp.closest('.hidden') && artistInp.value.trim()) || '';
+  const t = (inp && inp.value.trim()) || '';
+  const q = [a, t].filter(Boolean).join(' ') || _dsmCoverSearch.targetName || '';
   if (!q) return;
   const url = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q + ' cover');
   window.open(url, '_blank', 'noopener');

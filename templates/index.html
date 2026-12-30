@@ -1519,33 +1519,66 @@
   </div>
 
   <!-- ========================================== -->
-  <!-- MODAL: EINZEL-UMBENENNUNG                 -->
+  <!-- MODAL: EINZEL-UMBENENNUNG (WEIT & FLUENT)  -->
   <!-- ========================================== -->
-  <div id="modal-single-rename" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between">
+  <div id="modal-single-rename" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="if (event.target === this) closeSingleRenameModal()">
+    <div class="dsm-rename-modal glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between gap-3">
         <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-pen text-indigo-400"></i>
+          <i class="fa-solid fa-pen text-blue-400"></i>
           <span id="single-rename-title">Datei umbenennen</span>
         </h3>
-        <button onclick="closeSingleRenameModal()" class="text-slate-400 hover:text-white transition">
+        <button type="button" onclick="closeSingleRenameModal()" class="dsm-rename-close w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0 transition" title="Schließen (Esc)">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
+      <div id="single-rename-orig-wrap" class="dsm-rename-orig rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2 text-xs text-slate-400 break-words">
+        <span class="font-semibold text-slate-500 mr-1">Aktuell:</span>
+        <span id="single-rename-orig-text" class="text-slate-300">—</span>
+      </div>
+
       <div class="space-y-2">
-        <label id="single-rename-label" class="text-xs text-slate-400 font-medium">Neuer Dateiname (inklusive Endung):</label>
-        <input type="text" id="single-rename-input" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <label id="single-rename-label" for="single-rename-input" class="text-xs text-slate-300 font-semibold">Neuer Dateiname:</label>
+          <button type="button" id="btn-single-rename-edit-ext" onclick="dsmRenameToggleEditExt()" class="hidden text-[11px] font-semibold text-slate-400 hover:text-blue-400 transition">
+            <i class="fa-solid fa-lock text-[10px] mr-1"></i><span>Endung schützen</span>
+          </button>
+        </div>
+        <div class="flex items-stretch gap-2">
+          <input type="text" id="single-rename-input" oninput="dsmUpdateSingleRenamePreview()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitSingleRename(); }" class="dsm-rename-input flex-1 min-w-0 h-11 px-3.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" autocomplete="off" spellcheck="false">
+          <span id="single-rename-ext-badge" class="hidden dsm-rename-ext-badge h-11 px-3 rounded-xl border border-slate-700 bg-slate-800/90 text-slate-300 text-xs font-mono font-bold inline-flex items-center shrink-0 select-none" title="Dateiendung bleibt geschützt">.m4a</span>
+        </div>
         <input type="hidden" id="single-rename-oldpath">
       </div>
 
-      <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeSingleRenameModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
-          Abbrechen
+      <div id="single-rename-quick-bar" class="flex flex-wrap items-center gap-1.5">
+        <button type="button" id="btn-rename-clean-brackets" onclick="dsmRenameApplyQuickClean('brackets')" class="dsm-rename-quick-btn">
+          <i class="fa-solid fa-wand-magic-sparkles text-blue-400 text-[10px]"></i><span>Klammern / Bitrate weg</span>
         </button>
-        <button onclick="submitSingleRename()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
-          Umbenennen
+        <button type="button" id="btn-rename-clean-underscores" onclick="dsmRenameApplyQuickClean('underscores')" class="dsm-rename-quick-btn">
+          <i class="fa-solid fa-text-width text-sky-400 text-[10px]"></i><span>_ → Leerzeichen</span>
         </button>
+        <button type="button" id="btn-rename-reset-orig" onclick="dsmRenameApplyQuickClean('reset')" class="dsm-rename-quick-btn">
+          <i class="fa-solid fa-rotate-left text-slate-400 text-[10px]"></i><span>Original</span>
+        </button>
+      </div>
+
+      <div id="single-rename-preview-box" class="dsm-rename-preview rounded-xl border border-blue-500/30 bg-blue-500/10 px-3.5 py-2 text-xs text-blue-200 break-words">
+        <span class="font-semibold opacity-75 mr-1">Ergebnis:</span>
+        <span id="single-rename-preview-text" class="font-semibold">—</span>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 pt-1 flex-wrap">
+        <span class="text-[11px] text-slate-400">Tipp: Musik läuft beim Tippen einfach weiter · <kbd class="px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px]">Enter</kbd> speichert</span>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="closeSingleRenameModal()" class="dsm-rename-cancel px-4 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+            Abbrechen
+          </button>
+          <button type="button" onclick="submitSingleRename()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition">
+            Umbenennen
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -2491,17 +2524,26 @@
         </div>
         <span id="cover-search-scope-hint" class="text-[11px] text-slate-400 truncate max-w-full"></span>
       </div>
-      <div class="px-4 py-3 border-b border-slate-800/80 flex flex-wrap items-center gap-2">
-        <input id="cover-search-input" type="text" class="flex-1 min-w-[200px] h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="Interpret &amp; Titel eingeben (z. B. Ludacris Money Maker)..." onkeydown="if (event.key === 'Enter') dsmRunCoverSearch()">
-        <button type="button" id="btn-run-cover-search" onclick="dsmRunCoverSearch()" class="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shrink-0">
-          <i class="fa-solid fa-magnifying-glass"></i><span>Suchen</span>
-        </button>
-        <button type="button" id="btn-pick-local-cover" onclick="dsmPickLocalCoverFile()" class="dsm-btn-local-cover h-9 px-3.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0" title="Bilddatei(en) direkt aus dem Titel-Ordner auswählen (bis 3 Stk.)">
-          <i class="fa-regular fa-folder-open text-amber-500"></i><span>Datei wählen…</span>
-        </button>
-        <button type="button" id="btn-google-cover-search" onclick="dsmOpenGoogleCoverSearch()" class="dsm-btn-local-cover h-9 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0" title="In Google Bilder suchen — danach Bild kopieren und hier mit Strg+V direkt einfügen!">
-          <i class="fa-brands fa-google text-blue-500"></i><span>Google</span>
-        </button>
+      <div class="px-4 py-2.5 border-b border-slate-800/80 flex flex-wrap items-end gap-2">
+        <div class="dsm-cov-field-wrap flex-1 min-w-[155px]">
+          <label for="cover-search-artist" class="dsm-cov-field-lbl block text-[10.5px] font-semibold text-slate-400 mb-1">Künstler / Interpret</label>
+          <input id="cover-search-artist" type="text" class="w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="z. B. KOTO, Valerie Dore…" onkeydown="if (event.key === 'Enter') dsmRunCoverSearch()">
+        </div>
+        <div class="dsm-cov-field-wrap flex-[1.3] min-w-[180px]">
+          <label for="cover-search-input" class="dsm-cov-field-lbl block text-[10.5px] font-semibold text-slate-400 mb-1">Album / Songtitel</label>
+          <input id="cover-search-input" type="text" class="w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="z. B. Phenomenon Choir, The Night…" onkeydown="if (event.key === 'Enter') dsmRunCoverSearch()">
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="btn-run-cover-search" onclick="dsmRunCoverSearch()" class="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shrink-0">
+            <i class="fa-solid fa-magnifying-glass"></i><span>Suchen</span>
+          </button>
+          <button type="button" id="btn-pick-local-cover" onclick="dsmPickLocalCoverFile()" class="dsm-btn-local-cover h-9 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0" title="Bilddatei(en) direkt aus dem Titel-Ordner auswählen (bis 3 Stk.)">
+            <i class="fa-regular fa-folder-open text-amber-500"></i><span>Datei wählen…</span>
+          </button>
+          <button type="button" id="btn-google-cover-search" onclick="dsmOpenGoogleCoverSearch()" class="dsm-btn-local-cover h-9 px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0" title="In Google Bilder suchen — danach Bild kopieren und hier mit Strg+V direkt einfügen!">
+            <i class="fa-brands fa-google text-blue-500"></i><span>Google</span>
+          </button>
+        </div>
         <input id="cover-local-upload-input" type="file" accept="image/*" multiple class="hidden" onchange="dsmHandleRemoteLocalCoverUpload(this)">
       </div>
       <div id="cover-search-quick-chips" class="hidden px-4 py-1.5 border-b border-slate-800/60 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
