@@ -2446,6 +2446,24 @@ def api_icloud_ebooks_send():
     return jsonify(res), (200 if res.get("success") else 400)
 
 
+@app.route("/api/icloud-ebooks/folders", methods=["GET"])
+def api_icloud_ebooks_folders():
+    return jsonify(file_service.list_icloud_drive_folders())
+
+
+@app.route("/api/icloud-ebooks/target", methods=["POST"])
+def api_icloud_ebooks_target():
+    data = request.get_json(silent=True) or {}
+    res = file_service.set_icloud_ebooks_dir(
+        folder_path=data.get("folder_path", ""),
+        folder_name=data.get("folder_name", ""),
+        create_name=data.get("create_name", ""),
+    )
+    if res.get("success") and data.get("check_path"):
+        res["check_status"] = file_service.is_epub_in_icloud_ebooks(data["check_path"])
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
 @app.route("/api/audio-covers", methods=["GET"])
 def api_audio_covers():
     """Liefert alle eindeutigen Cover-Bilder eines Songs/Albums (eingebettet + Ordner + Front/Back/Booklet/Sleeves)."""

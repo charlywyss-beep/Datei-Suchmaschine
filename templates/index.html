@@ -572,18 +572,31 @@
             <span id="badge-target-folder-count" class="dsm-count-pill hidden">0</span>
           </button>
 
-          <!-- 1-Klick EPUBs nach iCloud Drive\Ebooks senden (nur sichtbar wenn >=1 EPUB angehakt) -->
-          <button
-            id="btn-send-epubs-icloud"
-            onclick="dsmSendSelectedEpubsToIcloud(this)"
-            class="ui-action-btn hidden px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
-            title="Ausgewählte EPUB-Bücher mit 1 Klick nach iCloud Drive\Ebooks kopieren (für Éist auf iPhone & iPad)"
-          >
-            <i class="fa-solid fa-cloud-arrow-up text-sky-400 shrink-0"></i>
-            <span class="dsm-lbl-full">In iCloud-Ebooks</span>
-            <span class="dsm-lbl-short">In iCloud-Ebooks</span>
-            <span id="badge-icloud-epubs-count" class="dsm-count-pill">0</span>
-          </button>
+          <!-- 1-Klick EPUBs nach iCloud Drive\<Zielordner> senden + Ordner-Auswahl (nur sichtbar wenn >=1 EPUB angehakt) -->
+          <div id="dsm-icloud-epubs-split" class="dsm-icloud-toolbar-split hidden inline-flex items-stretch">
+            <button
+              id="btn-send-epubs-icloud"
+              type="button"
+              onclick="dsmSendSelectedEpubsToIcloud(this)"
+              class="ui-action-btn px-3 py-1.5 rounded-l-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
+              title="Ausgewählte EPUB-Bücher mit 1 Klick in den gewählten iCloud-Drive-Ordner kopieren"
+            >
+              <i class="fa-solid fa-cloud-arrow-up text-sky-400 shrink-0"></i>
+              <span class="dsm-lbl-full dsm-icloud-target-lbl">In iCloud: Ebooks</span>
+              <span class="dsm-lbl-short dsm-icloud-target-lbl">In iCloud: Ebooks</span>
+              <span id="badge-icloud-epubs-count" class="dsm-count-pill">0</span>
+            </button>
+            <button
+              id="btn-pick-icloud-epubs-folder"
+              type="button"
+              onclick="dsmOpenIcloudFolderModal()"
+              class="ui-action-btn px-2 py-1.5 rounded-r-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-l-0 border-sky-500/40 text-xs font-semibold transition flex items-center justify-center shrink-0"
+              title="Zielordner in iCloud Drive auswählen (z. B. Ebooks, Eist, …)"
+              aria-label="iCloud-Zielordner wählen"
+            >
+              <i class="fa-solid fa-chevron-down text-[10px]"></i>
+            </button>
+          </div>
 
           <!-- Brücke: Treffer an 7-Ordner-Pro übergeben (links eingeordnet) -->
           <button
@@ -1920,6 +1933,55 @@
         <button onclick="closeMobileSyncModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
           Fertig
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: ICLOUD-ZIELORDNER WÄHLEN            -->
+  <!-- ========================================== -->
+  <div id="modal-icloud-ebooks-folder" class="fixed inset-0 z-[95] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4" onclick="if (event.target === this) dsmCloseIcloudFolderModal()">
+    <div class="dsm-icloud-folder-modal glass-card bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="dsm-icloud-modal-hdr px-4 py-3.5 border-b border-slate-800/80 flex items-center justify-between gap-3 bg-slate-950/70 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-400 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-cloud text-sm"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-white leading-tight truncate">iCloud-Zielordner wählen</h3>
+            <p id="dsm-icloud-modal-root" class="text-[11px] text-slate-400 truncate">iCloud Drive</p>
+          </div>
+        </div>
+        <button type="button" onclick="dsmCloseIcloudFolderModal()" class="dsm-icloud-modal-close w-8 h-8 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition shrink-0" title="Schließen" aria-label="Schließen">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div id="dsm-icloud-folder-list" class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-1.5">
+        <div class="py-6 text-center text-xs text-slate-400">
+          <i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Lade iCloud-Drive-Ordner…
+        </div>
+      </div>
+
+      <div class="dsm-icloud-modal-ftr px-3.5 py-3 border-t border-slate-800/80 bg-slate-950/60 shrink-0">
+        <div class="text-[11px] font-semibold text-slate-400 mb-1.5">Neuen Ordner in iCloud Drive anlegen</div>
+        <div class="flex items-center gap-2">
+          <input
+            id="dsm-icloud-new-folder-input"
+            type="text"
+            placeholder="z. B. Krimis, Hörbücher…"
+            class="dsm-icloud-new-input flex-1 min-w-0 h-9 px-3 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            onkeydown="if (event.key === 'Enter') { event.preventDefault(); dsmCreateAndSelectIcloudFolder(); }"
+          />
+          <button
+            id="dsm-icloud-create-folder-btn"
+            type="button"
+            onclick="dsmCreateAndSelectIcloudFolder()"
+            class="dsm-icloud-create-btn h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center gap-1.5"
+          >
+            <i class="fa-solid fa-folder-plus"></i><span>Erstellen</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

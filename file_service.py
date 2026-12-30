@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.15"
+APP_VERSION = "v2.0.16"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -25,8 +25,15 @@ def _get_base_dir():
 CONFIG_FILE = os.path.join(_get_base_dir(), "config.json")
 QUEUE_FILE = os.path.join(_get_base_dir(), "open_queue.json")
 
+def _get_config_file():
+    env_cfg = (os.environ.get("DSM_CONFIG_FILE") or "").strip()
+    if env_cfg:
+        return env_cfg
+    return os.path.join(_get_base_dir(), "config.json")
+
+
 def load_config():
-    cfg_file = os.path.join(_get_base_dir(), "config.json")
+    cfg_file = _get_config_file()
     if os.path.exists(cfg_file):
         try:
             with open(cfg_file, "r", encoding="utf-8") as f:
@@ -37,7 +44,10 @@ def load_config():
 
 def save_config(cfg):
     try:
-        cfg_file = os.path.join(_get_base_dir(), "config.json")
+        cfg_file = _get_config_file()
+        parent = os.path.dirname(cfg_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         with open(cfg_file, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
         return True
@@ -4941,43 +4951,206 @@ def extract_epub_preview_data(path: str, max_excerpt_chars: int = 2400) -> dict:
     return res
 
 
+def get_icloud_drive_root() -> dict:
+    """Ermittelt den lokalen iCloud-Drive-Basisordner (inkl. optionalem Test-Override)."""
+    env_root = (os.environ.get("DSM_ICLOUD_DRIVE_ROOT") or "").strip()
+    if env_root:
+        return {"path": env_root, "exists": os.path.isdir(env_root)}
+    od = detect_onedrive_paths().get("icloud", {})
+    root = od.get("path") or os.path.join(os.path.expanduser("~"), "iCloudDrive")
+    return {"path": root, "exists": bool(od.get("exists"))}
+
+
+def _friendly_icloud_app_label(raw_name: str) -> str:
+    low = (raw_name or "").lower()
+    known = [
+        ("voicedream~reader", "Voice Dream Reader"),
+        ("apple~preview", "Apple Vorschau"),
+        ("mobilegarageband", "GarageBand"),
+        ("workflow~my~workflows", "Apple Kurzbefehle"),
+        ("homekittimers", "HomeKit Timers"),
+        ("com~runloop~seconds", "Seconds"),
+        ("steinserg~atwork", "AtWork"),
+    ]
+    for needle, label in known:
+        if needle in low:
+            return label
+    parts = [p for p in raw_name.split("~") if p]
+    return parts[-1] if parts else raw_name
+
+
 def get_icloud_ebooks_dir() -> dict:
-    """Ermittelt den Zielordner 'iCloud Drive\\Ebooks' (für Éist auf iPhone & iPad)."""
+    """Ermittelt den aktiven Zielordner in iCloud Drive (Standard: 'iCloud Drive\\Ebooks')."""
     env_dir = (os.environ.get("DSM_ICLOUD_EBOOKS_DIR") or "").strip()
     if env_dir:
+        folder_name = os.path.basename(env_dir.rstrip("\\/")) or "Ebooks"
         return {
             "target_dir": env_dir,
+            "folder_name": folder_name,
             "icloud_root": os.path.dirname(env_dir),
             "icloud_exists": True,
             "dir_exists": os.path.isdir(env_dir),
         }
+
+    root_info = get_icloud_drive_root()
+    icloud_root = root_info["path"]
+    icloud_exists = bool(root_info["exists"])
 
     cfg = load_config()
     custom_dir = (cfg.get("icloud_ebooks_dir") or "").strip()
     if custom_dir:
         parent = os.path.dirname(custom_dir.rstrip("\\/"))
         if os.path.isdir(custom_dir) or (parent and os.path.exists(parent)):
+            folder_name = os.path.basename(custom_dir.rstrip("\\/")) or "Ebooks"
             return {
                 "target_dir": custom_dir,
-                "icloud_root": parent or custom_dir,
+                "folder_name": folder_name,
+                "icloud_root": icloud_root if icloud_exists else (parent or custom_dir),
                 "icloud_exists": True,
                 "dir_exists": os.path.isdir(custom_dir),
             }
 
-    od = detect_onedrive_paths().get("icloud", {})
-    icloud_root = od.get("path") or os.path.join(os.path.expanduser("~"), "iCloudDrive")
     target_dir = os.path.join(icloud_root, "Ebooks")
-    icloud_exists = bool(od.get("exists"))
     return {
         "target_dir": target_dir,
+        "folder_name": "Ebooks",
         "icloud_root": icloud_root,
         "icloud_exists": icloud_exists,
         "dir_exists": os.path.isdir(target_dir),
     }
 
 
+def list_icloud_drive_folders() -> dict:
+    """Listet alle Ordner in iCloud Drive (getrennt in Eigene Ordner & App-Ordner, ohne versteckte Ordner)."""
+    root_info = get_icloud_drive_root()
+    icloud_root = root_info["path"]
+    icloud_exists = bool(root_info["exists"])
+    active_info = get_icloud_ebooks_dir()
+    active_norm = os.path.normcase(os.path.abspath(active_info["target_dir"])) if active_info.get("target_dir") else ""
+
+    user_folders = []
+    app_folders = []
+    seen_names_low = set()
+
+    if icloud_exists and os.path.isdir(icloud_root):
+        try:
+            with os.scandir(icloud_root) as it:
+                for entry in it:
+                    try:
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                    except OSError:
+                        continue
+                    name = entry.name
+                    if not name or name.startswith("."):
+                        continue
+                    full_path = entry.path
+                    is_active = os.path.normcase(os.path.abspath(full_path)) == active_norm
+                    seen_names_low.add(name.lower())
+                    if "~" in name:
+                        app_folders.append({
+                            "name": name,
+                            "label": _friendly_icloud_app_label(name),
+                            "path": full_path,
+                            "is_active": is_active,
+                            "exists": True,
+                        })
+                    else:
+                        user_folders.append({
+                            "name": name,
+                            "label": name,
+                            "path": full_path,
+                            "is_active": is_active,
+                            "exists": True,
+                        })
+        except Exception:
+            pass
+
+    if "ebooks" not in seen_names_low:
+        ebooks_path = os.path.join(icloud_root, "Ebooks")
+        user_folders.append({
+            "name": "Ebooks",
+            "label": "Ebooks",
+            "path": ebooks_path,
+            "is_active": os.path.normcase(os.path.abspath(ebooks_path)) == active_norm,
+            "exists": False,
+        })
+
+    user_folders.sort(key=lambda x: x["label"].lower())
+    app_folders.sort(key=lambda x: x["label"].lower())
+
+    return {
+        "success": True,
+        "icloud_root": icloud_root,
+        "icloud_exists": icloud_exists,
+        "active_dir": active_info["target_dir"],
+        "active_name": active_info["folder_name"],
+        "user_folders": user_folders,
+        "app_folders": app_folders,
+    }
+
+
+def set_icloud_ebooks_dir(folder_path: str = "", folder_name: str = "", create_name: str = "") -> dict:
+    """Speichert einen gewählten (oder neu angelegten) Zielordner innerhalb von iCloud Drive dauerhaft."""
+    root_info = get_icloud_drive_root()
+    icloud_root = root_info["path"]
+    if not root_info["exists"] or not os.path.isdir(icloud_root):
+        return {
+            "success": False,
+            "error": f"iCloud Drive wurde auf diesem PC nicht gefunden ({icloud_root}).",
+        }
+
+    abs_root = os.path.abspath(icloud_root)
+    invalid_chars = set('\\/:*?"<>|')
+
+    def _validate_single_name(raw: str) -> str:
+        clean = (raw or "").strip()
+        if not clean or clean in (".", "..") or clean.startswith(".") or any(ch in invalid_chars for ch in clean):
+            return ""
+        return clean
+
+    target = ""
+    if (create_name or "").strip():
+        clean_new = _validate_single_name(create_name)
+        if not clean_new:
+            return {"success": False, "error": "Ungültiger Ordnername (keine Sonderzeichen wie \\ / : * ? \" < > |)."}
+        target = os.path.abspath(os.path.join(abs_root, clean_new))
+    elif (folder_path or "").strip():
+        target = os.path.abspath(folder_path.strip())
+    elif (folder_name or "").strip():
+        clean_name = _validate_single_name(folder_name)
+        if not clean_name:
+            return {"success": False, "error": "Ungültiger Ordnername."}
+        target = os.path.abspath(os.path.join(abs_root, clean_name))
+    else:
+        return {"success": False, "error": "Kein Zielordner angegeben."}
+
+    try:
+        common = os.path.commonpath([os.path.normcase(abs_root), os.path.normcase(target)])
+    except ValueError:
+        common = ""
+    if common != os.path.normcase(abs_root) or os.path.normcase(target) == os.path.normcase(abs_root):
+        return {"success": False, "error": "Der Zielordner muss ein Unterordner von iCloud Drive sein."}
+
+    try:
+        os.makedirs(target, exist_ok=True)
+    except Exception as exc:
+        return {"success": False, "error": f"Ordner konnte nicht erstellt werden: {exc}"}
+
+    cfg = load_config()
+    cfg["icloud_ebooks_dir"] = target
+    save_config(cfg)
+
+    return {
+        "success": True,
+        "target_dir": target,
+        "folder_name": os.path.basename(target.rstrip("\\/")) or "Ebooks",
+        "icloud_root": abs_root,
+    }
+
+
 def is_epub_in_icloud_ebooks(src_path: str) -> dict:
-    """Prüft rein über Dateisystem-Metadaten (ohne Cloud-Download!), ob ein EPUB in iCloud Drive\\Ebooks liegt."""
+    """Prüft rein über Dateisystem-Metadaten (ohne Cloud-Download!), ob ein EPUB im gewählten iCloud-Ordner liegt."""
     info = get_icloud_ebooks_dir()
     target_dir = info["target_dir"]
     dest_path = ""
@@ -4994,13 +5167,14 @@ def is_epub_in_icloud_ebooks(src_path: str) -> dict:
     return {
         "in_icloud_ebooks": in_icloud,
         "target_dir": target_dir,
+        "folder_name": info["folder_name"],
         "dest_path": dest_path,
         "icloud_exists": bool(info.get("icloud_exists")),
     }
 
 
 def send_epubs_to_icloud_ebooks(paths) -> dict:
-    """Kopiert eine oder mehrere EPUB-Dateien atomar nach iCloud Drive\\Ebooks (idempotent, Cloud-sicher)."""
+    """Kopiert eine oder mehrere EPUB-Dateien atomar in den aktiven iCloud-Drive-Zielordner (idempotent, Cloud-sicher)."""
     if isinstance(paths, str):
         raw_paths = [paths]
     elif isinstance(paths, (list, tuple)):
@@ -5026,11 +5200,13 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
 
     dir_info = get_icloud_ebooks_dir()
     target_dir = dir_info["target_dir"]
+    folder_name = dir_info["folder_name"]
     if not dir_info["icloud_exists"] and not dir_info["dir_exists"]:
         return {
             "success": False,
             "error": f"iCloud Drive wurde auf diesem PC nicht gefunden ({dir_info['icloud_root']}). Bitte iCloud für Windows prüfen.",
             "target_dir": target_dir,
+            "folder_name": folder_name,
         }
 
     try:
@@ -5040,6 +5216,7 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
             "success": False,
             "error": f"Zielordner konnte nicht erstellt werden: {exc}",
             "target_dir": target_dir,
+            "folder_name": folder_name,
         }
 
     copied = []
@@ -5085,6 +5262,7 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
     return {
         "success": total_ok > 0,
         "target_dir": target_dir,
+        "folder_name": folder_name,
         "copied": copied,
         "already_present": already_present,
         "errors": errors,

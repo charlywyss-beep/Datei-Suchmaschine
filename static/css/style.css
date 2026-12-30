@@ -1346,21 +1346,38 @@ html.light #badge-target-folder-count {
   background-color: #bfdbfe !important;
   color: #1e3a8a !important;
 }
-html.light #btn-send-epubs-icloud {
+html.light #btn-send-epubs-icloud,
+html.light #btn-pick-icloud-epubs-folder {
   background-color: #f0f9ff !important;
   border: 1px solid #7dd3fc !important;
   color: #0369a1 !important;
 }
-html.light #btn-send-epubs-icloud:hover {
+html.light #btn-pick-icloud-epubs-folder {
+  border-left-width: 0 !important;
+}
+html.light #btn-send-epubs-icloud:hover,
+html.light #btn-pick-icloud-epubs-folder:hover {
   background-color: #e0f2fe !important;
   border-color: #38bdf8 !important;
 }
-html.light #btn-send-epubs-icloud i {
+html.light #btn-send-epubs-icloud i,
+html.light #btn-pick-icloud-epubs-folder i {
   color: #0284c7 !important;
 }
 html.light #badge-icloud-epubs-count {
   background-color: #bae6fd !important;
   color: #0c4a6e !important;
+}
+#dsm-icloud-epubs-split:not(.hidden) #btn-send-epubs-icloud {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+#dsm-icloud-epubs-split:not(.hidden) #btn-pick-icloud-epubs-folder {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-left-width: 0 !important;
+  padding-left: 8px !important;
+  padding-right: 8px !important;
 }
 html.light #btn-toggle-preview {
   background-color: #ffffff !important;
@@ -8081,15 +8098,28 @@ html.light #btn-choose-target-folder.dsm-has-selection .dsm-count-pill {
   #results-bulk-actions.has-icloud-epubs {
     flex-wrap: wrap !important;
   }
-  #results-bulk-actions.has-icloud-epubs #btn-send-epubs-icloud:not(.hidden) {
+  #results-bulk-actions.has-icloud-epubs #dsm-icloud-epubs-split:not(.hidden) {
     flex: 1 1 100% !important;
     order: 3;
+    display: flex !important;
+    min-width: 0 !important;
+  }
+  #results-bulk-actions.has-icloud-epubs #btn-send-epubs-icloud {
+    flex: 1 1 auto !important;
     min-width: 0 !important;
     min-height: 36px !important;
     justify-content: center !important;
     padding: 6px 10px !important;
-    border-radius: 8px !important;
+    border-radius: 8px 0 0 8px !important;
     font-size: 12.5px !important;
+  }
+  #results-bulk-actions.has-icloud-epubs #btn-pick-icloud-epubs-folder {
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    min-height: 36px !important;
+    justify-content: center !important;
+    border-radius: 0 8px 8px 0 !important;
+    font-size: 12px !important;
   }
   #btn-choose-target-folder,
   #btn-delete-selected {
@@ -9863,12 +9893,24 @@ html.light .dsm-epub-chip {
 .dsm-epub-open-btn:hover {
   background: #1d4ed8;
 }
-.dsm-epub-icloud-btn {
+.dsm-epub-icloud-split {
+  display: inline-flex;
+  align-items: stretch;
   height: 36px;
-  padding: 0 14px;
   border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  max-width: 100%;
   border: 1px solid rgba(56, 189, 248, 0.5);
   background: rgba(14, 165, 233, 0.16);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.dsm-epub-icloud-btn {
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #e0f2fe !important;
   font-size: 12.5px;
   font-weight: 700;
@@ -9878,47 +9920,249 @@ html.light .dsm-epub-chip {
   gap: 7px;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  min-width: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.dsm-epub-icloud-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 175px;
 }
 .dsm-epub-icloud-btn i {
   color: #38bdf8 !important;
+  flex-shrink: 0;
 }
 .dsm-epub-icloud-btn:hover {
-  background: rgba(14, 165, 233, 0.28);
-  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.2);
 }
-html.light .dsm-epub-icloud-btn {
+.dsm-epub-icloud-pick-btn {
+  width: 34px;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid rgba(56, 189, 248, 0.38);
+  background: transparent;
+  color: #bae6fd !important;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease;
+}
+.dsm-epub-icloud-pick-btn:hover {
+  background: rgba(14, 165, 233, 0.26);
+}
+html.light .dsm-epub-icloud-split {
   background: #ffffff !important;
   border: 1px solid #cbd5e1 !important;
+}
+html.light .dsm-epub-icloud-btn {
   color: #0369a1 !important;
 }
 html.light .dsm-epub-icloud-btn i {
   color: #0284c7 !important;
 }
-html.light .dsm-epub-icloud-btn:hover {
+html.light .dsm-epub-icloud-btn:hover,
+html.light .dsm-epub-icloud-pick-btn:hover {
   background: #f0f9ff !important;
-  border-color: #38bdf8 !important;
 }
-.dsm-epub-icloud-btn.is-synced {
+html.light .dsm-epub-icloud-pick-btn {
+  border-left: 1px solid #cbd5e1 !important;
+  color: #0284c7 !important;
+}
+.dsm-epub-icloud-split.is-synced {
   background: rgba(16, 185, 129, 0.2) !important;
   border: 1px solid rgba(52, 211, 153, 0.65) !important;
+}
+.dsm-epub-icloud-split.is-synced .dsm-epub-icloud-btn {
   color: #a7f3d0 !important;
 }
-.dsm-epub-icloud-btn.is-synced i {
+.dsm-epub-icloud-split.is-synced .dsm-epub-icloud-btn i {
   color: #34d399 !important;
 }
-html.light .dsm-epub-icloud-btn.is-synced {
+.dsm-epub-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
+  border-left-color: rgba(52, 211, 153, 0.45) !important;
+  color: #a7f3d0 !important;
+}
+html.light .dsm-epub-icloud-split.is-synced {
   background: #ecfdf5 !important;
   border: 1px solid #34d399 !important;
+}
+html.light .dsm-epub-icloud-split.is-synced .dsm-epub-icloud-btn {
   color: #047857 !important;
 }
-html.light .dsm-epub-icloud-btn.is-synced i {
+html.light .dsm-epub-icloud-split.is-synced .dsm-epub-icloud-btn i {
   color: #059669 !important;
+}
+html.light .dsm-epub-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
+  border-left-color: #6ee7b7 !important;
+  color: #047857 !important;
 }
 .dsm-epub-icloud-btn:disabled {
   opacity: 0.72;
   cursor: wait;
+}
+
+/* Modal: iCloud-Zielordner wählen (Light & Dark Fluent) */
+.dsm-icloud-folder-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  padding: 2px 2px 4px;
+}
+.dsm-icloud-folder-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dsm-icloud-folder-row {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.dsm-icloud-folder-row:hover {
+  background: #273549;
+  border-color: #60a5fa;
+}
+.dsm-icloud-folder-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.dsm-icloud-folder-row-left i {
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+.dsm-icloud-folder-row.is-active {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+.dsm-icloud-folder-row.is-active .dsm-icloud-folder-row-left i {
+  color: #60a5fa;
+}
+.dsm-icloud-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #2563eb;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.dsm-icloud-new-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+.dsm-icloud-app-details {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  background: rgba(15, 23, 42, 0.45);
+}
+.dsm-icloud-app-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  list-style: none;
+}
+.dsm-icloud-app-details summary::-webkit-details-marker {
+  display: none;
+}
+html.light .dsm-icloud-folder-modal {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-icloud-modal-hdr,
+html.light .dsm-icloud-modal-ftr {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+html.light .dsm-icloud-modal-hdr h3 {
+  color: #0f172a !important;
+}
+html.light .dsm-icloud-modal-close {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-icloud-modal-close:hover {
+  background: #f1f5f9 !important;
+}
+html.light .dsm-icloud-folder-group-title {
+  color: #475569 !important;
+}
+html.light .dsm-icloud-folder-row {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-icloud-folder-row:hover {
+  background: #f0f9ff !important;
+  border-color: #38bdf8 !important;
+}
+html.light .dsm-icloud-folder-row-left i {
+  color: #0284c7 !important;
+}
+html.light .dsm-icloud-folder-row.is-active {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light .dsm-icloud-folder-row.is-active .dsm-icloud-folder-row-left i {
+  color: #2563eb !important;
+}
+html.light .dsm-icloud-app-details {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light .dsm-icloud-app-details summary {
+  color: #475569 !important;
+}
+html.light .dsm-icloud-new-input {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light .dsm-icloud-new-input:focus {
+  border-color: #2563eb !important;
+}
+html.light .dsm-icloud-create-btn {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
 }
 .dsm-epub-section {
   padding: 12px 14px;
@@ -10054,9 +10298,15 @@ html.light .dsm-epub-toc-list {
     width: 96px;
   }
   .dsm-epub-open-btn,
-  .dsm-epub-icloud-btn {
+  .dsm-epub-icloud-split {
     width: 100%;
     flex: 1 1 100%;
+  }
+  .dsm-epub-icloud-btn {
+    flex: 1 1 auto;
+  }
+  .dsm-epub-icloud-pick-btn {
+    width: 38px;
   }
 }
 
