@@ -3965,21 +3965,18 @@ function updateSelectedCounter() {
     }
     deleteBtn.classList.toggle('hidden', count === 0);
   }
-  const selectedEpubsCount = Array.from(state.selectedFilePaths).filter(
-    p => typeof p === 'string' && /\.epub$/i.test(p)
-  ).length;
   const icloudEpubSplit = document.getElementById('dsm-icloud-epubs-split');
   const icloudEpubCountEl = document.getElementById('badge-icloud-epubs-count');
   if (icloudEpubSplit) {
-    if (icloudEpubCountEl) icloudEpubCountEl.textContent = selectedEpubsCount;
-    icloudEpubSplit.classList.toggle('hidden', selectedEpubsCount === 0);
+    if (icloudEpubCountEl) icloudEpubCountEl.textContent = count;
+    icloudEpubSplit.classList.toggle('hidden', count === 0);
   }
-  if (selectedEpubsCount > 0 && !_dsmIcloudStatusFetched && typeof dsmEnsureIcloudTargetLoaded === 'function') {
+  if (count > 0 && !_dsmIcloudStatusFetched && typeof dsmEnsureIcloudTargetLoaded === 'function') {
     dsmEnsureIcloudTargetLoaded();
   }
   const bulkActions = document.getElementById('results-bulk-actions');
   if (bulkActions) {
-    bulkActions.classList.toggle('has-icloud-epubs', selectedEpubsCount > 0);
+    bulkActions.classList.toggle('has-icloud-epubs', count > 0);
   }
   updateStickyHeaderPositions();
 }
@@ -6973,8 +6970,10 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   const fileObj = fileHint || state.currentFiles.find(f => f.path === path);
   const isDirNow = Boolean(fileObj && (fileObj.is_dir || fileObj._isVirtualFolder));
   const extLow = isDirNow ? '' : ((fileObj && fileObj.ext) || (path.split('.').pop() || '')).toLowerCase().replace(/^\./, '');
+  const isEpubNow = !isDirNow && extLow === 'epub';
+  if (typeof dsmUpdatePreviewFooterIcloud === 'function') dsmUpdatePreviewFooterIcloud(path, isEpubNow);
   const isImgNow = !isDirNow && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(extLow);
-  const isAudNow = !isDirNow && ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(extLow);
+  const isAudNow = !isDirNow && ['mp3', 'wav', 'flac', 'm4a', 'm4b', 'aac', 'ogg', 'wma', 'opus'].includes(extLow);
   const isVidNow = !isDirNow && ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v', 'flv', 'mpg', 'mpeg', 'vob', 'ts', 'm2ts', '3gp'].includes(extLow);
   const paneElAudio = document.getElementById('preview-pane');
   if (paneElAudio) {
@@ -7271,6 +7270,7 @@ function dsmRenderEpubPreview(stage, path, info, allowCloud = false) {
 
 let _dsmIcloudTargetName = 'Ebooks';
 let _dsmIcloudStatusFetched = false;
+let _dsmFooterIcloudSeq = 0;
 
 function dsmSyncIcloudTargetUi(folderName, inIcloud = null) {
   if (folderName) _dsmIcloudTargetName = folderName;
@@ -7281,7 +7281,7 @@ function dsmSyncIcloudTargetUi(folderName, inIcloud = null) {
   });
   const tbBtn = document.getElementById('btn-send-epubs-icloud');
   if (tbBtn) {
-    tbBtn.title = `Ausgewählte EPUB-Bücher mit 1 Klick nach iCloud Drive\\${name} kopieren`;
+    tbBtn.title = `Ausgewählte Dateien oder Ordner mit 1 Klick nach iCloud Drive\\${name} kopieren`;
   }
   const prevBtn = document.getElementById('dsm-epub-icloud-btn');
   if (prevBtn) {
@@ -7294,10 +7294,128 @@ function dsmSyncIcloudTargetUi(folderName, inIcloud = null) {
       if (split) split.classList.toggle('is-synced', Boolean(inIcloud));
       prevBtn.title = inIcloud
         ? `Liegt bereit in iCloud Drive\\${name}`
-        : `Buch mit 1 Klick nach iCloud Drive\\${name} kopieren`;
+        : `Mit 1 Klick nach iCloud Drive\\${name} kopieren`;
       prevBtn.innerHTML = `<i class="fa-solid ${inIcloud ? 'fa-circle-check' : 'fa-cloud-arrow-up'}"></i><span class="dsm-epub-icloud-lbl">${escapeHtml(labelText)}</span>`;
     }
   }
+  const footerSplit = document.getElementById('dsm-preview-icloud-split');
+  const footerBtn = document.getElementById('btn-preview-send-icloud');
+  if (footerBtn && footerSplit) {
+    if (inIcloud !== null) {
+      footerBtn.disabled = false;
+      footerSplit.classList.toggle('is-synced', Boolean(inIcloud));
+      footerBtn.title = inIcloud
+        ? `Liegt bereit in iCloud Drive\\${name}`
+        : `Mit 1 Klick nach iCloud Drive\\${name} kopieren`;
+      footerBtn.innerHTML = `<i class="fa-solid ${inIcloud ? 'fa-circle-check' : 'fa-cloud-arrow-up'}"></i><span class="dsm-epub-icloud-lbl dsm-icloud-target-lbl">${escapeHtml(labelText)}</span>`;
+    } else {
+      footerBtn.title = footerSplit.classList.contains('is-synced')
+        ? `Liegt bereit in iCloud Drive\\${name}`
+        : `Mit 1 Klick nach iCloud Drive\\${name} kopieren`;
+    }
+  }
+}
+
+async function dsmUpdatePreviewFooterIcloud(path, hideForEpub = false) {
+  const split = document.getElementById('dsm-preview-icloud-split');
+  const btn = document.getElementById('btn-preview-send-icloud');
+  if (!split || !btn) return;
+  const seq = ++_dsmFooterIcloudSeq;
+  if (!path || hideForEpub) {
+    split.classList.add('hidden');
+    split.classList.remove('is-synced');
+    return;
+  }
+  split.classList.remove('hidden');
+  split.classList.remove('is-synced');
+  btn.disabled = false;
+  const name = _dsmIcloudTargetName || 'Ebooks';
+  btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i><span class="dsm-epub-icloud-lbl dsm-icloud-target-lbl">In iCloud: ${escapeHtml(name)}</span>`;
+  btn.title = `Mit 1 Klick nach iCloud Drive\\${name} kopieren`;
+  try {
+    const resp = await fetch('/api/icloud-ebooks/status?path=' + encodeURIComponent(path));
+    const data = await resp.json().catch(() => ({}));
+    if (seq !== _dsmFooterIcloudSeq) return;
+    if (data && data.success) {
+      _dsmIcloudStatusFetched = true;
+      dsmSyncIcloudTargetUi(data.folder_name || name, Boolean(data.in_icloud_ebooks));
+    }
+  } catch (_) {}
+}
+
+function _dsmFormatIcloudCopyToast(res, fallbackName = '') {
+  const targetName = res.folder_name || _dsmIcloudTargetName || 'Ebooks';
+  const cCount = Number(res.copied_count || 0);
+  const aCount = Number(res.already_count || 0);
+  const fFolders = Number(res.copied_folders_count || 0);
+  const fFiles = Number(res.copied_files_count || 0);
+  if (cCount > 0) {
+    if (fFolders > 0 && cCount === fFolders) {
+      const ordLbl = fFolders === 1 ? '1 Ordner' : `${fFolders} Ordner`;
+      const det = fFiles > 0 ? ` (${fFiles} ${fFiles === 1 ? 'Datei' : 'Dateien'})` : '';
+      return { msg: `☁️ ${ordLbl}${det} nach iCloud Drive\\${targetName} kopiert.`, type: 'success' };
+    }
+    if (cCount === 1 && fallbackName) {
+      return { msg: `☁️ „${fallbackName}“ nach iCloud Drive\\${targetName} kopiert.`, type: 'success' };
+    }
+    const extra = aCount > 0 ? ` (${aCount} bereits dort)` : '';
+    const unit = cCount === 1 ? 'Eintrag' : 'Einträge';
+    return { msg: `☁️ ${cCount} ${unit} nach iCloud Drive\\${targetName} kopiert${extra}.`, type: 'success' };
+  }
+  if (aCount === 1 && fallbackName) {
+    return { msg: `✅ „${fallbackName}“ liegt bereits in iCloud Drive\\${targetName}.`, type: 'info' };
+  }
+  return { msg: `✅ Alle ${aCount} Einträge liegen bereits in iCloud Drive\\${targetName}.`, type: 'info' };
+}
+
+async function dsmSendActivePreviewToIcloud(btnEl) {
+  const path = state.activePreviewPath;
+  if (!path) return;
+  const split = document.getElementById('dsm-preview-icloud-split');
+  const targetBtn = btnEl || document.getElementById('btn-preview-send-icloud');
+  const wasSynced = Boolean(split && split.classList.contains('is-synced'));
+  if (targetBtn) {
+    targetBtn.disabled = true;
+    targetBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span class="dsm-epub-icloud-lbl dsm-icloud-target-lbl">Sende…</span>';
+  }
+  const itemName = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'Datei';
+  try {
+    const resp = await fetch('/api/icloud-ebooks/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.success) {
+      throw new Error(res.error || 'Senden nach iCloud Drive fehlgeschlagen');
+    }
+    dsmSyncIcloudTargetUi(res.folder_name || _dsmIcloudTargetName, true);
+    const t = _dsmFormatIcloudCopyToast(res, itemName);
+    showToast(t.msg, t.type);
+  } catch (err) {
+    dsmSyncIcloudTargetUi(_dsmIcloudTargetName, wasSynced);
+    showToast(`⚠️ ${err?.message || 'Senden nach iCloud Drive fehlgeschlagen'}`, 'error');
+  }
+}
+
+function _dsmCollectSelectedPathsForIcloud() {
+  const allSelected = Array.from(state.selectedFilePaths).filter(p => typeof p === 'string' && p.trim());
+  if (!allSelected.length) return [];
+  const result = [];
+  const covered = new Set();
+  const displayRows = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : [];
+  for (const row of displayRows) {
+    if (!row || !row._isVirtualFolder || !row.path) continue;
+    const scoped = (typeof _dsmGetFilesInScope === 'function') ? _dsmGetFilesInScope(row.path, true) : [];
+    if (scoped.length > 0 && scoped.every(f => f && state.selectedFilePaths.has(f.path))) {
+      result.push(row.path);
+      scoped.forEach(f => covered.add(f.path));
+    }
+  }
+  for (const p of allSelected) {
+    if (!covered.has(p)) result.push(p);
+  }
+  return result;
 }
 
 async function dsmEnsureIcloudTargetLoaded() {
@@ -7367,11 +7485,9 @@ async function dsmSendEpubToIcloud(path, btnEl) {
 }
 
 async function dsmSendSelectedEpubsToIcloud(btnEl) {
-  const epubPaths = Array.from(state.selectedFilePaths).filter(
-    p => typeof p === 'string' && /\.epub$/i.test(p)
-  );
-  if (!epubPaths.length) {
-    showToast('Bitte zuerst mindestens eine EPUB-Datei anhaken.', 'info');
+  const targetPaths = _dsmCollectSelectedPathsForIcloud();
+  if (!targetPaths.length) {
+    showToast('Bitte zuerst mindestens eine Datei oder einen Ordner anhaken.', 'info');
     return;
   }
   const targetBtn = btnEl || document.getElementById('btn-send-epubs-icloud');
@@ -7382,23 +7498,24 @@ async function dsmSendSelectedEpubsToIcloud(btnEl) {
     const resp = await fetch('/api/icloud-ebooks/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: epubPaths }),
+      body: JSON.stringify({ paths: targetPaths }),
     });
     const res = await resp.json().catch(() => ({}));
     if (!resp.ok || !res.success) {
       throw new Error(res.error || 'Senden nach iCloud Drive fehlgeschlagen');
     }
     const targetName = res.folder_name || _dsmIcloudTargetName || 'Ebooks';
-    const activeNorm = String(state.activePreviewPath || '').toLowerCase();
-    const activeSent = Boolean(activeNorm && epubPaths.some(p => String(p).toLowerCase() === activeNorm));
+    const activeNorm = String(state.activePreviewPath || '').replace(/[\\/]+$/, '').toLowerCase();
+    const activeSent = Boolean(
+      activeNorm && targetPaths.some(p => {
+        const pn = String(p).replace(/[\\/]+$/, '').toLowerCase();
+        return pn === activeNorm || activeNorm.startsWith(pn + '\\');
+      })
+    );
     dsmSyncIcloudTargetUi(targetName, activeSent ? true : null);
-    if (res.copied_count > 0) {
-      const extra = res.already_count > 0 ? ` (${res.already_count} bereits dort)` : '';
-      const unit = res.copied_count === 1 ? 'EPUB' : 'EPUBs';
-      showToast(`☁️ ${res.copied_count} ${unit} nach iCloud Drive\\${targetName} kopiert${extra}.`, 'success');
-    } else {
-      showToast(`✅ Alle ${res.already_count} EPUBs liegen bereits in iCloud Drive\\${targetName}.`, 'info');
-    }
+    const singleName = targetPaths.length === 1 ? (targetPaths[0].replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '') : '';
+    const t = _dsmFormatIcloudCopyToast(res, singleName);
+    showToast(t.msg, t.type);
   } catch (err) {
     showToast(`⚠️ ${err?.message || 'Senden nach iCloud Drive fehlgeschlagen'}`, 'error');
   } finally {
@@ -8888,7 +9005,7 @@ function _dsmDirOf(file) {
 function _dsmIsAudioFile(f) {
   if (!f || f._isVirtualFolder || f.is_dir) return false;
   const e = (f.ext || '').replace(/^\./, '').toLowerCase();
-  return f.category === 'audio' || ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(e);
+  return f.category === 'audio' || ['mp3', 'wav', 'flac', 'm4a', 'm4b', 'aac', 'ogg', 'wma', 'opus'].includes(e);
 }
 
 function _dsmIsEpubFile(f) {

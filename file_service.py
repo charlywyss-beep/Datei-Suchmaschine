@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.16"
+APP_VERSION = "v2.0.17"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -178,7 +178,7 @@ CATEGORY_EXTENSIONS = {
     "office": {".pdf", ".docx", ".doc", ".rtf", ".odt", ".xlsx", ".xls", ".csv", ".ods", ".accdb", ".mdb", ".accde", ".accdr", ".pptx", ".ppt"},
     "image": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".tif", ".heic", ".raw"},
     "video": {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".ts", ".m2ts", ".3gp", ".vob"},
-    "audio": {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma"},
+    "audio": {".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".wma", ".opus"},
     "email": {".msg", ".eml", ".pst", ".ost", ".vcf", ".ics"},
     "archive": {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"},
     "setup": {".exe", ".msi", ".iso", ".bat", ".cmd", ".appx", ".msix"},
@@ -590,7 +590,7 @@ SEVEN_INSTALLER_EXTS = {".exe", ".msi", ".msix", ".appx", ".appxbundle"}
 SEVEN_MEDIA_EXTS = {
     ".ts", ".mts", ".m2ts", ".mpeg", ".mpg", ".mpe", ".mp4", ".m4v",
     ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".vob", ".3gp",
-    ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma"
+    ".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".m4b", ".wma", ".opus"
 }
 
 SEVEN_FOLDER_RULES = [
@@ -1278,7 +1278,7 @@ def compute_file_hash(filepath, block_size=65536, partial=False):
         return None
 
 def _duplicate_media_family(ext_low: str) -> str:
-    if ext_low in {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}:
+    if ext_low in {".mp3", ".m4a", ".m4b", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}:
         return "audio"
     if ext_low in {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}:
         return "video"
@@ -1305,7 +1305,7 @@ def find_duplicates(file_list_or_path, progress_callback=None, mode="hash"):
         files = file_list_or_path
 
     if mode == "same_name":
-        ext_prio = {".flac": 0, ".m4a": 1, ".wav": 2, ".mp3": 3, ".aac": 4, ".ogg": 5, ".opus": 6, ".wma": 7}
+        ext_prio = {".flac": 0, ".m4a": 1, ".m4b": 2, ".wav": 2, ".mp3": 3, ".aac": 4, ".ogg": 5, ".opus": 6, ".wma": 7}
         name_groups = {}
         for f in files:
             p = f.get("path") or ""
@@ -5150,22 +5150,31 @@ def set_icloud_ebooks_dir(folder_path: str = "", folder_name: str = "", create_n
 
 
 def is_epub_in_icloud_ebooks(src_path: str) -> dict:
-    """Prüft rein über Dateisystem-Metadaten (ohne Cloud-Download!), ob ein EPUB im gewählten iCloud-Ordner liegt."""
+    """Prüft rein über Dateisystem-Metadaten (ohne Cloud-Download!), ob Datei oder Ordner im gewählten iCloud-Ordner liegt."""
     info = get_icloud_ebooks_dir()
     target_dir = info["target_dir"]
     dest_path = ""
     in_icloud = False
+    is_dir = False
     if src_path:
-        dest_path = os.path.join(target_dir, os.path.basename(src_path))
+        clean_src = src_path.rstrip("\\/")
+        base_name = os.path.basename(clean_src)
+        dest_path = os.path.join(target_dir, base_name) if base_name else ""
         try:
-            if os.path.normcase(os.path.abspath(src_path)) == os.path.normcase(os.path.abspath(dest_path)):
-                in_icloud = True
-            elif os.path.exists(dest_path) and not os.path.isdir(dest_path):
-                in_icloud = True
+            is_dir = os.path.isdir(src_path)
+            if dest_path:
+                same_path = os.path.normcase(os.path.abspath(src_path)) == os.path.normcase(os.path.abspath(dest_path))
+                if same_path:
+                    in_icloud = True
+                elif is_dir:
+                    in_icloud = os.path.isdir(dest_path)
+                else:
+                    in_icloud = os.path.exists(dest_path) and not os.path.isdir(dest_path)
         except Exception:
             pass
     return {
         "in_icloud_ebooks": in_icloud,
+        "is_dir": is_dir,
         "target_dir": target_dir,
         "folder_name": info["folder_name"],
         "dest_path": dest_path,
@@ -5173,8 +5182,33 @@ def is_epub_in_icloud_ebooks(src_path: str) -> dict:
     }
 
 
+def _copy_single_file_atomic(src_file: str, dest_file: str) -> str:
+    """Kopiert eine Datei atomar (.dsmtmp + os.replace) und überspringt identische Dateien ('already')."""
+    if os.path.normcase(os.path.abspath(src_file)) == os.path.normcase(os.path.abspath(dest_file)):
+        return "already"
+    if os.path.exists(dest_file) and not os.path.isdir(dest_file):
+        try:
+            if os.stat(dest_file).st_size == os.stat(src_file).st_size:
+                return "already"
+        except Exception:
+            pass
+    os.makedirs(os.path.dirname(dest_file), exist_ok=True)
+    tmp_dest = f"{dest_file}.dsmtmp_{os.getpid()}"
+    try:
+        shutil.copy2(src_file, tmp_dest)
+        os.replace(tmp_dest, dest_file)
+        return "copied"
+    except Exception:
+        try:
+            if os.path.exists(tmp_dest):
+                os.remove(tmp_dest)
+        except Exception:
+            pass
+        raise
+
+
 def send_epubs_to_icloud_ebooks(paths) -> dict:
-    """Kopiert eine oder mehrere EPUB-Dateien atomar in den aktiven iCloud-Drive-Zielordner (idempotent, Cloud-sicher)."""
+    """Kopiert beliebige Dateien (EPUB, PDF, MP3, M4B, …) und ganze Ordner atomar in den aktiven iCloud-Drive-Zielordner."""
     if isinstance(paths, str):
         raw_paths = [paths]
     elif isinstance(paths, (list, tuple)):
@@ -5183,20 +5217,20 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
         raw_paths = []
 
     seen = set()
-    epub_paths = []
+    item_paths = []
     for p in raw_paths:
         if not isinstance(p, str):
             continue
         p_clean = p.strip()
-        if not p_clean or not p_clean.lower().endswith(".epub"):
+        if not p_clean:
             continue
         key = os.path.normcase(os.path.abspath(p_clean))
         if key not in seen:
             seen.add(key)
-            epub_paths.append(p_clean)
+            item_paths.append(p_clean)
 
-    if not epub_paths:
-        return {"success": False, "error": "Keine EPUB-Datei ausgewählt."}
+    if not item_paths:
+        return {"success": False, "error": "Keine Datei oder kein Ordner ausgewählt."}
 
     dir_info = get_icloud_ebooks_dir()
     target_dir = dir_info["target_dir"]
@@ -5222,41 +5256,75 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
     copied = []
     already_present = []
     errors = []
+    copied_folders_count = 0
+    copied_files_count = 0
+    skip_junk = {"desktop.ini", "thumbs.db"}
 
-    for src in epub_paths:
-        filename = os.path.basename(src)
-        if not os.path.isfile(src):
-            errors.append({"file": filename, "error": f"Datei nicht gefunden: {filename}"})
+    for src in item_paths:
+        clean_src = src.rstrip("\\/")
+        item_name = os.path.basename(clean_src) or clean_src
+
+        if os.path.isfile(src):
+            dest = os.path.join(target_dir, item_name)
+            try:
+                status = _copy_single_file_atomic(src, dest)
+                if status == "already":
+                    already_present.append(item_name)
+                else:
+                    copied.append(item_name)
+                    copied_files_count += 1
+            except Exception as exc:
+                errors.append({"file": item_name, "error": str(exc)})
             continue
 
-        dest = os.path.join(target_dir, filename)
-        try:
-            if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dest)):
-                already_present.append(filename)
+        if os.path.isdir(src):
+            dest_dir = os.path.join(target_dir, item_name)
+            norm_src = os.path.normcase(os.path.abspath(src))
+            norm_dest = os.path.normcase(os.path.abspath(dest_dir))
+            if norm_src == norm_dest:
+                already_present.append(item_name)
                 continue
-
-            if os.path.exists(dest) and not os.path.isdir(dest):
-                try:
-                    if os.stat(dest).st_size == os.stat(src).st_size:
-                        already_present.append(filename)
-                        continue
-                except Exception:
-                    pass
-
-            tmp_dest = f"{dest}.dsmtmp_{os.getpid()}"
             try:
-                shutil.copy2(src, tmp_dest)
-                os.replace(tmp_dest, dest)
-                copied.append(filename)
-            except Exception as copy_exc:
-                try:
-                    if os.path.exists(tmp_dest):
-                        os.remove(tmp_dest)
-                except Exception:
-                    pass
-                errors.append({"file": filename, "error": str(copy_exc)})
-        except Exception as exc:
-            errors.append({"file": filename, "error": str(exc)})
+                if os.path.commonpath([norm_src, norm_dest]) == norm_src:
+                    errors.append({"file": item_name, "error": "Ordner kann nicht in sich selbst kopiert werden."})
+                    continue
+            except ValueError:
+                pass
+
+            dir_copied = 0
+            dir_skipped = 0
+            dir_failed = 0
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+                for root_d, _dirs, files in os.walk(src):
+                    rel_d = os.path.relpath(root_d, src)
+                    out_d = dest_dir if rel_d == "." else os.path.join(dest_dir, rel_d)
+                    os.makedirs(out_d, exist_ok=True)
+                    for fn in files:
+                        if fn.lower() in skip_junk or ".dsmtmp_" in fn:
+                            continue
+                        s_file = os.path.join(root_d, fn)
+                        d_file = os.path.join(out_d, fn)
+                        try:
+                            st = _copy_single_file_atomic(s_file, d_file)
+                            if st == "already":
+                                dir_skipped += 1
+                            else:
+                                dir_copied += 1
+                        except Exception as f_exc:
+                            dir_failed += 1
+                            errors.append({"file": f"{item_name}/{fn}", "error": str(f_exc)})
+                if dir_copied == 0 and dir_skipped > 0 and dir_failed == 0:
+                    already_present.append(item_name)
+                elif dir_copied > 0 or (dir_skipped == 0 and dir_failed == 0):
+                    copied.append(item_name)
+                    copied_folders_count += 1
+                    copied_files_count += dir_copied
+            except Exception as d_exc:
+                errors.append({"file": item_name, "error": str(d_exc)})
+            continue
+
+        errors.append({"file": item_name, "error": f"Datei oder Ordner nicht gefunden: {item_name}"})
 
     total_ok = len(copied) + len(already_present)
     return {
@@ -5268,6 +5336,8 @@ def send_epubs_to_icloud_ebooks(paths) -> dict:
         "errors": errors,
         "copied_count": len(copied),
         "already_count": len(already_present),
+        "copied_folders_count": copied_folders_count,
+        "copied_files_count": copied_files_count,
         "total_in_icloud": total_ok,
         "error": errors[0]["error"] if (errors and total_ok == 0) else "",
     }
@@ -5304,10 +5374,11 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
         "badge": "Ordner" if is_dir else (ext.lstrip(".").upper() or "DATEI"),
         "text": "",
         "dimensions": "",
+        "icloud_ebooks": is_epub_in_icloud_ebooks(path),
     }
 
     if is_dir:
-        audio_exts = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus"}
+        audio_exts = {".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".wma", ".opus"}
         image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico", ".svg"}
         video_exts = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}
         try:
@@ -5403,7 +5474,7 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
         info["badge"] = "PDF-Dokument"
         return info
 
-    if ext in {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus"}:
+    if ext in {".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".wma", ".opus"}:
         info["kind"] = "audio"
         info["badge"] = f"Audio ({ext.lstrip('.').upper()})"
         return info
@@ -5438,7 +5509,6 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
         info["kind"] = "epub"
         info["badge"] = "E-Book (EPUB)"
         info["epub"] = epub_data
-        info["icloud_ebooks"] = is_epub_in_icloud_ebooks(path)
         info["text"] = epub_data.get("description") or epub_data.get("excerpt") or ""
         return info
 

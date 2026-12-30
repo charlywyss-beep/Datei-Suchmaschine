@@ -572,14 +572,14 @@
             <span id="badge-target-folder-count" class="dsm-count-pill hidden">0</span>
           </button>
 
-          <!-- 1-Klick EPUBs nach iCloud Drive\<Zielordner> senden + Ordner-Auswahl (nur sichtbar wenn >=1 EPUB angehakt) -->
+          <!-- 1-Klick Dateien & Ordner (EPUB, PDF, MP3, M4B, Hörbuch-Ordner, …) nach iCloud Drive\<Zielordner> senden -->
           <div id="dsm-icloud-epubs-split" class="dsm-icloud-toolbar-split hidden inline-flex items-stretch">
             <button
               id="btn-send-epubs-icloud"
               type="button"
               onclick="dsmSendSelectedEpubsToIcloud(this)"
               class="ui-action-btn px-3 py-1.5 rounded-l-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
-              title="Ausgewählte EPUB-Bücher mit 1 Klick in den gewählten iCloud-Drive-Ordner kopieren"
+              title="Ausgewählte Dateien oder Ordner (EPUB, PDF, MP3, M4B, Hörbuch-Ordner, …) mit 1 Klick in den gewählten iCloud-Drive-Ordner kopieren"
             >
               <i class="fa-solid fa-cloud-arrow-up text-sky-400 shrink-0"></i>
               <span class="dsm-lbl-full dsm-icloud-target-lbl">In iCloud: Ebooks</span>
@@ -875,6 +875,15 @@
                   <button type="button" id="btn-preview-open-exp" onclick="previewPaneOpenExplorer()" disabled class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-semibold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
                     <i class="fa-regular fa-folder-open"></i><span>Im Explorer</span>
                   </button>
+                  <div id="dsm-preview-icloud-split" class="dsm-preview-icloud-split hidden">
+                    <button type="button" id="btn-preview-send-icloud" onclick="dsmSendActivePreviewToIcloud(this)" class="dsm-epub-icloud-btn flex-1" title="Mit 1 Klick in den gewählten iCloud-Drive-Ordner kopieren">
+                      <i class="fa-solid fa-cloud-arrow-up"></i>
+                      <span class="dsm-epub-icloud-lbl dsm-icloud-target-lbl">In iCloud: Ebooks</span>
+                    </button>
+                    <button type="button" id="btn-preview-pick-icloud" onclick="dsmOpenIcloudFolderModal()" class="dsm-epub-icloud-pick-btn" title="Zielordner in iCloud Drive wechseln (z. B. Ebooks, Eist, …)" aria-label="iCloud-Zielordner wählen">
+                      <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

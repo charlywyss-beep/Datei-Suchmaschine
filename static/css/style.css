@@ -9256,7 +9256,7 @@ html.light #results-media-banner .dsm-banner-actions-pair > #dsm-banner-offline-
   }
   #preview-pane:not(.dsm-fullscreen):not(.hidden) #preview-pane-meta > div:last-child {
     flex-direction: row !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     gap: 5px !important;
     flex-shrink: 0 !important;
   }
@@ -10002,6 +10002,72 @@ html.light .dsm-epub-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
 .dsm-epub-icloud-btn:disabled {
   opacity: 0.72;
   cursor: wait;
+}
+
+/* Preview-Footer Split-Button für alle Dateitypen & Ordner (PDF, MP3, M4B, Hörbuch-Ordner, …) */
+.dsm-preview-icloud-split:not(.hidden) {
+  flex: 1 1 100%;
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.16);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.dsm-preview-icloud-split .dsm-epub-icloud-btn {
+  flex: 1 1 auto;
+  height: 100%;
+  font-size: 12px;
+  padding: 0 10px;
+}
+.dsm-preview-icloud-split .dsm-epub-icloud-pick-btn {
+  width: 34px;
+  height: 100%;
+}
+html.light .dsm-preview-icloud-split:not(.hidden) {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+}
+html.light .dsm-preview-icloud-split .dsm-epub-icloud-btn {
+  color: #0369a1 !important;
+}
+html.light .dsm-preview-icloud-split .dsm-epub-icloud-btn i {
+  color: #0284c7 !important;
+}
+html.light .dsm-preview-icloud-split .dsm-epub-icloud-pick-btn {
+  border-left: 1px solid #cbd5e1 !important;
+  color: #0284c7 !important;
+}
+.dsm-preview-icloud-split.is-synced:not(.hidden) {
+  background: rgba(16, 185, 129, 0.2) !important;
+  border: 1px solid rgba(52, 211, 153, 0.65) !important;
+}
+.dsm-preview-icloud-split.is-synced .dsm-epub-icloud-btn {
+  color: #a7f3d0 !important;
+}
+.dsm-preview-icloud-split.is-synced .dsm-epub-icloud-btn i {
+  color: #34d399 !important;
+}
+.dsm-preview-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
+  border-left-color: rgba(52, 211, 153, 0.45) !important;
+  color: #a7f3d0 !important;
+}
+html.light .dsm-preview-icloud-split.is-synced:not(.hidden) {
+  background: #ecfdf5 !important;
+  border: 1px solid #34d399 !important;
+}
+html.light .dsm-preview-icloud-split.is-synced .dsm-epub-icloud-btn {
+  color: #047857 !important;
+}
+html.light .dsm-preview-icloud-split.is-synced .dsm-epub-icloud-btn i {
+  color: #059669 !important;
+}
+html.light .dsm-preview-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
+  border-left-color: #6ee7b7 !important;
+  color: #047857 !important;
 }
 
 /* Modal: iCloud-Zielordner wählen (Light & Dark Fluent) */
