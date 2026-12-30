@@ -6873,6 +6873,8 @@ def api_cover_search():
         return 0
 
     def _filter_relevant(items: list):
+        if not items:
+            return [], False
         if not core_tokens:
             return items, False
         scored = []

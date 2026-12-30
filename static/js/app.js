@@ -13212,6 +13212,10 @@ const _dsmCoverSearch = {
 function _dsmLooksLikeVideoMedia(rawName, fullPath = '') {
   const n = String(rawName || '');
   const p = String(fullPath || '');
+  // Audiodateien (.mp3, .m4a, .flac usw.) NIEMALS als Video einstufen (auch nicht in \Videos\-Ordnern oder mit 1080p/H264 im Dateinamen!)
+  if (/\.(?:mp3|m4a|m4b|flac|wav|ogg|opus|aac|wma|aiff|alac)$/i.test(n) || /\.(?:mp3|m4a|m4b|flac|wav|ogg|opus|aac|wma|aiff|alac)$/i.test(p)) {
+    return false;
+  }
   if (/\.(?:mkv|mp4|m4v|mov|avi|wmv|webm|ts|m2ts|flv|mpg|mpeg)$/i.test(n)) return true;
   if (/(?:^|[._\s\-])(?:s\d{1,2}e\d{1,2}|s\d{1,2}(?=$|[._\s\-])|staffel\s*\d+|720p|1080p|2160p|bluray|bdrip|webrip|german\.dl|dubbed|x264|h264|x265|hevc)/i.test(n)) return true;
   if (/\\(?:serien|series|filme|movies|video|videos|plex)\\/i.test(p)) return true;
@@ -13223,7 +13227,7 @@ function _dsmExtractSongArtist(rawName) {
   if (!s) return '';
   s = s.replace(/^\d{1,3}\s*[.)]\s+/, '');
   s = s.replace(/^\d{1,3}\s*[-–_]\s+(?=.+?\s+[-–]\s+)/, '');
-  s = s.replace(/^\d{1,3}\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
+  s = s.replace(/^(?:0\d|\d{2,3})\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
   const m = s.match(/^(.+?)\s+[-–]\s+(.+)$/);
   if (!m) return '';
   let artist = m[1]
@@ -13380,7 +13384,19 @@ function dsmOpenCoverSearchForActive() {
 function _dsmResolveCoverPair(path, isDir, rawName) {
   const norm = String(path || '').replace(/\//g, '\\').replace(/\\+$/, '');
   const baseName = rawName || norm.split('\\').pop() || norm;
-  const isVideo = _dsmLooksLikeVideoMedia(baseName, norm);
+  const _dirOfPath = (p) => {
+    const np = String(p || '').replace(/\//g, '\\').replace(/\\+$/, '');
+    const i = np.lastIndexOf('\\');
+    return i > 2 ? np.slice(0, i).toLowerCase() : '';
+  };
+  let isVideo = _dsmLooksLikeVideoMedia(baseName, norm);
+  if (isDir && isVideo) {
+    const dirLowCheck = norm.toLowerCase();
+    const inDir = (state.currentFiles || []).filter(x => x && !x.is_dir && _dirOfPath(x.path) === dirLowCheck);
+    const hasAudio = inDir.some(x => _dsmIsAudioFile(x));
+    const hasVid = inDir.some(x => /\.(?:mkv|mp4|m4v|mov|avi|wmv|webm|ts|m2ts|flv|mpg|mpeg)$/i.test(x.name || ''));
+    if (hasAudio && !hasVid) isVideo = false;
+  }
   if (isVideo) {
     return {
       isVideo: true,
@@ -13405,11 +13421,6 @@ function _dsmResolveCoverPair(path, isDir, rawName) {
   }
   // Ordner geöffnet: prüfen, ob gerade ein Song aus diesem Ordner aktiv ist (oder genau 1 Audio-Titel darin liegt)
   const dirLow = norm.toLowerCase();
-  const _dirOfPath = (p) => {
-    const np = String(p || '').replace(/\//g, '\\').replace(/\\+$/, '');
-    const i = np.lastIndexOf('\\');
-    return i > 2 ? np.slice(0, i).toLowerCase() : '';
-  };
   let songPath = '';
   let songName = '';
   const candidates = [state.activePreviewPath, _dsmMusic && _dsmMusic.currentPath].filter(Boolean);
@@ -13443,7 +13454,7 @@ function _dsmExtractSongTitle(rawName) {
   if (!s) return '';
   s = s.replace(/^\d{1,3}\s*[.)]\s+/, '');
   s = s.replace(/^\d{1,3}\s*[-–_]\s+(?=.+?\s+[-–]\s+)/, '');
-  s = s.replace(/^\d{1,3}\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
+  s = s.replace(/^(?:0\d|\d{2,3})\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
   const m = s.match(/^(.+?)\s+[-–]\s+(.+)$/);
   let title = m ? m[2] : s.replace(/^\d{1,3}\s*[-–_.]\s*/, '');
   title = title.replace(/[_]+/g, ' ');
