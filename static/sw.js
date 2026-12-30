@@ -5,7 +5,7 @@
  *    automatischer Fallback auf den Offline-Musik-Player (/offline).
  *  - Alle /api/*-Anfragen gehen unverändert direkt ans Netzwerk.
  */
-const DSM_SHELL_CACHE = 'dsm-offline-shell-v65';
+const DSM_SHELL_CACHE = 'dsm-offline-shell-v66';
 const DSM_SHELL_URLS = [
   '/offline',
   '/offline-manifest.json',

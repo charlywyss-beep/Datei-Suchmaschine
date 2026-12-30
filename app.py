@@ -8051,7 +8051,52 @@ def api_browse_folder():
     if not chosen:
         chosen = file_service.browse_folder_dialog(initial_dir)
 
-    return jsonify({"success": bool(chosen), "path": chosen})
+    name = os.path.basename(chosen.rstrip("\\/")) or chosen if chosen else ""
+    return jsonify({"success": bool(chosen), "path": chosen, "is_dir": True, "name": name})
+
+
+@app.route("/api/browse-files", methods=["POST"])
+def api_browse_files():
+    """Öffnet den nativen Windows-Dateidialog für beliebige Dateien (Mehrfachauswahl) am Desktop."""
+    data = request.get_json(silent=True) or {}
+    initial_dir = (data.get("initial_dir") or "").strip()
+    picked = []
+    webview_opened = False
+    try:
+        import webview
+        wins = getattr(webview, "windows", None) or []
+        if wins:
+            dlg_type = getattr(getattr(webview, "FileDialog", None), "OPEN", getattr(webview, "OPEN_DIALOG", 10))
+            init_resolved = file_service.resolve_german_alias_path(initial_dir) if initial_dir else ""
+            kwargs = {"allow_multiple": True, "file_types": ("Alle Dateien (*.*)",)}
+            if init_resolved and os.path.isdir(init_resolved):
+                kwargs["directory"] = init_resolved
+            res = wins[0].create_file_dialog(dlg_type, **kwargs)
+            webview_opened = True
+            if res:
+                for p in res:
+                    sp = os.path.normpath(str(p))
+                    if os.path.isfile(sp):
+                        picked.append(sp)
+    except Exception:
+        picked = []
+
+    if not picked and not webview_opened:
+        picked = file_service.browse_any_files_dialog(initial_dir)
+
+    items = []
+    for p in picked:
+        try:
+            sz = os.path.getsize(p) if os.path.isfile(p) else 0
+        except Exception:
+            sz = 0
+        items.append({
+            "path": p,
+            "name": os.path.basename(p.rstrip("\\/")) or p,
+            "is_dir": False,
+            "size": sz,
+        })
+    return jsonify({"success": bool(items), "items": items})
 
 
 _SUBDIR_SKIP_NAMES = {

@@ -3536,6 +3536,10 @@ function renderResults() {
         const winExpBtnHtml = !isRemoteClient()
           ? `<button onclick="openFolder('${escDir}')" class="p-1.5 rounded-lg text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/20 transition" title="Im Windows Explorer öffnen"><i class="fa-solid fa-folder-open text-xs"></i></button>`
           : '';
+        const copyMoveDirBtnHtml = `<button onclick="openTargetFolderModal(['${escDir}'])" class="p-1.5 rounded-lg text-sky-400 hover:text-sky-300 hover:bg-sky-500/20 transition" title="Ordner kopieren oder verschieben"><i class="fa-solid fa-folder-plus text-xs"></i></button>`;
+        const delDirBtnHtml = !isRemoteClient()
+          ? `<button onclick="deleteSingleFile('${escDir}', true)" class="p-1.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/20 transition" title="Ordner in Windows-Papierkorb löschen"><i class="fa-solid fa-trash-can text-xs"></i></button>`
+          : '';
         const rowKey = `vf_${rowIdx}`;
         window._dsmRowActionData.set(rowKey, { kind: 'vfolder', file, hasAudio, hasVideo, hasImage, hasPlayableMedia, rowOffSaved, thumbHtml });
         const folderCells = order.map(k => {
@@ -3563,12 +3567,14 @@ function renderResults() {
                   </button>
                 </td>`;
               }
-              return `<td class="py-1.5 px-2 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+              return `<td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-end gap-0.5">
                   ${favBtnHtml}
                   ${offlineRowBtnHtml}
+                  ${copyMoveDirBtnHtml}
                   <button onclick="dsmNavigateToDir('${escDir}')" class="p-1.5 rounded-lg text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 transition" title="Ordner öffnen"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>
                   ${winExpBtnHtml}
+                  ${delDirBtnHtml}
                 </div>
               </td>`;
             default:
@@ -4616,12 +4622,15 @@ async function submitSingleRename() {
 }
 
 // In Windows Papierkorb werfen
-async function deleteSingleFile(path) {
+async function deleteSingleFile(path, isDirHint = false) {
   const filename = path.split('\\').pop().split('/').pop();
+  const matchObj = (state.currentFiles || []).find(f => f && f.path === path);
+  const isDirItem = Boolean(isDirHint || (matchObj && matchObj.is_dir));
+  const itemWord = isDirItem ? 'Ordner' : 'Datei';
   const confirmed = await showConfirmDialog({
-    title: 'Datei in den Papierkorb verschieben',
-    message: `Soll "${filename}" sicher in den Windows-Papierkorb verschoben werden?`,
-    detail: `Pfad: ${toGermanDisplayPath(path)}\n\nDie Datei kann jederzeit aus dem Windows-Papierkorb wiederhergestellt werden.`,
+    title: `${itemWord} in den Papierkorb verschieben`,
+    message: `Soll ${isDirItem ? 'der Ordner' : 'die Datei'} "${filename}" sicher in den Windows-Papierkorb verschoben werden?`,
+    detail: `Pfad: ${toGermanDisplayPath(path)}\n\n${isDirItem ? 'Der Ordner und sein Inhalt können' : 'Die Datei kann'} jederzeit aus dem Windows-Papierkorb wiederhergestellt werden.`,
     confirmText: 'In den Papierkorb',
     cancelText: 'Abbrechen',
     type: 'danger'
@@ -4635,12 +4644,21 @@ async function deleteSingleFile(path) {
     });
     const d = await res.json();
     if (d.success && d.success.length > 0) {
-      showToast('Datei in Papierkorb verschoben.', 'info');
-      state.currentFiles = state.currentFiles.filter(f => f.path !== path);
+      showToast(`${itemWord} in Papierkorb verschoben.`, 'info');
+      const normDel = String(path || '').replace(/[\\/]+$/, '').toLowerCase();
+      const _keepAfterDel = (f) => {
+        if (!f || !f.path) return false;
+        const fp = String(f.path).replace(/[\\/]+$/, '').toLowerCase();
+        return fp !== normDel && !fp.startsWith(normDel + '\\');
+      };
+      state.currentFiles = state.currentFiles.filter(_keepAfterDel);
       if (state.allRawFiles) {
-        state.allRawFiles = state.allRawFiles.filter(f => f.path !== path);
+        state.allRawFiles = state.allRawFiles.filter(_keepAfterDel);
       }
-      state.selectedFilePaths.delete(path);
+      Array.from(state.selectedFilePaths).forEach(sp => {
+        const sLow = String(sp || '').replace(/[\\/]+$/, '').toLowerCase();
+        if (sLow === normDel || sLow.startsWith(normDel + '\\')) state.selectedFilePaths.delete(sp);
+      });
       updateSelectedCounter();
       const statCount = document.getElementById('stat-count');
       if (statCount) statCount.textContent = state.currentFiles.length;
@@ -7770,24 +7788,87 @@ function _tfRememberRecentTarget(dirPath) {
   } catch (_) {}
 }
 
+function _dsmIsUnfilteredView() {
+  const qVal = (document.getElementById('search-input')?.value || '').trim();
+  if (qVal) return false;
+  const cats = state.activeCategories;
+  if (cats && cats.size > 0 && !cats.has('all')) return false;
+  const minSize = (document.getElementById('filter-min-size')?.value || '').trim();
+  const maxSize = (document.getElementById('filter-max-size')?.value || '').trim();
+  const dateFrom = (document.getElementById('filter-date-from')?.value || '').trim();
+  const dateTo = (document.getElementById('filter-date-to')?.value || '').trim();
+  if (minSize || maxSize || dateFrom || dateTo) return false;
+  return true;
+}
+
+function _dsmCollectSelectedPathsForTransfer() {
+  const allSelected = Array.from(state.selectedFilePaths || []).filter(p => typeof p === 'string' && p.trim());
+  if (!allSelected.length) return [];
+  const result = [];
+  const covered = new Set();
+  const canCollapseVirt = _dsmIsUnfilteredView();
+  if (canCollapseVirt) {
+    const displayRows = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : [];
+    for (const row of displayRows) {
+      if (!row || !row._isVirtualFolder || !row.path) continue;
+      const scoped = (typeof _dsmGetFilesInScope === 'function') ? _dsmGetFilesInScope(row.path, true) : [];
+      if (scoped.length > 0 && scoped.every(f => f && state.selectedFilePaths.has(f.path))) {
+        result.push(row.path);
+        scoped.forEach(f => covered.add(f.path));
+      }
+    }
+  }
+  const dirPrefixes = result.map(p => String(p).replace(/[\\/]+$/, '').toLowerCase() + '\\');
+  for (const p of allSelected) {
+    if (covered.has(p)) continue;
+    const pLow = String(p).replace(/[\\/]+$/, '').toLowerCase();
+    if (dirPrefixes.some(pref => pLow.startsWith(pref))) continue;
+    result.push(p);
+  }
+  return result;
+}
+
 function _tfAnalyzeSelection(targetPaths) {
   const fileMap = new Map();
   (state.currentFiles || []).forEach(f => { if (f && f.path) fileMap.set(f.path, f); });
   (state.allRawFiles || []).forEach(f => { if (f && f.path && !fileMap.has(f.path)) fileMap.set(f.path, f); });
+  if (typeof dsmGetDisplayRows === 'function') {
+    (dsmGetDisplayRows() || []).forEach(r => {
+      if (r && r.path && r._isVirtualFolder && !fileMap.has(r.path)) {
+        fileMap.set(r.path, { path: r.path, name: r.name, is_dir: true, size: r.size || 0 });
+      }
+    });
+  }
+  if (state.targetModalExtraMeta instanceof Map) {
+    state.targetModalExtraMeta.forEach((v, k) => {
+      if (k && !fileMap.has(k)) fileMap.set(k, v);
+    });
+  }
 
   let totalBytes = 0;
   let dirCount = 0;
   let fileCount = 0;
   const parentDirs = new Set();
   const names = [];
+  const entries = [];
 
   (targetPaths || []).forEach(p => {
     const f = fileMap.get(p);
-    const isDir = Boolean(f && f.is_dir);
+    let isDir = Boolean(f && (f.is_dir || f._isVirtualFolder));
+    let sz = Number(f && f.size ? f.size : 0) || 0;
+    if (!f && p) {
+      const pLow = String(p).replace(/[\\/]+$/, '').toLowerCase() + '\\';
+      const children = (state.allRawFiles || []).filter(x => x && x.path && String(x.path).toLowerCase().startsWith(pLow));
+      if (children.length > 0) {
+        isDir = true;
+        sz = children.reduce((acc, c) => acc + (Number(c.size) || 0), 0);
+      }
+    }
     if (isDir) dirCount++; else fileCount++;
-    totalBytes += Number(f && f.size ? f.size : 0) || 0;
+    totalBytes += sz;
     const baseName = (f && f.name) ? f.name : (String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p);
     names.push(baseName);
+    entries.push({ path: p, name: baseName, isDir, size: sz });
     const norm = String(p).replace(/[\\/]+$/, '');
     const sepIdx = Math.max(norm.lastIndexOf('\\'), norm.lastIndexOf('/'));
     if (sepIdx > 0) {
@@ -7813,6 +7894,7 @@ function _tfAnalyzeSelection(targetPaths) {
     singleSourceName,
     canKeepSrcSub,
     names,
+    entries,
   };
 }
 
@@ -7842,24 +7924,29 @@ function tfUpdateLivePreview() {
   const finalDest = _tfResolveFinalTargetDir();
   const useSevenSub = Boolean(document.getElementById('target-folder-use-sub')?.checked);
 
-  const whatStr = meta.dirCount > 0 && meta.fileCount === 0
-    ? `${meta.dirCount} Ordner`
-    : (meta.dirCount > 0
-      ? `${meta.fileCount} Dateien & ${meta.dirCount} Ordner`
-      : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'}`);
+  const whatStr = meta.totalCount === 0
+    ? '0 Einträge'
+    : (meta.dirCount > 0 && meta.fileCount === 0
+      ? `${meta.dirCount} Ordner`
+      : (meta.dirCount > 0
+        ? `${meta.fileCount} ${meta.fileCount === 1 ? 'Datei' : 'Dateien'} & ${meta.dirCount} Ordner`
+        : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'}`));
   const sizeStr = meta.totalBytes > 0 ? ` (${_fmtTransferBytes(meta.totalBytes)})` : '';
 
   if (mode === 'assign') {
     if (headlineEl) headlineEl.textContent = `Zielordner in Tabelle merken (${whatStr})`;
     if (destEl) destEl.textContent = rawBase ? `→ ${rawBase}` : 'Unten eine 7-Ordner-Kategorie oder einen Pfad wählen.';
-    if (confirmBtn) confirmBtn.disabled = !rawBase;
+    if (confirmBtn) confirmBtn.disabled = !rawBase || meta.totalCount === 0;
     return;
   }
 
   const verb = mode === 'move' ? 'Verschiebe' : 'Kopiere';
   if (headlineEl) headlineEl.textContent = `${verb} ${whatStr}${sizeStr}`;
 
-  if (!finalDest) {
+  if (meta.totalCount === 0) {
+    if (destEl) destEl.textContent = 'Bitte oben über „+ Ordner…“ oder „+ Dateien…“ zuerst eine Quelle auswählen.';
+    if (confirmBtn) confirmBtn.disabled = true;
+  } else if (!finalDest) {
     if (destEl) destEl.textContent = 'Bitte oben ein Schnellziel oder einen Zielordner antippen.';
     if (confirmBtn) confirmBtn.disabled = true;
   } else {
@@ -8123,43 +8210,43 @@ function tfToggleSevenSection(forceOpen = null) {
   }
 }
 
-function openTargetFolderModal(explicitPaths = null) {
-  let targetPaths = [];
-  if (Array.isArray(explicitPaths) && explicitPaths.length > 0) {
-    targetPaths = explicitPaths;
-  } else if (state.selectedFilePaths.size > 0) {
-    targetPaths = Array.from(state.selectedFilePaths);
-  } else if (state.currentFiles && state.currentFiles.length > 0) {
-    targetPaths = state.currentFiles.map(f => f.path);
-  }
-
-  if (targetPaths.length === 0) {
-    showToast('Bitte zuerst Dateien suchen oder markieren.', 'warning');
-    return;
-  }
-
-  state.targetModalPaths = targetPaths;
+function _tfRenderWhatSummary() {
+  const targetPaths = state.targetModalPaths || [];
   const meta = _tfAnalyzeSelection(targetPaths);
   state.targetModalMeta = meta;
 
-  const subEl = document.getElementById('target-folder-modal-subtitle');
-  if (subEl) {
-    subEl.textContent = state.selectedFilePaths.size > 0
-      ? 'Ausgewählte Dateien direkt auf dem PC kopieren oder verschieben.'
-      : 'Alle angezeigten Treffer direkt auf dem PC kopieren oder verschieben.';
-  }
-
-  // WAS-Info-Karte befüllen
   const whatCountEl = document.getElementById('tf-what-count');
   const whatSizeEl = document.getElementById('tf-what-size');
   const whatSourceEl = document.getElementById('tf-what-source');
   const whatNamesEl = document.getElementById('tf-what-names');
+  const chipsEl = document.getElementById('tf-what-chips');
+  const curDirBtn = document.getElementById('btn-tf-pick-cur-dir');
+  const addFolderBtn = document.getElementById('btn-tf-add-folder');
+  const addFilesBtn = document.getElementById('btn-tf-add-files');
+
+  if (addFolderBtn) addFolderBtn.classList.toggle('hidden', isRemoteClient());
+  if (addFilesBtn) addFilesBtn.classList.toggle('hidden', isRemoteClient());
+
+  const activeCurDir = (_dsmNav && _dsmNav.curDir && !/^[A-Za-z]:\\?$/.test(_dsmNav.curDir.trim())) ? _dsmNav.curDir.trim() : '';
+  const curAlreadySelected = Boolean(
+    activeCurDir && targetPaths.some(p => String(p).replace(/[\\/]+$/, '').toLowerCase() === activeCurDir.replace(/[\\/]+$/, '').toLowerCase())
+  );
+  if (curDirBtn) {
+    curDirBtn.classList.toggle('hidden', !activeCurDir || curAlreadySelected);
+    if (activeCurDir) {
+      const leaf = activeCurDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || activeCurDir;
+      curDirBtn.title = `Ganzen geöffneten Ordner „${leaf}“ als Quelle wählen`;
+    }
+  }
+
   if (whatCountEl) {
-    const lbl = meta.dirCount > 0 && meta.fileCount === 0
-      ? `${meta.dirCount} Ordner ausgewählt`
-      : (meta.dirCount > 0
-        ? `${meta.fileCount} Dateien & ${meta.dirCount} Ordner`
-        : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'} ausgewählt`);
+    const lbl = meta.totalCount === 0
+      ? 'Keine Dateien oder Ordner ausgewählt'
+      : (meta.dirCount > 0 && meta.fileCount === 0
+        ? `${meta.dirCount} Ordner ausgewählt`
+        : (meta.dirCount > 0
+          ? `${meta.fileCount} ${meta.fileCount === 1 ? 'Datei' : 'Dateien'} & ${meta.dirCount} Ordner`
+          : `${meta.totalCount} ${meta.totalCount === 1 ? 'Datei' : 'Dateien'} ausgewählt`));
     whatCountEl.textContent = lbl;
   }
   if (whatSizeEl) {
@@ -8168,12 +8255,35 @@ function openTargetFolderModal(explicitPaths = null) {
   if (whatSourceEl) {
     whatSourceEl.textContent = meta.singleSourceDir
       ? `Von: ${meta.singleSourceDir}`
-      : (meta.parentDirs.length > 1 ? `Aus ${meta.parentDirs.length} verschiedenen Ordnern` : '');
+      : (meta.parentDirs.length > 1 ? `Aus ${meta.parentDirs.length} verschiedenen Ordnern` : 'Quelle: Bitte Ordner oder Dateien auswählen');
   }
-  if (whatNamesEl) {
-    const previewNames = meta.names.slice(0, 2).join(', ');
-    const more = meta.names.length > 2 ? `  +${meta.names.length - 2} weitere` : '';
-    whatNamesEl.textContent = previewNames + more;
+  if (chipsEl) {
+    const entries = meta.entries || [];
+    if (entries.length > 0 && entries.length <= 12) {
+      const maxShown = 6;
+      const shown = entries.slice(0, maxShown);
+      const rest = entries.length - shown.length;
+      chipsEl.innerHTML = shown.map((en, idx) => `
+        <span class="dsm-tf-src-chip ${en.isDir ? 'is-dir' : ''}" title="${escapeHtml(en.path)}">
+          <i class="${en.isDir ? 'fa-solid fa-folder text-amber-400' : 'fa-regular fa-file text-slate-400'} text-[10px] shrink-0"></i>
+          <span class="dsm-tf-src-chip-lbl">${escapeHtml(en.name)}</span>
+          <button type="button" onclick="tfRemoveSourcePath(${idx})" class="dsm-tf-src-chip-del" title="Aus Auswahl entfernen">
+            <i class="fa-solid fa-xmark text-[9px]"></i>
+          </button>
+        </span>
+      `).join('') + (rest > 0 ? `<span class="text-[10.5px] text-slate-400 font-semibold px-1">+${rest} weitere</span>` : '');
+      chipsEl.classList.remove('hidden');
+      if (whatNamesEl) { whatNamesEl.textContent = ''; whatNamesEl.classList.add('hidden'); }
+    } else {
+      chipsEl.innerHTML = '';
+      chipsEl.classList.add('hidden');
+      if (whatNamesEl) {
+        const previewNames = meta.names.slice(0, 2).join(', ');
+        const more = meta.names.length > 2 ? `  +${meta.names.length - 2} weitere` : '';
+        whatNamesEl.textContent = previewNames + more;
+        whatNamesEl.classList.toggle('hidden', !previewNames);
+      }
+    }
   }
 
   // Smarte Unterordner-Checkbox ("Ordner <Quellordner> im Ziel anlegen")
@@ -8183,9 +8293,109 @@ function openTargetFolderModal(explicitPaths = null) {
   if (keepWrap && keepChk && keepLbl) {
     keepWrap.classList.toggle('hidden', !meta.canKeepSrcSub);
     keepLbl.textContent = `Ordner „${meta.singleSourceName}“ als Unterordner im Ziel anlegen`;
-    // Bei >= 2 Dateien aus demselben Album-/Quellordner standardmäßig aktivieren (verhindert lose Dateien im Ziel!)
     keepChk.checked = Boolean(meta.canKeepSrcSub && meta.fileCount >= 2);
   }
+
+  tfUpdateLivePreview();
+}
+
+function tfRemoveSourcePath(index) {
+  if (!Array.isArray(state.targetModalPaths)) return;
+  if (index < 0 || index >= state.targetModalPaths.length) return;
+  state.targetModalPaths.splice(index, 1);
+  _tfRenderWhatSummary();
+}
+
+function tfSelectCurrentDirAsSource() {
+  const cur = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir.trim() : '';
+  if (!cur) return;
+  if (!(state.targetModalExtraMeta instanceof Map)) state.targetModalExtraMeta = new Map();
+  const leaf = cur.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cur;
+  state.targetModalExtraMeta.set(cur, { path: cur, name: leaf, is_dir: true, size: 0 });
+  state.targetModalPaths = [cur];
+  _tfRenderWhatSummary();
+}
+
+async function tfAddSourceFolderDialog() {
+  const initialDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir : '';
+  try {
+    const res = await fetch('/api/browse-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial_dir: initialDir })
+    });
+    const d = await res.json();
+    if (!d.success || !d.path) return;
+    const p = d.path;
+    if (!(state.targetModalExtraMeta instanceof Map)) state.targetModalExtraMeta = new Map();
+    state.targetModalExtraMeta.set(p, { path: p, name: d.name || p.split(/[\\/]/).pop() || p, is_dir: true, size: 0 });
+    const normNew = p.replace(/[\\/]+$/, '').toLowerCase();
+    const curList = Array.isArray(state.targetModalPaths) ? state.targetModalPaths : [];
+    if (!curList.some(x => String(x).replace(/[\\/]+$/, '').toLowerCase() === normNew)) {
+      curList.push(p);
+      state.targetModalPaths = curList;
+    }
+    _tfRenderWhatSummary();
+  } catch (err) {
+    showToast(`Ordnerauswahl fehlgeschlagen: ${err.message}`, 'error');
+  }
+}
+
+async function tfAddSourceFilesDialog() {
+  const initialDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir : '';
+  try {
+    const res = await fetch('/api/browse-files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial_dir: initialDir })
+    });
+    const d = await res.json();
+    if (!d.success || !Array.isArray(d.items) || !d.items.length) return;
+    if (!(state.targetModalExtraMeta instanceof Map)) state.targetModalExtraMeta = new Map();
+    const curList = Array.isArray(state.targetModalPaths) ? state.targetModalPaths : [];
+    const existing = new Set(curList.map(x => String(x).replace(/[\\/]+$/, '').toLowerCase()));
+    d.items.forEach(it => {
+      if (!it || !it.path) return;
+      state.targetModalExtraMeta.set(it.path, { path: it.path, name: it.name || it.path.split(/[\\/]/).pop(), is_dir: false, size: Number(it.size) || 0 });
+      const key = String(it.path).replace(/[\\/]+$/, '').toLowerCase();
+      if (!existing.has(key)) {
+        existing.add(key);
+        curList.push(it.path);
+      }
+    });
+    state.targetModalPaths = curList;
+    _tfRenderWhatSummary();
+  } catch (err) {
+    showToast(`Dateiauswahl fehlgeschlagen: ${err.message}`, 'error');
+  }
+}
+
+function openTargetFolderModal(explicitPaths = null) {
+  let targetPaths = [];
+  if (Array.isArray(explicitPaths) && explicitPaths.length > 0) {
+    targetPaths = [...explicitPaths];
+  } else if (state.selectedFilePaths.size > 0) {
+    targetPaths = _dsmCollectSelectedPathsForTransfer();
+  } else if (state.currentFiles && state.currentFiles.length > 0) {
+    targetPaths = state.currentFiles.map(f => f.path);
+  }
+
+  if (targetPaths.length === 0 && isRemoteClient()) {
+    showToast('Bitte zuerst Dateien oder Ordner markieren.', 'warning');
+    return;
+  }
+
+  if (!(state.targetModalExtraMeta instanceof Map)) state.targetModalExtraMeta = new Map();
+  state.targetModalPaths = targetPaths;
+
+  const subEl = document.getElementById('target-folder-modal-subtitle');
+  if (subEl) {
+    subEl.textContent = (Array.isArray(explicitPaths) && explicitPaths.length > 0) || state.selectedFilePaths.size > 0
+      ? 'Ausgewählte Dateien & Ordner direkt auf dem PC kopieren oder verschieben.'
+      : 'Dateien oder Ordner auswählen und direkt auf dem PC kopieren oder verschieben.';
+  }
+
+  _tfRenderWhatSummary();
 
   // USB_Stick Quick-Button aktualisieren
   const usbBtn = document.getElementById('btn-tf-usb-quick');
@@ -8392,10 +8602,16 @@ async function confirmTargetFolderModal() {
   }
 
   if (mode === 'move') {
+    const meta = state.targetModalMeta || _tfAnalyzeSelection(paths);
+    const whatLbl = meta.dirCount > 0 && meta.fileCount === 0
+      ? `${meta.dirCount} Ordner`
+      : (meta.dirCount > 0
+        ? `${meta.fileCount} ${meta.fileCount === 1 ? 'Datei' : 'Dateien'} & ${meta.dirCount} Ordner`
+        : `${paths.length} Datei${paths.length > 1 ? 'en' : ''}`);
     const ok = await showConfirmDialog({
-      title: `${paths.length} Datei${paths.length > 1 ? 'en' : ''} verschieben`,
-      message: `Sollen ${paths.length} ausgewählte Datei(en) wirklich nach „${targetDir}“ verschoben werden?`,
-      detail: 'Die Originaldateien werden am Quellort entfernt und im gewählten Zielordner abgelegt.',
+      title: `${whatLbl} verschieben`,
+      message: `Sollen ${whatLbl} wirklich nach „${targetDir}“ verschoben werden?`,
+      detail: 'Die Originale werden am Quellort entfernt und im gewählten Zielordner abgelegt (Rückgängig direkt nach dem Vorgang möglich).',
       confirmText: 'Jetzt verschieben',
       cancelText: 'Abbrechen',
       type: 'warning'
@@ -8473,8 +8689,8 @@ function openTransferProgressModal(jobId, mode, targetDir, totalItems) {
 
   document.body.style.cursor = 'progress';
   document.getElementById('tp-title').textContent = _activeTransferMode === 'move'
-    ? 'Dateien werden verschoben…'
-    : 'Dateien werden kopiert…';
+    ? 'Dateien & Ordner werden verschoben…'
+    : 'Dateien & Ordner werden kopiert…';
   document.getElementById('tp-target').textContent = `Ziel: ${_activeTransferTargetDir}`;
   document.getElementById('tp-current-file').textContent = 'Starte Übertragung…';
   document.getElementById('tp-count').textContent = `0 / ${totalItems || 0}`;
@@ -8605,7 +8821,18 @@ async function _pollTransferStatus() {
 
       if (_transferNeedsRefresh) {
         _transferNeedsRefresh = false;
-        try { executeSearch(); } catch (_) {}
+        try {
+          let refreshDir = (_dsmNav && _dsmNav.curDir) ? _dsmNav.curDir : '';
+          if (refreshDir && Array.isArray(state.targetModalPaths)) {
+            const curLow = refreshDir.replace(/[\\/]+$/, '').toLowerCase();
+            if (state.targetModalPaths.some(p => String(p).replace(/[\\/]+$/, '').toLowerCase() === curLow)) {
+              const sepIdx = Math.max(refreshDir.lastIndexOf('\\'), refreshDir.lastIndexOf('/'));
+              if (sepIdx > 2) refreshDir = refreshDir.slice(0, sepIdx);
+            }
+          }
+          if (refreshDir) executeSearch({ customPath: refreshDir, keepHistory: true, quietToast: true });
+          else executeSearch({ quietToast: true });
+        } catch (_) {}
       }
     }
   } catch (_) {}
@@ -9739,6 +9966,10 @@ function dsmOpenRowActionSheet(rowKey) {
       iconBg: 'rgba(56,189,248,0.16)',
       iconColor: '#38bdf8',
       run: () => {
+        if (_dsmIsUnfilteredView()) {
+          openTargetFolderModal([file.path]);
+          return;
+        }
         const scopePaths = (typeof _dsmGetFilesInScope === 'function')
           ? _dsmGetFilesInScope(file.path, true).map(f => f.path)
           : [];

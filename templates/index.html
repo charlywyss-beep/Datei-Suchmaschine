@@ -564,7 +564,7 @@
             id="btn-choose-target-folder"
             onclick="openTargetFolderModal()"
             class="ui-action-btn px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
-            title="Ausgewählte Dateien kopieren, verschieben oder Zielordner wählen"
+            title="Ausgewählte Dateien oder Ordner kopieren, verschieben oder Zielordner wählen"
           >
             <i class="fa-solid fa-copy text-blue-400 shrink-0"></i>
             <span class="dsm-lbl-full">Kopieren / Verschieben…</span>
@@ -1272,10 +1272,10 @@
         <div class="min-w-0">
           <h3 class="text-base font-bold text-white flex items-center gap-2">
             <i class="fa-solid fa-copy text-blue-400"></i>
-            <span>Dateien kopieren / verschieben</span>
+            <span>Dateien &amp; Ordner kopieren / verschieben</span>
           </h3>
           <p id="target-folder-modal-subtitle" class="text-xs text-slate-400 mt-0.5">
-            Wähle Aktion und Zielordner auf dem PC.
+            Wähle Dateien/Ordner, Aktion und Zielordner auf dem PC.
           </p>
         </div>
         <button type="button" onclick="closeTargetFolderModal()" class="dsm-tf-close-btn w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0" title="Schließen">
@@ -1286,11 +1286,25 @@
       <!-- Scrollbarer Inhalt -->
       <div class="dsm-tf-body flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-3.5">
         <!-- WAS wird kopiert? -->
-        <div id="tf-what-summary" class="dsm-tf-card dsm-tf-info-card rounded-xl border border-slate-700/80 bg-slate-950/60 p-3 space-y-1">
+        <div id="tf-what-summary" class="dsm-tf-card dsm-tf-info-card rounded-xl border border-slate-700/80 bg-slate-950/60 p-3 space-y-1.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span id="tf-what-count" class="text-xs font-bold text-white">0 Dateien ausgewählt</span>
-            <span id="tf-what-size" class="text-[11px] font-semibold text-blue-300 font-mono">0 B</span>
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="tf-what-count" class="text-xs font-bold text-white">0 ausgewählt</span>
+              <span id="tf-what-size" class="text-[11px] font-semibold text-blue-300 font-mono"></span>
+            </div>
+            <div id="tf-src-actions" class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btn-tf-pick-cur-dir" onclick="tfSelectCurrentDirAsSource()" class="hidden dsm-tf-src-btn" title="Den aktuell geöffneten Ordner komplett als Quelle wählen">
+                <i class="fa-solid fa-folder text-amber-400"></i><span>Aktuellen Ordner</span>
+              </button>
+              <button type="button" id="btn-tf-add-folder" onclick="tfAddSourceFolderDialog()" class="dsm-tf-src-btn" title="Einen Ordner auf dem PC zum Kopieren oder Verschieben hinzufügen">
+                <i class="fa-solid fa-folder-plus text-sky-400"></i><span>+ Ordner…</span>
+              </button>
+              <button type="button" id="btn-tf-add-files" onclick="tfAddSourceFilesDialog()" class="dsm-tf-src-btn" title="Dateien auf dem PC zum Kopieren oder Verschieben hinzufügen">
+                <i class="fa-regular fa-file-lines text-blue-400"></i><span>+ Dateien…</span>
+              </button>
+            </div>
           </div>
+          <div id="tf-what-chips" class="hidden flex flex-wrap items-center gap-1.5 pt-0.5"></div>
           <div id="tf-what-source" class="text-[11px] text-slate-400 truncate">Quelle: —</div>
           <div id="tf-what-names" class="text-[11px] text-slate-300 truncate"></div>
         </div>
