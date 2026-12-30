@@ -1426,8 +1426,8 @@ def view_file_route():
     filename = os.path.basename(path)
     inline_mimes = {
         ".pdf": "application/pdf",
-        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jfif": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
         ".bmp": "image/bmp", ".heic": "image/heic", ".ico": "image/x-icon",
         ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8",
         ".md": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8",
@@ -1474,8 +1474,8 @@ def quicklook_file_route(req_filename):
     filename = os.path.basename(path)
     quicklook_mimes = {
         ".pdf": "application/pdf",
-        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-        ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jfif": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
         ".bmp": "image/bmp", ".heic": "image/heic", ".ico": "image/x-icon",
         ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8",
         ".md": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8",
@@ -1552,8 +1552,9 @@ def file_preview(filename=None):
     ext = os.path.splitext(path)[1].lower()
 
     # Image preview
-    if ext in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico"}:
-        return send_file(path, mimetype=mime_type or "image/jpeg", conditional=True, max_age=3600)
+    if ext in {".jpg", ".jpeg", ".jfif", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico"}:
+        fb_mime = "image/avif" if ext == ".avif" else "image/jpeg"
+        return send_file(path, mimetype=mime_type or fb_mime, conditional=True, max_age=3600)
 
     # Text / Code preview
     if ext in {".txt", ".log", ".py", ".js", ".json", ".html", ".css", ".md", ".csv", ".xml", ".yaml", ".yml", ".bat", ".ps1"}:
@@ -2691,7 +2692,7 @@ def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: s
 def _list_dir_cover_images(folder_path: str) -> list:
     if not folder_path or not os.path.isdir(folder_path):
         return []
-    img_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+    img_exts = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".avif", ".bmp"}
     imgs = []
     try:
         for entry in os.scandir(folder_path):
@@ -6684,6 +6685,18 @@ def api_cover_search():
     media_mode = (request.args.get("media") or "music").strip().lower()
     artist_clean = _clean_cover_query_text(artist_raw)
     title_clean = _clean_cover_query_text(title_raw)
+    if artist_clean and title_clean:
+        a_comp = re.sub(r"[^a-z0-9äöüß]+", "", artist_clean.lower())
+        if len(a_comp) >= 3:
+            m_pref = re.match(r"^\s*([A-Za-z0-9ÄÖÜäöüß./& ]+?)\s*[-_:]\s*(.+)$", title_raw.strip())
+            if m_pref:
+                p_comp = re.sub(r"[^a-z0-9äöüß]+", "", m_pref.group(1).lower())
+                if p_comp == a_comp:
+                    title_clean = _clean_cover_query_text(m_pref.group(2)) or title_clean
+            else:
+                m_sp = re.match(r"^\s*([A-Za-z0-9ÄÖÜäöüß]+)\s+(.+)$", title_clean)
+                if m_sp and re.sub(r"[^a-z0-9äöüß]+", "", m_sp.group(1).lower()) == a_comp:
+                    title_clean = m_sp.group(2).strip()
     artist_filter = artist_clean.lower()
     if artist_clean or title_clean:
         q = f"{artist_clean} {title_clean}".strip()
@@ -6860,6 +6873,10 @@ def api_cover_search():
             return 0
         if ia == want:
             return 3
+        ia_comp = re.sub(r"[^a-z0-9äöüß]+", "", ia)
+        want_comp = re.sub(r"[^a-z0-9äöüß]+", "", want)
+        if want_comp and len(want_comp) >= 3 and ia_comp == want_comp:
+            return 3
         # z. B. "Prince & The Revolution", "Prince and The New Power Generation"
         if re.match(r"^" + re.escape(want) + r"(?:\s*(?:&|and|feat\.?|ft\.?|,|\+)|$)", ia):
             return 2
@@ -6871,6 +6888,96 @@ def api_cover_search():
         if len(want) >= 4 and re.search(r"\b" + re.escape(want) + r"\b", ia):
             return 1
         return 0
+
+    def _query_musicbrainz_caa(artist_str: str, title_str: str):
+        import concurrent.futures
+        mb_ua = "Datei-Suchmaschine-Pro/2.0 (https://github.com/charlywyss-beep/Datei-Suchmaschine)"
+        a_s = (artist_str or "").strip().replace('"', "")
+        t_s = (title_str or "").strip().replace('"', "")
+        if not a_s and not t_s:
+            return
+        a_terms = []
+        if a_s:
+            a_terms.append(f'"{a_s}"')
+            parts_a = a_s.split()
+            if len(parts_a) == 2 and all(len(x) <= 3 for x in parts_a):
+                a_terms.append(f'"{parts_a[0]}/{parts_a[1]}"')
+            if "/" in a_s:
+                a_terms.append(f'"{a_s.replace("/", " ")}"')
+        a_expr = " OR ".join(dict.fromkeys(a_terms))
+        if a_expr and t_s:
+            mb_q = f'artist:({a_expr}) AND release:"{t_s}"'
+        elif t_s:
+            mb_q = f'release:"{t_s}"'
+        else:
+            mb_q = f'artist:({a_expr})'
+        mb_url = "https://musicbrainz.org/ws/2/release/?query=" + urllib.parse.quote(mb_q) + "&fmt=json&limit=8"
+        mb_data = None
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(mb_url, headers={"User-Agent": mb_ua})
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    mb_data = json.loads(resp.read().decode("utf-8", "replace"))
+                break
+            except Exception as e:
+                if attempt == 0 and "503" in str(e):
+                    time.sleep(0.65)
+                    continue
+                return
+        rels = (mb_data or {}).get("releases") or []
+        if not rels:
+            return
+        cands = []
+        for rel in rels:
+            mbid = (rel.get("id") or "").strip()
+            if not mbid:
+                continue
+            r_title = (rel.get("title") or "").strip()
+            ac = rel.get("artist-credit") or []
+            r_artist = ""
+            if ac and isinstance(ac[0], dict):
+                r_artist = (ac[0].get("name") or (ac[0].get("artist") or {}).get("name") or "").strip()
+            if artist_filter and _artist_matches(r_artist, artist_filter) == 0:
+                continue
+            if title_core_tokens and not any(tok in r_title.lower() for tok in title_core_tokens):
+                continue
+            has_art = bool((rel.get("cover-art-archive") or {}).get("artwork"))
+            cands.append((0 if has_art else 1, mbid, r_artist, r_title))
+        cands.sort(key=lambda x: x[0])
+        picked = cands[:4]
+        if not picked:
+            return
+
+        def _fetch_caa(item):
+            _, mbid, r_artist, r_title = item
+            try:
+                req = urllib.request.Request(f"https://coverartarchive.org/release/{mbid}", headers={"User-Agent": mb_ua})
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    caa = json.loads(resp.read().decode("utf-8", "replace"))
+                out_imgs = []
+                for im in (caa.get("images") or []):
+                    if not isinstance(im, dict):
+                        continue
+                    types = [str(t).lower() for t in (im.get("types") or [])]
+                    is_front = bool(im.get("front")) or ("front" in types)
+                    if not is_front and len(out_imgs) >= 2:
+                        continue
+                    thumbs = im.get("thumbnails") or {}
+                    hi = (thumbs.get("1200") or im.get("image") or thumbs.get("500") or "").strip()
+                    th = (thumbs.get("500") or thumbs.get("250") or hi).strip()
+                    if hi:
+                        lbl_tag = "Single / Cover Art Archive" if is_front else "Cover Art Archive"
+                        out_imgs.append((hi, th, r_artist or artist_clean, r_title or title_clean, f"{r_title or title_clean} ({lbl_tag})"))
+                    if len(out_imgs) >= 3:
+                        break
+                return out_imgs
+            except Exception:
+                return []
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            for batch in ex.map(_fetch_caa, picked):
+                for hi, th, ra, rt, ralb in batch:
+                    _add_result(hi, th, ra, rt, ralb, custom_art=True)
 
     def _filter_relevant(items: list):
         if not items:
@@ -6896,17 +7003,22 @@ def api_cover_search():
         scored.sort(key=lambda x: x[0])
 
         if artist_filter:
+            if title_core_tokens:
+                # Wenn Künstler UND Titel angegeben sind: NUR Treffer zeigen, die auch zum Titel/Album passen (nie fremde Songs wie "Ride On" bei "Realize"!)
+                artist_and_title = [it for sc, it in scored if (-sc[0]) >= 1 and ((-sc[1]) >= 1 or (-sc[2]) >= 1)]
+                if artist_and_title:
+                    return artist_and_title, False
+                if len(title_phrase) >= 4:
+                    exact_title = [it for sc, it in scored if (-sc[1]) >= 1]
+                    if exact_title:
+                        return exact_title[:8], True
+                return [], True
             exact_artist = [it for sc, it in scored if (-sc[0]) >= 2]
             if exact_artist:
                 return exact_artist, False
             any_artist = [it for sc, it in scored if (-sc[0]) >= 1]
             if any_artist:
                 return any_artist, False
-            # Künstler existiert bei iTunes/Deezer nicht -> KEINEN zufälligen Wort-Salat (z. B. David Bowie) zurückgeben!
-            if len(title_phrase) >= 4:
-                exact_title = [it for sc, it in scored if (-sc[1]) >= 1]
-                if exact_title:
-                    return exact_title[:8], True
             return [], True
 
         if len(core_tokens) >= 2 and scored and (-scored[0][0][3]) >= 2:
@@ -6945,6 +7057,12 @@ def api_cover_search():
         _query_deezer(q, 8, mode=dz_mode)
         if is_dir:
             _query_deezer(clean_core_q, 8, mode="playlist")
+    except Exception as e:
+        last_err = last_err or e
+
+    # 2b) MusicBrainz + Cover Art Archive (1200x1200 HD Single-/Promo-/Maxi-Cover, die es bei iTunes/Deezer oft nicht gibt!)
+    try:
+        _query_musicbrainz_caa(artist_clean, title_clean)
     except Exception as e:
         last_err = last_err or e
 
@@ -7033,13 +7151,17 @@ def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:
 
 
 def _load_cover_pil_image(kind: str, payload):
-    """Lädt eine Cover-Quelle ('url', 'file' oder 'bytes') als RGB-PIL-Image."""
+    """Lädt eine Cover-Quelle ('url', 'file' oder 'bytes') als RGB-PIL-Image (inkl. AVIF/WebP/JFIF)."""
     import urllib.request
     from io import BytesIO
     from PIL import Image
+    try:
+        import PIL.AvifImagePlugin  # noqa: F401
+    except Exception:
+        pass
 
     if kind == "url":
-        req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+        req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/2.0 (https://github.com/charlywyss-beep/Datei-Suchmaschine)"})
         raw = urllib.request.urlopen(req, timeout=10).read()
         return Image.open(BytesIO(raw)).convert("RGB")
     if kind == "file":
@@ -7249,7 +7371,7 @@ def api_cover_pick_local():
             kwargs = {
                 "allow_multiple": True,
                 "file_types": (
-                    "Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp)",
+                    "Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.avif;*.jfif)",
                     "Alle Dateien (*.*)",
                 ),
             }
@@ -7336,7 +7458,7 @@ def api_cover_remove():
     if not file_path or not os.path.isfile(file_path):
         return jsonify({"ok": False, "error": "Cover-Datei nicht gefunden"}), 404
     ext = os.path.splitext(file_path)[1].lower()
-    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+    if ext not in {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".avif", ".bmp"}:
         return jsonify({"ok": False, "error": "Nur Bilddateien können hier entfernt werden"}), 400
 
     res = file_service.delete_to_trash([file_path])

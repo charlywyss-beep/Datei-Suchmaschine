@@ -13449,7 +13449,7 @@ function _dsmResolveCoverPair(path, isDir, rawName) {
   };
 }
 
-function _dsmExtractSongTitle(rawName) {
+function _dsmExtractSongTitle(rawName, folderArtist = '') {
   let s = String(rawName || '').replace(/\.[^.]+$/, '').trim();
   if (!s) return '';
   s = s.replace(/^\d{1,3}\s*[.)]\s+/, '');
@@ -13457,6 +13457,19 @@ function _dsmExtractSongTitle(rawName) {
   s = s.replace(/^(?:0\d|\d{2,3})\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
   const m = s.match(/^(.+?)\s+[-–]\s+(.+)$/);
   let title = m ? m[2] : s.replace(/^\d{1,3}\s*[-–_.]\s*/, '');
+  if (!m) {
+    // Kompakte Bindestrich-Namen wie "01-acdc-realize" -> doppelten Ordner-Künstler vorn entfernen
+    const faComp = String(folderArtist || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+    const mDash = title.match(/^([A-Za-z0-9ÄÖÜäöüß]+)[-–_](.+)$/);
+    if (mDash) {
+      const pComp = mDash[1].toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+      if (faComp && faComp.length >= 3 && (pComp === faComp || faComp.startsWith(pComp) && pComp.length >= 3)) {
+        title = mDash[2];
+      } else if (!faComp && pComp.length >= 3 && mDash[2].trim().length >= 3) {
+        title = mDash[2];
+      }
+    }
+  }
   title = title.replace(/[_]+/g, ' ');
   title = title.replace(/\([^)]*(?:official|video|lyric|audio|hq|bq|hd|128kbit|320kbit|aac|mp3|remaster|live|radio|edit|remix|mix|version|dirty|clean|\d{1,2}\.\d{1,2}\.\d{4})[^)]*\)/gi, ' ');
   title = title.replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ');
@@ -13498,9 +13511,9 @@ function _dsmRenderCoverQuickChips(tagMeta = null) {
   const isDir = Boolean(_dsmCoverSearch.isDir);
   const path = _dsmCoverSearch.targetPath;
   const targetName = _dsmCoverSearch.targetName;
-  const songArtist = !isDir ? _dsmExtractSongArtist(targetName) : '';
-  const songTitle = !isDir ? _dsmExtractSongTitle(targetName) : '';
   const folderInfo = _dsmExtractFolderAlbum(path, isDir);
+  const songArtist = !isDir ? _dsmExtractSongArtist(targetName) : '';
+  const songTitle = !isDir ? _dsmExtractSongTitle(targetName, folderInfo.artist) : '';
 
   const chips = [];
   const seen = new Set();
@@ -13530,7 +13543,11 @@ function _dsmRenderCoverQuickChips(tagMeta = null) {
     }
     if (tagMeta && typeof tagMeta === 'object') {
       const ta = String(tagMeta.artist || '').trim();
+      const tt = String(tagMeta.title || '').trim();
       const talb = String(tagMeta.album || '').trim();
+      if (tt) {
+        addChip('fa-solid fa-music', `Tag: ${ta || songArtist || folderInfo.artist ? `${ta || songArtist || folderInfo.artist} · ` : ''}${tt}`, ta || songArtist || folderInfo.artist, tt);
+      }
       if (talb) {
         addChip('fa-solid fa-compact-disc', `Tag-Album: ${talb}`, ta || songArtist, talb);
       }
@@ -13577,6 +13594,7 @@ function _dsmApplyCoverSearchTarget() {
   _dsmCoverSearch.existingManualCount = 0;
   _dsmCoverSearch.maxManual = 3;
   _dsmCoverSearch.hasEmbedded = false;
+  _dsmCoverSearch._tagUpgraded = false;
 
   const embChk = document.getElementById('cover-embed-primary');
   if (embChk) embChk.checked = false;
@@ -13591,7 +13609,7 @@ function _dsmApplyCoverSearchTarget() {
     ? _dsmBuildSmartCoverQuery(targetName, isDir, path)
     : (isDir
       ? (folderInfo.album || _dsmBuildSmartCoverQuery(targetName, true, path))
-      : (_dsmExtractSongTitle(targetName) || _dsmBuildSmartCoverQuery(targetName, false, path)));
+      : (_dsmExtractSongTitle(targetName, folderInfo.artist) || _dsmBuildSmartCoverQuery(targetName, false, path)));
 
   _dsmCoverSearch.folderArtist = activeArtist;
   _dsmCoverSearch.activeArtist = activeArtist;
@@ -13673,6 +13691,24 @@ async function dsmLoadCurrentCoversStrip() {
     const d = await r.json();
     if (d && d.tags && !_dsmCoverSearch.isDir && !_dsmCoverSearch.isVideo && _dsmCoverSearch.targetPath === path) {
       _dsmRenderCoverQuickChips(d.tags);
+      if (!_dsmCoverSearch._tagUpgraded) {
+        const ta = String(d.tags.artist || '').trim();
+        const tt = String(d.tags.title || '').trim();
+        const artistInp = document.getElementById('cover-search-artist');
+        const titleInp = document.getElementById('cover-search-input');
+        const curA = artistInp ? artistInp.value.trim() : '';
+        const curT = titleInp ? titleInp.value.trim() : '';
+        const curAComp = curA.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+        const taComp = ta.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+        const betterArtist = Boolean(ta && (curA === '' || (taComp === curAComp && ta !== curA)));
+        const betterTitle = Boolean(tt && (curT === '' || (/[a-z0-9]-[a-z0-9]/i.test(curT) && !/[a-z0-9]-[a-z0-9]/i.test(tt))));
+        if (betterArtist || betterTitle) {
+          _dsmCoverSearch._tagUpgraded = true;
+          if (betterArtist && artistInp) artistInp.value = ta;
+          if (betterTitle && titleInp) titleInp.value = tt;
+          dsmRunCoverSearch();
+        }
+      }
     }
     const list = (d && Array.isArray(d.covers)) ? d.covers : [];
     const maxManual = Math.max(1, Number((d && d.max_manual) || 3));

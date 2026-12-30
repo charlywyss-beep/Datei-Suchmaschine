@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.23"
+APP_VERSION = "v2.0.24"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -176,7 +176,7 @@ CATEGORY_EXTENSIONS = {
     "powerpoint": {".pptx", ".ppt", ".pps", ".ppsx", ".odp"},
     "access": {".accdb", ".mdb", ".accde", ".accdr"},
     "office": {".pdf", ".docx", ".doc", ".rtf", ".odt", ".xlsx", ".xls", ".csv", ".ods", ".accdb", ".mdb", ".accde", ".accdr", ".pptx", ".ppt"},
-    "image": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".tif", ".heic", ".raw"},
+    "image": {".jpg", ".jpeg", ".jfif", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico", ".tiff", ".tif", ".heic", ".raw"},
     "video": {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".ts", ".m2ts", ".3gp", ".vob"},
     "audio": {".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".wma", ".opus"},
     "email": {".msg", ".eml", ".pst", ".ost", ".vcf", ".ics"},
@@ -1282,7 +1282,7 @@ def _duplicate_media_family(ext_low: str) -> str:
         return "audio"
     if ext_low in {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v"}:
         return "video"
-    if ext_low in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic", ".tif", ".tiff"}:
+    if ext_low in {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".avif", ".bmp", ".heic", ".tif", ".tiff"}:
         return "image"
     if ext_low in {".doc", ".docx", ".pdf", ".odt", ".rtf"}:
         return "document"
@@ -3803,7 +3803,7 @@ def browse_image_files_dialog(initial_dir: str = "", max_files: int = 3) -> list
         "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
         "$f = New-Object System.Windows.Forms.OpenFileDialog; "
         "$f.Title = 'Cover-Bilddatei(en) wählen (bis zu 3 Stk.)'; "
-        "$f.Filter = 'Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp)|*.jpg;*.jpeg;*.png;*.webp;*.bmp|Alle Dateien (*.*)|*.*'; "
+        "$f.Filter = 'Bilddateien (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.avif;*.jfif)|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.avif;*.jfif|Alle Dateien (*.*)|*.*'; "
         "$f.Multiselect = $true; "
         f"if (Test-Path -LiteralPath '{init_escaped}') {{ $f.InitialDirectory = '{init_escaped}' }}; "
         "$owner = New-Object System.Windows.Forms.Form; "
