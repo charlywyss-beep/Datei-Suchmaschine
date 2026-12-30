@@ -2456,8 +2456,84 @@ def _is_exact_track_cover_image(img_path: str, track_stem: str) -> bool:
     return False
 
 
+def _is_official_album_cover_image(img_path: str, folder_name: str) -> bool:
+    """Prüft streng, ob eine Bilddatei ein echtes Album-/Ordner-Cover ist (keine zufälligen Fotos/Screenshots!)."""
+    import re
+    img_stem = os.path.splitext(os.path.basename(img_path))[0]
+    bn_norm = _norm_cover_key(img_stem)
+    if not bn_norm:
+        return False
+    fn_norm = _norm_cover_key(folder_name)
+    if fn_norm and (
+        bn_norm == fn_norm
+        or bn_norm.startswith(fn_norm + " ")
+        or (len(bn_norm) >= 6 and fn_norm.startswith(bn_norm))
+    ):
+        return True
+    fa = _extract_filename_artist(folder_name)
+    if fa and len(fa) >= 3 and (bn_norm == fa or bool(re.fullmatch(re.escape(fa) + r" cover \d+", bn_norm))):
+        return True
+    if re.fullmatch(
+        r"(?:folder|cover|front|album|albumart(?:small|large)?|artwork|back|rear|inlay|booklet|disc|cd)(?:\s*(?:front|back|art|cover|\d+))?",
+        bn_norm,
+    ):
+        return True
+    return False
+
+
+def _get_shared_embedded_album_cover(folder_path: str):
+    """Findet ein gemeinsames eingebettetes Album-Cover (Nr. 1) im Ordner (mind. 2 Songs mit gleichem Cover oder 1-Track-Album)."""
+    import hashlib
+    if not folder_path or not os.path.isdir(folder_path):
+        return None, None, ""
+    folder_name = os.path.basename(folder_path.rstrip("\\/"))
+    audio_files = []
+    try:
+        for e in os.scandir(folder_path):
+            if e.is_file() and os.path.splitext(e.name)[1].lower() in {".mp3", ".flac", ".m4a", ".m4b"}:
+                audio_files.append(e.path)
+        audio_files.sort(key=lambda p: os.path.basename(p).lower())
+    except Exception:
+        return None, None, ""
+    if not audio_files:
+        return None, None, ""
+
+    emb_counts = {}
+    emb_payloads = {}
+    checked = 0
+    for af in audio_files:
+        if checked >= 12:
+            break
+        if file_service.is_cloud_placeholder_or_stream(af):
+            continue
+        checked += 1
+        try:
+            img_data, mime = _extract_embedded_cover_bytes(af)
+        except Exception:
+            img_data, mime = None, None
+        if img_data:
+            h = hashlib.md5(img_data).hexdigest()
+            emb_counts[h] = emb_counts.get(h, 0) + 1
+            if h not in emb_payloads:
+                emb_payloads[h] = (img_data, mime, af)
+    if not emb_counts:
+        return None, None, ""
+
+    best_h = max(emb_counts.keys(), key=lambda k: emb_counts[k])
+    best_cnt = emb_counts[best_h]
+    if best_cnt >= 2:
+        return emb_payloads[best_h]
+    if len(audio_files) == 1 and not _is_sampler_or_generic_folder(folder_name):
+        stem = os.path.splitext(os.path.basename(audio_files[0]))[0]
+        sa = _extract_filename_artist(stem)
+        fa = _extract_filename_artist(folder_name)
+        if not sa or not fa or sa == fa or (sa in fa) or (fa in sa):
+            return emb_payloads[best_h]
+    return None, None, ""
+
+
 def _list_album_only_dir_cover_images(folder_path: str) -> list:
-    """Listet nur echte Ordner-/Album-Cover (schließt einzelne Song-Sidecar-JPGs aus)."""
+    """Listet nur echte offizielle Ordner-/Album-Cover (schließt Song-Sidecars & zufällige Ordner-Bilder strikt aus)."""
     import re
     if not folder_path or not os.path.isdir(folder_path):
         return []
@@ -2478,6 +2554,8 @@ def _list_album_only_dir_cover_images(folder_path: str) -> list:
     all_imgs = _list_dir_cover_images(folder_path)
     album_imgs = []
     for img_p in all_imgs:
+        if not _is_official_album_cover_image(img_p, folder_name):
+            continue
         img_stem = os.path.splitext(os.path.basename(img_p))[0]
         bn_norm = _norm_cover_key(img_stem)
         is_exact_folder = bool(
@@ -2496,9 +2574,7 @@ def _list_album_only_dir_cover_images(folder_path: str) -> list:
             or bool(re.fullmatch(re.escape(on) + r" cover \d+", bn_norm))
             for on in audio_track_norms
         )
-        has_track_num = bool(audio_files and _extract_leading_track_num(img_stem))
-        is_extra_track_cov = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower()))
-        if not is_track_sidecar and not has_track_num and not is_extra_track_cov:
+        if not is_track_sidecar:
             album_imgs.append(img_p)
     return _sort_cover_images(album_imgs, folder_name=folder_name)
 
@@ -2606,17 +2682,9 @@ def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: s
         if belongs_to_other_track or is_other_sidecar or is_other_track_num:
             continue
 
-        # 3) Ordner-/Album-Cover behalten
-        is_exact_folder_art = bool(fn_norm and (bn_norm == fn_norm or bn_norm.startswith(fn_norm + " ") or fn_norm.startswith(bn_norm) and len(bn_norm) >= 6))
-        if is_exact_folder_art:
+        # 3) Nur offizielle Ordner-/Album-Cover behalten (KEINE zufälligen Bilder/Fotos im Ordner!)
+        if _is_official_album_cover_image(img_p, track_dir_name):
             filtered.append(img_p)
-            continue
-
-        # 4) Fremden Künstler ausschließen
-        if img_artist and img_artist in other_artists and img_artist != cur_artist:
-            continue
-
-        filtered.append(img_p)
     return filtered
 
 
@@ -2660,21 +2728,40 @@ def api_audio_cover():
     only_embedded = request.args.get("embedded") in ("1", "true", "yes")
     if not path or not os.path.isfile(path):
         return ("", 204)
-    # Cloud-Platzhalter NIEMALS öffnen -> verhindert iCloud-/OneDrive-/Google-Drive-Downloads!
+    # 1) Eingebettetes Cover genau DIESES Songs (Cloud-Platzhalter NIEMALS öffnen!)
     if not file_service.is_cloud_placeholder_or_stream(path):
         img_data, mime = _extract_embedded_cover_bytes(path)
         if img_data:
             return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
     if only_embedded:
         return ("", 204)
+
     stem = os.path.splitext(os.path.basename(path))[0]
     track_dir = os.path.dirname(path)
-    img_file = _find_folder_image_file(track_dir, track_stem=stem, track_path=path)
-    if not img_file and _is_disc_subfolder_name(os.path.basename(track_dir)):
-        img_file = _find_folder_image_file(os.path.dirname(track_dir), track_stem=stem)
-    if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
-        mt, _ = mimetypes.guess_type(img_file)
-        return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
+    # 2) Exaktes manuelles Song-Cover (<SongStem>.jpg / - Cover 2.jpg)
+    dir_imgs = _list_dir_cover_images(track_dir)
+    for img_p in _sort_cover_images(dir_imgs, folder_name=os.path.basename(track_dir.rstrip("\\/")), track_stem=stem):
+        if _is_exact_track_cover_image(img_p, stem) and not file_service.is_cloud_placeholder_or_stream(img_p):
+            mt, _ = mimetypes.guess_type(img_p)
+            return send_file(img_p, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
+
+    # 3) Fallback: offizielles Album-Cover (Nr. 1 = gemeinsames eingebettetes Album-Cover, sonst offizielle Album-Datei)
+    alb_emb_data, alb_emb_mime, _ = _get_shared_embedded_album_cover(track_dir)
+    if alb_emb_data:
+        return Response(alb_emb_data, mimetype=alb_emb_mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
+
+    alb_imgs = _list_album_only_dir_cover_images(track_dir)
+    if not alb_imgs and _is_disc_subfolder_name(os.path.basename(track_dir)):
+        parent_dir = os.path.dirname(track_dir)
+        p_emb_data, p_emb_mime, _ = _get_shared_embedded_album_cover(parent_dir)
+        if p_emb_data:
+            return Response(p_emb_data, mimetype=p_emb_mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
+        alb_imgs = _list_album_only_dir_cover_images(parent_dir)
+
+    for img_file in alb_imgs:
+        if not file_service.is_cloud_placeholder_or_stream(img_file):
+            mt, _ = mimetypes.guess_type(img_file)
+            return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
     return ("", 204)
 
 
@@ -2757,7 +2844,7 @@ def api_audio_covers():
         except Exception:
             return fp.lower()
 
-    def _add_file_cover(fp: str, scope: str = "folder"):
+    def _add_file_cover(fp: str, scope: str = "folder", read_only: bool = False):
         if len(covers) >= 20:
             return
         if file_service.is_cloud_placeholder_or_stream(fp):
@@ -2777,15 +2864,31 @@ def api_audio_covers():
             "file_path": fp,
             "is_embedded": False,
             "scope": scope,
+            "read_only": read_only,
         })
 
     if os.path.isdir(path):
+        # Nr. 1: gemeinsames eingebettetes Album-Cover (falls vorhanden)
+        alb_emb_data, _, alb_sample_audio = _get_shared_embedded_album_cover(path)
+        if alb_emb_data and alb_sample_audio:
+            seen_hashes.add(_hash_bytes(alb_emb_data))
+            covers.append({
+                "url": "/api/audio-cover?path=" + urllib.parse.quote(alb_sample_audio) + "&embedded=1",
+                "label": "Eingebettet (Album)",
+                "file_path": "",
+                "is_embedded": True,
+                "scope": "folder",
+                "read_only": True,
+            })
+        # Zusätzlich: offizielle manuelle Album-Cover (bis zu 3 Stk., keine zufälligen Bilder)
         for img_p in _list_album_only_dir_cover_images(path):
-            _add_file_cover(img_p, scope="folder")
-        return jsonify({"covers": covers, "isolated": False})
+            _add_file_cover(img_p, scope="folder", read_only=False)
+        manual_cnt = sum(1 for c in covers if not c.get("is_embedded"))
+        return jsonify({"covers": covers, "isolated": False, "manual_count": manual_cnt, "max_manual": 3})
 
     # 1) Eingebettetes Cover & Basis-Tags aus MP3/FLAC/M4A (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
     audio_tags = {"artist": "", "album": "", "title": ""}
+    song_has_embedded = False
     if not file_service.is_cloud_placeholder_or_stream(path):
         try:
             audio_tags = _extract_audio_basic_tags(path)
@@ -2794,13 +2897,15 @@ def api_audio_covers():
         try:
             emb_data, _ = _extract_embedded_cover_bytes(path)
             if emb_data:
+                song_has_embedded = True
                 seen_hashes.add(_hash_bytes(emb_data))
                 covers.append({
                     "url": "/api/audio-cover?path=" + urllib.parse.quote(path) + "&embedded=1",
-                    "label": "Eingebettet in Datei",
+                    "label": "Eingebettet",
                     "file_path": "",
                     "is_embedded": True,
                     "scope": "song",
+                    "read_only": False,
                 })
         except Exception:
             pass
@@ -2809,38 +2914,48 @@ def api_audio_covers():
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
     stem = os.path.splitext(os.path.basename(path))[0]
 
-    # 2) Bilder direkt im Ordner des Titels: zuerst exakte Song-Sidecars, dann ggf. Ordner-/Album-Cover
+    # 2) Exakte manuelle Song-Sidecars (<SongStem>.jpg / - Cover 2/3.jpg)
     filtered_dir_imgs = _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, path)
     song_sidecar_imgs = []
-    folder_level_imgs = []
     for img_p in filtered_dir_imgs:
         if _is_exact_track_cover_image(img_p, stem):
             song_sidecar_imgs.append(img_p)
-        else:
-            folder_level_imgs.append(img_p)
 
     has_song_sidecar = False
     for img_p in song_sidecar_imgs:
         prev_len = len(covers)
-        _add_file_cover(img_p, scope="song")
+        _add_file_cover(img_p, scope="song", read_only=False)
         if len(covers) > prev_len:
             has_song_sidecar = True
 
-    if _should_isolate_song_covers(track_dir, path, song_has_own_cover=bool(covers), has_song_sidecar=has_song_sidecar):
-        return jsonify({"covers": covers, "isolated": True, "tags": audio_tags})
+    song_manual_cnt = sum(1 for c in covers if c.get("scope") == "song" and not c.get("is_embedded"))
 
-    for img_p in folder_level_imgs:
-        _add_file_cover(img_p, scope="folder")
+    # 3) Album-Cover IMMER zusätzlich im Wechsel anhängen (NUR offizielle Album-Cover, NIEMALS zufällige Bilder, ohne Duplikate!)
+    alb_emb_data, _, alb_sample_audio = _get_shared_embedded_album_cover(track_dir)
+    if alb_emb_data and alb_sample_audio:
+        eh = _hash_bytes(alb_emb_data)
+        if eh not in seen_hashes:
+            seen_hashes.add(eh)
+            covers.append({
+                "url": "/api/audio-cover?path=" + urllib.parse.quote(alb_sample_audio) + "&embedded=1",
+                "label": "Eingebettet (Album)",
+                "file_path": "",
+                "is_embedded": True,
+                "scope": "folder",
+                "read_only": True,
+            })
 
-    # 3) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): auch Bilder des Eltern-Albumordners!
+    for img_p in _list_album_only_dir_cover_images(track_dir):
+        _add_file_cover(img_p, scope="folder", read_only=False)
+
+    # 4) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): offizielle Bilder des Eltern-Albumordners!
     parent_dir = os.path.dirname(track_dir)
     is_disc_sub = _is_disc_subfolder_name(track_dir_name) and bool(parent_dir) and os.path.isdir(parent_dir)
     if is_disc_sub:
-        parent_name = os.path.basename(parent_dir.rstrip("\\/"))
-        for img_p in _sort_cover_images(_list_dir_cover_images(parent_dir), folder_name=parent_name):
-            _add_file_cover(img_p, scope="folder")
+        for img_p in _list_album_only_dir_cover_images(parent_dir):
+            _add_file_cover(img_p, scope="folder", read_only=False)
 
-    # 4) Typische Cover-/Booklet-Unterordner (sleeves, scans, artwork, covers, booklet, inlay)
+    # 5) Typische Cover-/Booklet-Unterordner (sleeves, scans, artwork, covers, booklet, inlay)
     art_sub_names = {"sleeves", "scans", "artwork", "covers", "cover", "booklet", "inlay", "art"}
     search_bases = [track_dir] + ([parent_dir] if is_disc_sub else [])
     for base_d in search_bases:
@@ -2850,13 +2965,13 @@ def api_audio_covers():
             for entry in sorted(os.scandir(base_d), key=lambda e: e.name.lower()):
                 if entry.is_dir() and entry.name.lower() in art_sub_names:
                     for img_p in _list_dir_cover_images(entry.path):
-                        _add_file_cover(img_p, scope="folder")
+                        _add_file_cover(img_p, scope="folder", read_only=False)
                         if len(covers) >= 20:
                             break
         except Exception:
             pass
 
-    return jsonify({"covers": covers, "isolated": False, "tags": audio_tags})
+    return jsonify({"covers": covers, "isolated": False, "manual_count": song_manual_cnt, "max_manual": 3, "tags": audio_tags})
 
 
 def _clean_tv_album_title(name: str) -> str:
@@ -2933,17 +3048,25 @@ def _load_tv_cover_pil_images(audio_path: str, max_covers: int = 6):
         if len(imgs) > prev_len:
             has_song_sidecar = True
 
-    if _should_isolate_song_covers(track_dir, audio_path, song_has_own_cover=bool(imgs), has_song_sidecar=has_song_sidecar):
-        return imgs, ("_".join(sigs) if sigs else "nocover")
+    if len(imgs) < max_covers:
+        alb_emb_data, _, _ = _get_shared_embedded_album_cover(track_dir)
+        if alb_emb_data:
+            try:
+                h = hashlib.md5(alb_emb_data).hexdigest()
+                if h not in seen_hashes:
+                    seen_hashes.add(h)
+                    imgs.append(Image.open(BytesIO(alb_emb_data)).convert("RGB"))
+                    sigs.append("aemb_" + h[:10])
+            except Exception:
+                pass
 
-    for img_p in folder_level_imgs:
+    for img_p in _list_album_only_dir_cover_images(track_dir):
         _try_add_file(img_p)
 
     parent_dir = os.path.dirname(track_dir)
     is_disc_sub = _is_disc_subfolder_name(track_dir_name) and bool(parent_dir) and os.path.isdir(parent_dir)
     if is_disc_sub and len(imgs) < max_covers:
-        parent_name = os.path.basename(parent_dir.rstrip("\\/"))
-        for img_p in _sort_cover_images(_list_dir_cover_images(parent_dir), folder_name=parent_name):
+        for img_p in _list_album_only_dir_cover_images(parent_dir):
             _try_add_file(img_p)
 
     art_sub_names = {"sleeves", "scans", "artwork", "covers", "cover", "booklet", "inlay", "art"}
@@ -8081,62 +8204,22 @@ def api_folder_cover():
     except Exception:
         pass
 
-    # 1) Echte Album-/Ordner-Bilder bevorzugen — einzelne Track-JPGs (z. B. "01. Depeche Mode - Policy of Truth.jpg")
-    #    dürfen NICHT das Album-Cover des ganzen Ordners überschreiben!
+    # Bei Musik-/Audio-Ordnern:
+    # 1) Gemeinsames eingebettetes Album-Cover hat Vorrang (Nr. 1)
+    # 2) Danach nur echte offizielle Album-Cover (KEINE zufälligen Fotos/Screenshots im Ordner!)
+    if audio_files:
+        alb_emb_data, alb_emb_mime, _ = _get_shared_embedded_album_cover(folder)
+        if alb_emb_data:
+            return Response(alb_emb_data, mimetype=alb_emb_mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
+        album_imgs = _list_album_only_dir_cover_images(folder)
+        for img_file in album_imgs:
+            if not file_service.is_cloud_placeholder_or_stream(img_file):
+                mt, _ = mimetypes.guess_type(img_file)
+                return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
+        return ("", 204)
+
+    # Bei reinen Foto-/Bilder-Ordnern (0 Audiodateien): erstes lokales Bild als Ordner-Vorschau behalten
     all_imgs = _list_dir_cover_images(folder)
-    album_imgs = []
-    for img_p in all_imgs:
-        img_stem = os.path.splitext(os.path.basename(img_p))[0]
-        bn_norm = _norm_cover_key(img_stem)
-        is_exact_folder = bool(fn_norm and (bn_norm == fn_norm or bn_norm.startswith(fn_norm + " ") or (len(bn_norm) >= 6 and fn_norm.startswith(bn_norm))))
-        if is_exact_folder:
-            album_imgs.append(img_p)
-            continue
-        is_track_sidecar = any(
-            bn_norm == on
-            or (len(on) >= 5 and bn_norm.startswith(on + " "))
-            or bool(re.fullmatch(re.escape(on) + r" cover \d+", bn_norm))
-            for on in audio_track_norms
-        )
-        has_track_num = bool(audio_files and _extract_leading_track_num(img_stem))
-        is_extra_track_cov = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower()))
-        if not is_track_sidecar and not has_track_num and not is_extra_track_cov:
-            album_imgs.append(img_p)
-
-    if album_imgs:
-        img_file = _sort_cover_images(album_imgs, folder_name=folder_name)[0]
-        if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
-            mt, _ = mimetypes.guess_type(img_file)
-            return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
-
-    # 2) Eingebettetes Mehrheits-Cover der LOKAL vorhandenen Audio-Dateien im Ordner (kein Cloud-Download!):
-    #    Wenn Lied 1 ein eigenes Single-Cover hat, aber Lieder 2-6 alle das echte Album-Cover tragen, gewinnt das Album-Cover!
-    try:
-        emb_counts = {}
-        emb_payloads = {}
-        checked = 0
-        for af in audio_files:
-            if checked >= 6:
-                break
-            if os.path.splitext(af)[1].lower() not in {".mp3", ".flac", ".m4a", ".m4b"}:
-                continue
-            if file_service.is_cloud_placeholder_or_stream(af):
-                continue
-            checked += 1
-            img_data, mime = _extract_embedded_cover_bytes(af)
-            if img_data:
-                h = hashlib.md5(img_data).hexdigest()
-                emb_counts[h] = emb_counts.get(h, 0) + 1
-                if h not in emb_payloads:
-                    emb_payloads[h] = (img_data, mime)
-        if emb_counts:
-            best_h = max(emb_counts.keys(), key=lambda k: emb_counts[k])
-            img_data, mime = emb_payloads[best_h]
-            return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "no-cache"})
-    except Exception:
-        pass
-
-    # 3) Letzter Fallback: erstes lokales Bild im Ordner
     for img_file in all_imgs:
         if not file_service.is_cloud_placeholder_or_stream(img_file):
             mt, _ = mimetypes.guess_type(img_file)

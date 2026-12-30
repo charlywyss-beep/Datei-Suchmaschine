@@ -13202,6 +13202,9 @@ const _dsmCoverSearch = {
   activeArtist: '',
   artistOnly: '',
   dirtyRemoved: false,
+  existingManualCount: 0,
+  maxManual: 3,
+  hasEmbedded: false,
   selectedUrls: [],
   results: [],
 };
@@ -13560,6 +13563,12 @@ function _dsmApplyCoverSearchTarget() {
   _dsmCoverSearch.selectedUrls = [];
   _dsmCoverSearch.results = [];
   _dsmCoverSearch.dirtyRemoved = false;
+  _dsmCoverSearch.existingManualCount = 0;
+  _dsmCoverSearch.maxManual = 3;
+  _dsmCoverSearch.hasEmbedded = false;
+
+  const embChk = document.getElementById('cover-embed-primary');
+  if (embChk) embChk.checked = false;
 
   const folderInfo = _dsmExtractFolderAlbum(path, isDir);
   const activeArtist = isVideo
@@ -13601,8 +13610,8 @@ function _dsmApplyCoverSearchTarget() {
       }
       if (scopeHint) {
         scopeHint.textContent = isDir
-          ? `Gilt für alle Titel ohne eigenes Cover in „${_dsmCoverSearch.folderName}“`
-          : 'Ideal für Various / Sampler – überschreibt nicht das Ordner-Cover';
+          ? `Album-Cover für „${_dsmCoverSearch.folderName}“ (läuft im Player immer zusätzlich im Wechsel mit)`
+          : 'Eigenes Song-Cover (Album-Cover läuft im Player zusätzlich im Wechsel mit)';
       }
     }
   }
@@ -13655,6 +13664,15 @@ async function dsmLoadCurrentCoversStrip() {
       _dsmRenderCoverQuickChips(d.tags);
     }
     const list = (d && Array.isArray(d.covers)) ? d.covers : [];
+    const maxManual = Math.max(1, Number((d && d.max_manual) || 3));
+    const manualCnt = Number.isFinite(Number(d && d.manual_count))
+      ? Number(d.manual_count)
+      : list.filter(c => !c.is_embedded && (isDir || c.scope !== 'folder')).length;
+    _dsmCoverSearch.existingManualCount = Math.max(0, manualCnt);
+    _dsmCoverSearch.maxManual = maxManual;
+    _dsmCoverSearch.hasEmbedded = list.some(c => Boolean(c.is_embedded) && (isDir || c.scope !== 'folder'));
+    _dsmSyncCoverSearchSelectionUi();
+
     if (!list.length) {
       strip.innerHTML = '';
       strip.classList.add('hidden');
@@ -13668,19 +13686,19 @@ async function dsmLoadCurrentCoversStrip() {
         const inheritedHtml = folderCovers.slice(0, 4).map((cov) => {
           const sep = cov.url.includes('?') ? '&' : '?';
           const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
-          const badgeLabel = cov.label || 'Ordner-Cover';
-          return `<div class="dsm-cur-cov-card is-inherited" title="Aktuell vom Ordner übernommen: ${escapeHtml(cov.file_path || badgeLabel)}">
+          const badgeLabel = cov.label || 'Album-Cover';
+          return `<div class="dsm-cur-cov-card is-inherited" title="Aktuell vom Album übernommen: ${escapeHtml(cov.file_path || badgeLabel)}">
             <div class="dsm-cur-cov-thumb">
               <img src="${escapeHtml(imgUrl)}" alt="">
-              <span class="dsm-cur-cov-badge-folder">Ordner</span>
+              <span class="dsm-cur-cov-badge-folder">Album</span>
             </div>
             <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
           </div>`;
         }).join('');
         strip.innerHTML = `
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Noch kein eigenes Song-Cover</span>
-            <span class="text-[10.5px] text-slate-400">Nutzt aktuell das Ordner-Cover – wähle unten ein eigenes Cover für diesen Song</span>
+            <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Noch kein eigenes Song-Cover – nutzt aktuell das Album-Cover</span>
+            <span class="text-[10.5px] text-slate-400">0 / ${maxManual} manuell – wähle unten bis zu ${maxManual} eigene Song-Cover</span>
           </div>
           <div class="flex flex-wrap items-start gap-2.5">${inheritedHtml}</div>
         `;
@@ -13708,12 +13726,27 @@ async function dsmLoadCurrentCoversStrip() {
           <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
         </div>`;
       }).join('');
+      const extraAlbHtml = folderCovers.slice(0, 4).map((cov) => {
+        const sep = cov.url.includes('?') ? '&' : '?';
+        const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
+        const badgeLabel = cov.label || 'Album-Cover';
+        return `<div class="dsm-cur-cov-card is-inherited" title="Läuft im Player zusätzlich im Wechsel mit: ${escapeHtml(cov.file_path || badgeLabel)}">
+          <div class="dsm-cur-cov-thumb">
+            <img src="${escapeHtml(imgUrl)}" alt="">
+            <span class="dsm-cur-cov-badge-folder">Album</span>
+          </div>
+          <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
+        </div>`;
+      }).join('');
+      const songStripHint = folderCovers.length > 0
+        ? '× entfernt Song-Cover · Album-Cover laufen im Player im Wechsel mit'
+        : '× entfernt einzelnes Song-Cover (Album-Cover bleibt unberührt)';
       strip.innerHTML = `
         <div class="flex items-center justify-between gap-2 mb-2">
-          <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Song-Cover (${displayList.length})</span>
-          <span class="text-[10.5px] text-slate-400">× entfernt einzelnes Song-Cover (Ordner-Cover bleibt unberührt)</span>
+          <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Song-Cover (${displayList.length} · ${manualCnt} / ${maxManual} manuell)</span>
+          <span class="text-[10.5px] text-slate-400">${songStripHint}</span>
         </div>
-        <div class="flex flex-wrap items-start gap-2.5">${cardsHtml}</div>
+        <div class="flex flex-wrap items-start gap-2.5">${cardsHtml}${extraAlbHtml}</div>
       `;
       strip.classList.remove('hidden');
       return;
@@ -13724,25 +13757,29 @@ async function dsmLoadCurrentCoversStrip() {
       const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
       const escFp = escapeJs(cov.file_path || '');
       const isEmb = Boolean(cov.is_embedded);
-      const badgeLabel = isEmb ? 'Eingebettet' : (cov.label || `Cover ${idx + 1}`);
-      const tip = isEmb
-        ? 'Eingebettetes Cover aus Audiodatei entfernen'
-        : `Cover-Datei entfernen (Papierkorb): ${cov.file_path || cov.label}`;
-      return `<div class="dsm-cur-cov-card" title="${escapeHtml(cov.file_path || badgeLabel)}">
+      const isRo = Boolean(cov.read_only);
+      const badgeLabel = cov.label || (isEmb ? 'Eingebettet (Album)' : `Cover ${idx + 1}`);
+      const tip = isRo
+        ? 'Gemeinsam eingebettetes Album-Cover aus den Audiodateien (Nr. 1)'
+        : (isEmb
+          ? 'Eingebettetes Cover aus Audiodatei entfernen'
+          : `Album-Cover-Datei entfernen (Papierkorb): ${cov.file_path || cov.label}`);
+      const delBtnHtml = isRo
+        ? `<span class="dsm-cur-cov-badge-folder">Eingebettet</span>`
+        : `<button type="button" class="dsm-cur-cov-del" onclick="dsmRemoveAssignedCover('${escFp}', ${isEmb ? 'true' : 'false'})" title="${escapeHtml(tip)}"><i class="fa-solid fa-xmark"></i></button>`;
+      return `<div class="dsm-cur-cov-card${isRo ? ' is-inherited' : ''}" title="${escapeHtml(cov.file_path || badgeLabel)}">
         <div class="dsm-cur-cov-thumb">
           <img src="${escapeHtml(imgUrl)}" alt="">
           <span class="dsm-cur-cov-idx">${idx + 1}</span>
-          <button type="button" class="dsm-cur-cov-del" onclick="dsmRemoveAssignedCover('${escFp}', ${isEmb ? 'true' : 'false'})" title="${escapeHtml(tip)}">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
+          ${delBtnHtml}
         </div>
         <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
       </div>`;
     }).join('');
     strip.innerHTML = `
       <div class="flex items-center justify-between gap-2 mb-2">
-        <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Album-/Ordner-Cover (${list.length})</span>
-        <span class="text-[10.5px] text-slate-400">× entfernt einzelnes Cover (Dateien landen sicher im Papierkorb)</span>
+        <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Album-Cover (${list.length} · ${manualCnt} / ${maxManual} manuell)</span>
+        <span class="text-[10.5px] text-slate-400">× entfernt einzelnes manuelles Cover (Dateien landen sicher im Papierkorb)</span>
       </div>
       <div class="flex flex-wrap items-start gap-2.5">${cardsHtml}</div>
     `;
@@ -15462,11 +15499,37 @@ function dsmInPageOfflineShowAirplay() {
   }
 }
 
+function _dsmMaxSelectableCovers() {
+  const maxM = Math.max(1, Number(_dsmCoverSearch.maxManual || 3));
+  const usedM = Math.max(0, Number(_dsmCoverSearch.existingManualCount || 0));
+  const embChk = document.getElementById('cover-embed-primary');
+  const embedOn = !_dsmCoverSearch.isDir && !_dsmCoverSearch.isVideo && Boolean(embChk && embChk.checked);
+  if (embedOn) {
+    // Cover #1 ersetzt/schreibt das eingebettete Cover; weitere werden als manuelle Zusatz-Cover gespeichert.
+    return Math.min(maxM, Math.max(1, maxM - usedM + 1));
+  }
+  return Math.max(0, maxM - usedM);
+}
+
 function _dsmSyncCoverSearchSelectionUi() {
+  const maxM = Math.max(1, Number(_dsmCoverSearch.maxManual || 3));
+  const usedM = Math.max(0, Number(_dsmCoverSearch.existingManualCount || 0));
+  const maxSel = _dsmMaxSelectableCovers();
+  if (_dsmCoverSearch.selectedUrls.length > maxSel) {
+    _dsmCoverSearch.selectedUrls.splice(maxSel);
+  }
   const n = _dsmCoverSearch.selectedUrls.length;
   const cnt = document.getElementById('cover-selected-counter');
   const btn = document.getElementById('btn-apply-covers');
-  if (cnt) cnt.textContent = `${n} / 3 gewählt`;
+  if (cnt) {
+    if (maxSel === 0) {
+      cnt.textContent = `${usedM} / ${maxM} manuell belegt (oben per × entfernen)`;
+    } else if (usedM > 0) {
+      cnt.textContent = `${n} / ${maxSel} frei (${usedM}/${maxM} manuell)`;
+    } else {
+      cnt.textContent = `${n} / ${maxSel} gewählt`;
+    }
+  }
   if (btn) {
     if (n > 0) {
       btn.disabled = false;
@@ -15497,8 +15560,13 @@ function dsmToggleCoverCandidate(url) {
   if (idx >= 0) {
     arr.splice(idx, 1);
   } else {
-    if (arr.length >= 3) {
-      showToast('Maximal 3 Cover gleichzeitig wählbar (erst eines abwählen).', 'info');
+    const maxSel = _dsmMaxSelectableCovers();
+    if (maxSel <= 0) {
+      showToast('Bereits 3 manuelle Cover vorhanden – oben erst eines per × entfernen.', 'info');
+      return;
+    }
+    if (arr.length >= maxSel) {
+      showToast(`Noch maximal ${maxSel} manuelle Cover wählbar (erst eines abwählen).`, 'info');
       return;
     }
     arr.push(url);
@@ -15625,10 +15693,39 @@ function _dsmRefreshCoverAfterAssign(path, isDir, d, audioState, silentToast = f
       }
     }
   });
-  document.querySelectorAll('img.dsm-track-thumb').forEach(img => {
-    if ((img.src || '').includes(encodeURIComponent(path))) img.src = freshUrl;
-  });
-  if (!isDir) {
+  if (isDir) {
+    const encFolder = encodeURIComponent(path);
+    const exactFolderMatch = (src) => {
+      const s = String(src || '');
+      const needle = `/api/folder-cover?path=${encFolder}`;
+      const pos = s.indexOf(needle);
+      if (pos < 0) return false;
+      const nextCh = s.charAt(pos + needle.length);
+      return nextCh === '' || nextCh === '&';
+    };
+    document.querySelectorAll('img.dsm-folder-thumb, img.dsm-track-thumb').forEach(img => {
+      if (img.closest('.dsm-audio-thumb-slot')) return;
+      if (exactFolderMatch(img.getAttribute('src') || img.src)) img.src = freshUrl;
+    });
+    const normFolder = String(path || '').replace(/[\\/]+$/, '').toLowerCase();
+    document.querySelectorAll('.dsm-audio-thumb-slot').forEach(slot => {
+      const sp = String(slot.dataset.audioThumbPath || '');
+      const spLow = sp.toLowerCase();
+      if (!sp || !(spLow.startsWith(normFolder + '\\') || spLow.startsWith(normFolder + '/'))) return;
+      const songFreshUrl = `/api/audio-cover?path=${encodeURIComponent(sp)}&_t=${bust}`;
+      const img = slot.querySelector('img.dsm-track-thumb');
+      if (img) {
+        img.src = songFreshUrl;
+      } else {
+        slot.innerHTML = `<img class="dsm-track-thumb" src="${songFreshUrl}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'">`;
+      }
+    });
+    const bannerImg = document.getElementById('dsm-album-banner-img');
+    if (bannerImg) {
+      bannerImg.classList.remove('is-gif');
+      bannerImg.src = freshUrl;
+    }
+  } else {
     document.querySelectorAll('.dsm-audio-thumb-slot').forEach(slot => {
       if (slot.dataset.audioThumbPath === path) {
         const img = slot.querySelector('img.dsm-track-thumb');
@@ -15639,13 +15736,6 @@ function _dsmRefreshCoverAfterAssign(path, isDir, d, audioState, silentToast = f
         }
       }
     });
-  }
-  if (isDir) {
-    const bannerImg = document.getElementById('dsm-album-banner-img');
-    if (bannerImg) {
-      bannerImg.classList.remove('is-gif');
-      bannerImg.src = freshUrl;
-    }
   }
   if (state.previewVisible && state.activePreviewPath === path) {
     if (audioState && audioState.wasPlayingSame) _dsmMusic.autoPlayPending = true;
@@ -15686,7 +15776,7 @@ async function dsmPickLocalCoverFile() {
   }
 
   const embChk = document.getElementById('cover-embed-primary');
-  const embedPrimary = !isDir && (embChk ? Boolean(embChk.checked) : true);
+  const embedPrimary = !isDir && (embChk ? Boolean(embChk.checked) : false);
   const pickBtn = document.getElementById('btn-pick-local-cover');
   const origHtml = pickBtn ? pickBtn.innerHTML : '';
   if (pickBtn) {
@@ -15737,7 +15827,7 @@ async function _dsmUploadCoverBlobs(files) {
   const path = _dsmCoverSearch.targetPath;
   const isDir = _dsmCoverSearch.isDir;
   const embChk = document.getElementById('cover-embed-primary');
-  const embedPrimary = !isDir && (embChk ? Boolean(embChk.checked) : true);
+  const embedPrimary = !isDir && (embChk ? Boolean(embChk.checked) : false);
   const audioState = _dsmPauseAudioBeforeEmbed(path, isDir, embedPrimary);
 
   const fd = new FormData();

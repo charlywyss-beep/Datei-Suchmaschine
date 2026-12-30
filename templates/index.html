@@ -2504,7 +2504,7 @@
         <div class="min-w-0">
           <h3 class="text-sm font-bold text-white flex items-center gap-2">
             <i class="fa-regular fa-image text-blue-500"></i>
-            <span>Cover suchen &amp; zuweisen (bis 3 Stk.)</span>
+            <span>Cover suchen &amp; zuweisen (bis 3 manuell)</span>
           </h3>
           <p id="cover-search-target-label" class="text-[11px] text-slate-400 truncate mt-0.5">—</p>
         </div>
@@ -2553,8 +2553,8 @@
       </div>
       <div class="dsm-cover-modal-ftr shrink-0 px-4 py-2.5 sm:py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <label id="cover-embed-opt-wrap" class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-          <input id="cover-embed-primary" type="checkbox" checked class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
-          <span id="cover-embed-opt-label">Direkt in Song-Datei einbetten (kein Extra-JPG bei 1 Cover)</span>
+          <input id="cover-embed-primary" type="checkbox" onchange="_dsmSyncCoverSearchSelectionUi()" class="rounded border-slate-600 text-blue-600 focus:ring-blue-500">
+          <span id="cover-embed-opt-label">Cover #1 zusätzlich in Song-Datei einbetten (überschreibt eingebettetes Cover)</span>
         </label>
         <div class="flex items-center gap-2 ml-auto">
           <span id="cover-selected-counter" class="text-xs font-semibold text-slate-400 tabular-nums">0 / 3 gewählt</span>
