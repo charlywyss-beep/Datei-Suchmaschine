@@ -3144,26 +3144,36 @@ def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
     except Exception:
         pass
 
-    # Linke Seite: großes 740x740 Full-HD Album-Cover mit weichem Schatten & abgerundeten Ecken
-    cov_size = 740
-    cov_x, cov_y = 140, (H - cov_size) // 2
+    # Linke Seite: Album-Cover VOLLSTÄNDIG (nie beschnitten!) im Spaltenfeld 740 x 900, Seitenverhältnis bleibt erhalten
+    cov_size = 740          # Spaltenbreite (Text rechts startet danach)
+    col_max_h = 900         # max. Höhe (Hochformat-Cover füllen die Bildhöhe)
+    cov_x_col = 140
     radius = 36
+
+    if cover_img is not None:
+        sc = min(cov_size / float(cover_img.width), col_max_h / float(cover_img.height))
+        cw = max(1, int(round(cover_img.width * sc)))
+        ch = max(1, int(round(cover_img.height * sc)))
+    else:
+        cw = ch = cov_size
+    cov_x = cov_x_col + (cov_size - cw) // 2
+    cov_y = (H - ch) // 2
 
     shadow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow_layer)
     sdraw.rounded_rectangle(
-        [cov_x, cov_y + 22, cov_x + cov_size, cov_y + cov_size + 22],
+        [cov_x, cov_y + 22, cov_x + cw, cov_y + ch + 22],
         radius=radius,
         fill=(0, 0, 0, 165),
     )
     shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=34))
     canvas = Image.alpha_composite(canvas, shadow_layer)
 
-    mask = Image.new("L", (cov_size, cov_size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cov_size, cov_size], radius=radius, fill=255)
+    mask = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw, ch], radius=radius, fill=255)
 
     if cover_img is not None:
-        cov_fit = ImageOps.fit(cover_img, (cov_size, cov_size), method=Image.Resampling.LANCZOS).convert("RGBA")
+        cov_fit = cover_img.resize((cw, ch), resample=Image.Resampling.LANCZOS).convert("RGBA")
         cov_fit.putalpha(mask)
         canvas.paste(cov_fit, (cov_x, cov_y), cov_fit)
     else:
@@ -3225,7 +3235,7 @@ def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
         lines[-1] = last
         return lines
 
-    text_x = cov_x + cov_size + 84
+    text_x = cov_x_col + cov_size + 84
     text_max_w = W - text_x - 96
     title_lines = _wrap_text(raw_title, font_title, text_max_w, 3)
     album_lines = _wrap_text(album_text, font_album, text_max_w, 2) if album_text else []
