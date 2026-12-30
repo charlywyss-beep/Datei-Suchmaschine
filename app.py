@@ -2276,6 +2276,155 @@ def _extract_leading_track_num(stem: str) -> str:
     return m.group(1).lstrip("0") or "0" if m else ""
 
 
+_AUDIO_COVER_EXTS = {".mp3", ".m4a", ".m4b", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+
+
+def _extract_filename_artist(stem: str) -> str:
+    """Extrahiert den normalisierten Künstler aus 'Artist - Title' (inkl. optionaler Tracknummer davor)."""
+    import re
+    s = (stem or "").strip()
+    if not s:
+        return ""
+    # Führende Tracknummern entfernen, ohne den Trennstrich zwischen Künstler und Titel zu verlieren
+    s = re.sub(r"^\d{1,3}\s*[.)]\s+", "", s)
+    s = re.sub(r"^\d{1,3}\s*[-–_]\s+(?=.+?\s+[-–]\s+)", "", s)
+    s = re.sub(r"^\d{1,3}\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)", "", s)
+    m = re.match(r"^(.+?)\s+[-–]\s+(.+)$", s)
+    if not m:
+        return ""
+    artist = re.sub(r"\s*\b(?:feat|ft|featuring)\.?\s+.*$", "", m.group(1), flags=re.IGNORECASE)
+    artist = re.sub(r"[_]+", " ", artist)
+    artist = re.sub(r"\s+", " ", artist).strip()
+    if not artist or len(artist) < 2 or artist.isdigit():
+        return ""
+    if re.match(r"^(?:cd|disc|disk|track|titel|side|seite|part|vol)\s*\d*$", artist, flags=re.IGNORECASE):
+        return ""
+    if re.match(r"^(?:v\.?a\.?|various\s*artists?|unknown|misc|sampler|charts?)$", artist, flags=re.IGNORECASE):
+        return ""
+    return _norm_cover_key(artist)
+
+
+def _is_sampler_or_generic_folder(folder_name: str) -> bool:
+    import re
+    fn = (folder_name or "").strip().lower()
+    if not fn:
+        return False
+    if re.match(
+        r"^(?:v\.?a\.?|various|0?\d+[_\-\s]*music|music|musik|onedrive|downloads|desktop|users|billboard|us\s+billboard|dance\s+hits|top\s+\d+|\d+\s+greatest|club\s+sounds|bravo\s+hits|charts|sampler|hits|best\s+of|greatest\s+hits|mix|playlist|party|oldies|80s|90s|2000s|italo\s+disco)\b",
+        fn,
+    ):
+        return True
+    for kw in ("various", "sampler", "greatest hits", "billboard", "club sounds", "bravo hits", "top 100", "top 40"):
+        if kw in fn:
+            return True
+    return False
+
+
+def _is_exact_track_cover_image(img_path: str, track_stem: str) -> bool:
+    import re
+    ts_norm = _norm_cover_key(track_stem)
+    if not ts_norm:
+        return False
+    img_stem = os.path.splitext(os.path.basename(img_path))[0]
+    bn_norm = _norm_cover_key(img_stem)
+    if bn_norm == ts_norm:
+        return True
+    if re.fullmatch(re.escape(ts_norm) + r" cover \d+", bn_norm):
+        return True
+    if len(ts_norm) >= 5 and (bn_norm.startswith(ts_norm + " ") or (len(bn_norm) >= 6 and ts_norm.startswith(bn_norm))):
+        return True
+    return False
+
+
+def _list_album_only_dir_cover_images(folder_path: str) -> list:
+    """Listet nur echte Ordner-/Album-Cover (schließt einzelne Song-Sidecar-JPGs aus)."""
+    import re
+    if not folder_path or not os.path.isdir(folder_path):
+        return []
+    folder_name = os.path.basename(folder_path.rstrip("\\/"))
+    fn_norm = _norm_cover_key(folder_name)
+    audio_files = []
+    audio_track_norms = []
+    try:
+        for e in os.scandir(folder_path):
+            if e.is_file() and os.path.splitext(e.name)[1].lower() in _AUDIO_COVER_EXTS:
+                audio_files.append(e.path)
+                st_norm = _norm_cover_key(os.path.splitext(e.name)[0])
+                if st_norm:
+                    audio_track_norms.append(st_norm)
+    except Exception:
+        pass
+
+    all_imgs = _list_dir_cover_images(folder_path)
+    album_imgs = []
+    for img_p in all_imgs:
+        img_stem = os.path.splitext(os.path.basename(img_p))[0]
+        bn_norm = _norm_cover_key(img_stem)
+        is_exact_folder = bool(
+            fn_norm and (
+                bn_norm == fn_norm
+                or bn_norm.startswith(fn_norm + " ")
+                or (len(bn_norm) >= 6 and fn_norm.startswith(bn_norm))
+            )
+        )
+        if is_exact_folder:
+            album_imgs.append(img_p)
+            continue
+        is_track_sidecar = any(
+            bn_norm == on
+            or (len(on) >= 5 and bn_norm.startswith(on + " "))
+            or bool(re.fullmatch(re.escape(on) + r" cover \d+", bn_norm))
+            for on in audio_track_norms
+        )
+        has_track_num = bool(audio_files and _extract_leading_track_num(img_stem))
+        is_extra_track_cov = bool(re.search(r"\s*-\s*cover\s+\d+$", img_stem.strip().lower()))
+        if not is_track_sidecar and not has_track_num and not is_extra_track_cov:
+            album_imgs.append(img_p)
+    return _sort_cover_images(album_imgs, folder_name=folder_name)
+
+
+def _should_isolate_song_covers(track_dir: str, track_path: str, song_has_own_cover: bool, has_song_sidecar: bool = False) -> bool:
+    """Prüft, ob ein Song mit eigenem Cover isoliert bleiben muss (kein Zumischen von Ordner-/Album-Covern)."""
+    if not song_has_own_cover:
+        return False
+    if has_song_sidecar:
+        return True
+    folder_name = os.path.basename(track_dir.rstrip("\\/"))
+    eff_folder_name = folder_name
+    if _is_disc_subfolder_name(folder_name):
+        parent_dir = os.path.dirname(track_dir)
+        if parent_dir:
+            eff_folder_name = os.path.basename(parent_dir.rstrip("\\/")) or folder_name
+    if _is_sampler_or_generic_folder(eff_folder_name):
+        return True
+    stem = os.path.splitext(os.path.basename(track_path))[0]
+    song_artist = _extract_filename_artist(stem)
+    folder_artist = _extract_filename_artist(eff_folder_name)
+    if song_artist and folder_artist and song_artist != folder_artist and (song_artist not in folder_artist) and (folder_artist not in song_artist):
+        return True
+    distinct_artists = set()
+    if song_artist:
+        distinct_artists.add(song_artist)
+    try:
+        checked = 0
+        for e in os.scandir(track_dir):
+            if not e.is_file():
+                continue
+            if os.path.splitext(e.name)[1].lower() not in _AUDIO_COVER_EXTS:
+                continue
+            checked += 1
+            a = _extract_filename_artist(os.path.splitext(e.name)[0])
+            if a:
+                distinct_artists.add(a)
+                if len(distinct_artists) >= 2:
+                    return True
+            if checked >= 40:
+                break
+    except Exception:
+        pass
+    return False
+
+
 def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: str) -> list:
     """Filtert in Sampler-/Hits-Ordnern fremde Song-/Künstler-JPGs heraus, behält aber Track-eigene & Album-Cover."""
     import re
@@ -2287,7 +2436,7 @@ def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: s
     fn_norm = _norm_cover_key(track_dir_name)
     cur_tnum = _extract_leading_track_num(stem)
 
-    audio_exts = {".mp3", ".m4a", ".flac", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+    audio_exts = _AUDIO_COVER_EXTS
     other_track_norms = []
     other_artists = set()
     cur_artist = _norm_cover_key(stem.split(" - ", 1)[0]) if " - " in stem else ""
@@ -2319,13 +2468,7 @@ def _filter_dir_cover_images_for_track(imgs: list, track_dir: str, track_path: s
         img_tnum = _extract_leading_track_num(img_stem)
 
         # 1) Exaktes oder Sidecar-Cover genau DIESES Tracks -> immer behalten!
-        is_this_track = bool(
-            ts_norm and len(ts_norm) >= 5 and (
-                bn_norm == ts_norm
-                or bn_norm.startswith(ts_norm + " ")
-                or (len(bn_norm) >= 6 and ts_norm.startswith(bn_norm))
-            )
-        )
+        is_this_track = _is_exact_track_cover_image(img_p, stem)
         if is_this_track:
             filtered.append(img_p)
             continue
@@ -2494,7 +2637,7 @@ def api_audio_covers():
         except Exception:
             return fp.lower()
 
-    def _add_file_cover(fp: str):
+    def _add_file_cover(fp: str, scope: str = "folder"):
         if len(covers) >= 20:
             return
         if file_service.is_cloud_placeholder_or_stream(fp):
@@ -2513,12 +2656,13 @@ def api_audio_covers():
             "label": label,
             "file_path": fp,
             "is_embedded": False,
+            "scope": scope,
         })
 
     if os.path.isdir(path):
-        for img_p in _list_dir_cover_images(path):
-            _add_file_cover(img_p)
-        return jsonify({"covers": covers})
+        for img_p in _list_album_only_dir_cover_images(path):
+            _add_file_cover(img_p, scope="folder")
+        return jsonify({"covers": covers, "isolated": False})
 
     # 1) Eingebettetes Cover aus MP3/FLAC/M4A (nur bei lokal vorhandenen Dateien — kein Cloud-Download!)
     if not file_service.is_cloud_placeholder_or_stream(path):
@@ -2531,16 +2675,37 @@ def api_audio_covers():
                     "label": "Eingebettet in Datei",
                     "file_path": "",
                     "is_embedded": True,
+                    "scope": "song",
                 })
         except Exception:
             pass
 
     track_dir = os.path.dirname(path)
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
+    stem = os.path.splitext(os.path.basename(path))[0]
 
-    # 2) Bilder direkt im Ordner des Titels (fremde Song-/Künstler-Cover strikt ausfiltern!)
-    for img_p in _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, path):
-        _add_file_cover(img_p)
+    # 2) Bilder direkt im Ordner des Titels: zuerst exakte Song-Sidecars, dann ggf. Ordner-/Album-Cover
+    filtered_dir_imgs = _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, path)
+    song_sidecar_imgs = []
+    folder_level_imgs = []
+    for img_p in filtered_dir_imgs:
+        if _is_exact_track_cover_image(img_p, stem):
+            song_sidecar_imgs.append(img_p)
+        else:
+            folder_level_imgs.append(img_p)
+
+    has_song_sidecar = False
+    for img_p in song_sidecar_imgs:
+        prev_len = len(covers)
+        _add_file_cover(img_p, scope="song")
+        if len(covers) > prev_len:
+            has_song_sidecar = True
+
+    if _should_isolate_song_covers(track_dir, path, song_has_own_cover=bool(covers), has_song_sidecar=has_song_sidecar):
+        return jsonify({"covers": covers, "isolated": True})
+
+    for img_p in folder_level_imgs:
+        _add_file_cover(img_p, scope="folder")
 
     # 3) Falls CD-/Disc-Unterordner (z. B. Prince\cd 1 - One Nite Alone): auch Bilder des Eltern-Albumordners!
     parent_dir = os.path.dirname(track_dir)
@@ -2548,7 +2713,7 @@ def api_audio_covers():
     if is_disc_sub:
         parent_name = os.path.basename(parent_dir.rstrip("\\/"))
         for img_p in _sort_cover_images(_list_dir_cover_images(parent_dir), folder_name=parent_name):
-            _add_file_cover(img_p)
+            _add_file_cover(img_p, scope="folder")
 
     # 4) Typische Cover-/Booklet-Unterordner (sleeves, scans, artwork, covers, booklet, inlay)
     art_sub_names = {"sleeves", "scans", "artwork", "covers", "cover", "booklet", "inlay", "art"}
@@ -2560,13 +2725,13 @@ def api_audio_covers():
             for entry in sorted(os.scandir(base_d), key=lambda e: e.name.lower()):
                 if entry.is_dir() and entry.name.lower() in art_sub_names:
                     for img_p in _list_dir_cover_images(entry.path):
-                        _add_file_cover(img_p)
+                        _add_file_cover(img_p, scope="folder")
                         if len(covers) >= 20:
                             break
         except Exception:
             pass
 
-    return jsonify({"covers": covers})
+    return jsonify({"covers": covers, "isolated": False})
 
 
 def _clean_tv_album_title(name: str) -> str:
@@ -2626,7 +2791,27 @@ def _load_tv_cover_pil_images(audio_path: str, max_covers: int = 6):
 
     track_dir = os.path.dirname(audio_path)
     track_dir_name = os.path.basename(track_dir.rstrip("\\/"))
-    for img_p in _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, audio_path):
+    stem = os.path.splitext(os.path.basename(audio_path))[0]
+    filtered_dir_imgs = _filter_dir_cover_images_for_track(_list_dir_cover_images(track_dir), track_dir, audio_path)
+    song_sidecar_imgs = []
+    folder_level_imgs = []
+    for img_p in filtered_dir_imgs:
+        if _is_exact_track_cover_image(img_p, stem):
+            song_sidecar_imgs.append(img_p)
+        else:
+            folder_level_imgs.append(img_p)
+
+    has_song_sidecar = False
+    for img_p in song_sidecar_imgs:
+        prev_len = len(imgs)
+        _try_add_file(img_p)
+        if len(imgs) > prev_len:
+            has_song_sidecar = True
+
+    if _should_isolate_song_covers(track_dir, audio_path, song_has_own_cover=bool(imgs), has_song_sidecar=has_song_sidecar):
+        return imgs, ("_".join(sigs) if sigs else "nocover")
+
+    for img_p in folder_level_imgs:
         _try_add_file(img_p)
 
     parent_dir = os.path.dirname(track_dir)
@@ -6550,11 +6735,29 @@ def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:
     return False
 
 
-def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool = True) -> dict:
-    """Speichert 1-3 neue Cover-Bilder zusätzlich im Ziel-Ordner, OHNE bestehende Cover zu überschreiben."""
+def _load_cover_pil_image(kind: str, payload):
+    """Lädt eine Cover-Quelle ('url', 'file' oder 'bytes') als RGB-PIL-Image."""
+    import urllib.request
+    from io import BytesIO
+    from PIL import Image
+
+    if kind == "url":
+        req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
+        raw = urllib.request.urlopen(req, timeout=10).read()
+        return Image.open(BytesIO(raw)).convert("RGB")
+    if kind == "file":
+        with Image.open(payload) as raw_im:
+            return raw_im.convert("RGB")
+    if kind == "bytes":
+        return Image.open(BytesIO(payload)).convert("RGB")
+    raise ValueError(f"Unbekannte Cover-Quelle: {kind}")
+
+
+def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool = True, song_only: bool = False) -> dict:
+    """Speichert 1-3 neue Cover-Bilder für Ordner oder einzelnen Song (bei Song-Modus ohne unnötige Ordner-JPGs)."""
     import hashlib
     import re
-    import urllib.request
+    import tempfile
     from io import BytesIO
     from PIL import Image
 
@@ -6563,15 +6766,71 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
     base_name = os.path.basename(path.rstrip("\\/")) if is_dir else os.path.splitext(os.path.basename(path))[0].strip()
     safe_base = re.sub(r'[<>:"/\\|?*]+', "_", base_name).strip(" .") or "Cover"
 
-    def _next_free_cover_path() -> str:
-        first = os.path.join(target_dir, f"{safe_base}.jpg")
-        if not os.path.exists(first):
-            return first
-        for n in range(2, 50):
+    def _next_free_cover_path(start_at: int = 1) -> str:
+        if start_at <= 1:
+            first = os.path.join(target_dir, f"{safe_base}.jpg")
+            if not os.path.exists(first):
+                return first
+            start_at = 2
+        for n in range(max(2, start_at), 50):
             cand = os.path.join(target_dir, f"{safe_base} - Cover {n}.jpg")
             if not os.path.exists(cand):
                 return cand
         return os.path.join(target_dir, f"{safe_base} - Cover {int(time.time())}.jpg")
+
+    if not is_dir and song_only:
+        ext = os.path.splitext(path)[1].lower()
+        can_embed = bool(
+            embed_primary
+            and ext in {".mp3", ".m4a", ".mp4", ".m4b"}
+            and not file_service.is_cloud_placeholder_or_stream(path)
+        )
+        saved_files = []
+        embedded = False
+        for idx, src in enumerate(sources[:3], start=1):
+            try:
+                kind, payload = src
+                if kind not in ("url", "file", "bytes"):
+                    continue
+                im = _load_cover_pil_image(kind, payload)
+                if idx == 1 and can_embed:
+                    tmp_jpg = os.path.join(target_dir, f".dsm_cov_embed_{os.getpid()}_{int(time.time() * 1000)}.jpg")
+                    try:
+                        im.save(tmp_jpg, format="JPEG", quality=93)
+                    except Exception:
+                        fd, tmp_jpg = tempfile.mkstemp(prefix="dsm_cov_", suffix=".jpg")
+                        os.close(fd)
+                        im.save(tmp_jpg, format="JPEG", quality=93)
+                    try:
+                        embedded = _embed_cover_into_audio_file(path, tmp_jpg)
+                        if not embedded:
+                            out_path = _next_free_cover_path(start_at=1)
+                            im.save(out_path, format="JPEG", quality=93)
+                            saved_files.append(out_path)
+                    finally:
+                        try:
+                            if os.path.isfile(tmp_jpg):
+                                os.remove(tmp_jpg)
+                        except Exception:
+                            pass
+                else:
+                    out_path = _next_free_cover_path(start_at=(2 if idx >= 2 and embedded else 1))
+                    im.save(out_path, format="JPEG", quality=93)
+                    saved_files.append(out_path)
+            except Exception as e:
+                if idx == 1:
+                    return {"ok": False, "error": f"Cover konnte nicht verarbeitet werden: {e}"}
+
+        applied_count = (1 if embedded else 0) + len(saved_files)
+        if applied_count == 0:
+            return {"ok": False, "error": "Keine gültige Bilddatei ausgewählt"}
+        return {
+            "ok": True,
+            "count": applied_count,
+            "saved_files": saved_files,
+            "embedded": embedded,
+            "song_only": True,
+        }
 
     def _existing_dir_hashes() -> set:
         hs = set()
@@ -6601,9 +6860,7 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
         try:
             kind, payload = src
             if kind == "url":
-                req = urllib.request.Request(payload, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
-                raw = urllib.request.urlopen(req, timeout=10).read()
-                im = Image.open(BytesIO(raw)).convert("RGB")
+                im = _load_cover_pil_image(kind, payload)
                 out_path = _next_free_cover_path()
                 im.save(out_path, format="JPEG", quality=93)
             elif kind == "file":
@@ -6613,11 +6870,10 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
                     out_path = payload
                 else:
                     out_path = _next_free_cover_path()
-                    with Image.open(payload) as raw_im:
-                        im = raw_im.convert("RGB")
-                        im.save(out_path, format="JPEG", quality=93)
+                    im = _load_cover_pil_image(kind, payload)
+                    im.save(out_path, format="JPEG", quality=93)
             elif kind == "bytes":
-                im = Image.open(BytesIO(payload)).convert("RGB")
+                im = _load_cover_pil_image(kind, payload)
                 out_path = _next_free_cover_path()
                 im.save(out_path, format="JPEG", quality=93)
             else:
@@ -6653,6 +6909,7 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
         "count": len(saved_files),
         "saved_files": saved_files,
         "embedded": embedded,
+        "song_only": False,
     }
 
 
@@ -6668,7 +6925,8 @@ def api_cover_assign():
     if not urls:
         return jsonify({"ok": False, "error": "Mindestens ein Cover auswählen"}), 400
 
-    res = _save_cover_images_for_target(path, [("url", u) for u in urls], embed_primary=embed_primary)
+    song_only = bool(data.get("song_only", not os.path.isdir(path)))
+    res = _save_cover_images_for_target(path, [("url", u) for u in urls], embed_primary=embed_primary, song_only=song_only)
     return jsonify(res), (200 if res.get("ok") else 502)
 
 
@@ -6682,6 +6940,7 @@ def api_cover_pick_local():
     if not path or not os.path.exists(path):
         return jsonify({"ok": False, "error": "Zielpfad nicht gefunden"}), 404
 
+    song_only = bool(data.get("song_only", not os.path.isdir(path)))
     target_dir = path if os.path.isdir(path) else os.path.dirname(path)
     picked = []
     webview_opened = False
@@ -6717,7 +6976,7 @@ def api_cover_pick_local():
     if not picked:
         return jsonify({"ok": True, "cancelled": True, "count": 0})
 
-    res = _save_cover_images_for_target(path, [("file", p) for p in picked[:3]], embed_primary=embed_primary)
+    res = _save_cover_images_for_target(path, [("file", p) for p in picked[:3]], embed_primary=embed_primary, song_only=song_only)
     res["cancelled"] = False
     return jsonify(res), (200 if res.get("ok") else 400)
 
@@ -6798,6 +7057,7 @@ def api_cover_assign_upload():
     if not path or not os.path.exists(path):
         return jsonify({"ok": False, "error": "Zielpfad nicht gefunden"}), 404
 
+    song_only = (request.form.get("song_only") or ("0" if os.path.isdir(path) else "1")).lower() in ("1", "true", "yes")
     files = request.files.getlist("files")[:3]
     sources = []
     for f in files:
@@ -6807,7 +7067,7 @@ def api_cover_assign_upload():
     if not sources:
         return jsonify({"ok": False, "error": "Keine Bilddatei empfangen"}), 400
 
-    res = _save_cover_images_for_target(path, sources, embed_primary=embed_primary)
+    res = _save_cover_images_for_target(path, sources, embed_primary=embed_primary, song_only=song_only)
     return jsonify(res), (200 if res.get("ok") else 400)
 
 
@@ -7635,7 +7895,7 @@ def api_folder_cover():
 
     folder_name = os.path.basename(folder.rstrip("\\/"))
     fn_norm = _norm_cover_key(folder_name)
-    audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".aac", ".ogg", ".wma", ".opus"}
+    audio_exts = _AUDIO_COVER_EXTS
     audio_files = []
     audio_track_norms = []
     try:
@@ -7643,7 +7903,7 @@ def api_folder_cover():
             if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts:
                 audio_files.append(e.path)
                 st_norm = _norm_cover_key(os.path.splitext(e.name)[0])
-                if len(st_norm) >= 5:
+                if st_norm:
                     audio_track_norms.append(st_norm)
         audio_files.sort(key=lambda p: os.path.basename(p).lower())
     except Exception:
@@ -7661,7 +7921,9 @@ def api_folder_cover():
             album_imgs.append(img_p)
             continue
         is_track_sidecar = any(
-            bn_norm == on or bn_norm.startswith(on + " ")
+            bn_norm == on
+            or (len(on) >= 5 and bn_norm.startswith(on + " "))
+            or bool(re.fullmatch(re.escape(on) + r" cover \d+", bn_norm))
             for on in audio_track_norms
         )
         has_track_num = bool(audio_files and _extract_leading_track_num(img_stem))
@@ -7684,7 +7946,7 @@ def api_folder_cover():
         for af in audio_files:
             if checked >= 6:
                 break
-            if os.path.splitext(af)[1].lower() not in {".mp3", ".flac", ".m4a"}:
+            if os.path.splitext(af)[1].lower() not in {".mp3", ".flac", ".m4a", ".m4b"}:
                 continue
             if file_service.is_cloud_placeholder_or_stream(af):
                 continue

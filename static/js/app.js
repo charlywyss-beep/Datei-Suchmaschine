@@ -2753,7 +2753,7 @@ const DEFAULT_COLUMN_WIDTHS = {
   target_sub: 165,
   modified: 132,
   folder: 270,
-  actions: 172
+  actions: 184
 };
 
 const COLUMN_META = {
@@ -3011,11 +3011,11 @@ function renderTableHeader(displayList) {
   const fixedMinMap = isCompactMobile
     ? { ext: 52, size: 72, modified: 90, actions: 70, dup_status: 76 }
     : (remoteClient
-        ? { ext: 66, size: 78, modified: 92, actions: 86, dup_status: 84 }
-        : { ext: 66, size: 80, modified: 108, actions: 138, dup_status: 88 });
+        ? { ext: 66, size: 78, modified: 92, actions: 104, dup_status: 84 }
+        : { ext: 66, size: 80, modified: 108, actions: 168, dup_status: 88 });
   const tightFloorMap = remoteClient
-    ? { ext: 60, size: 72, modified: 82, actions: 76, dup_status: 74 }
-    : { ext: 60, size: 72, modified: 86, actions: 112, dup_status: 74 };
+    ? { ext: 60, size: 72, modified: 82, actions: 94, dup_status: 74 }
+    : { ext: 60, size: 72, modified: 86, actions: 156, dup_status: 74 };
   const flexCols = new Set(['name', 'folder', 'category_label', 'target_sub']);
   const nameMinFloor = isCompactMobile
     ? 120
@@ -3326,7 +3326,7 @@ function _renderFileCellByKey(key, file, ctx) {
           leadingVisual = `<i class="fa-solid fa-folder text-amber-400 text-base"></i>`;
         }
       } else if (_dsmIsAudioFile(file) && !file.is_cloud_placeholder) {
-        leadingVisual = `<img class="dsm-track-thumb" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'">`;
+        leadingVisual = `<span class="dsm-audio-thumb-slot inline-flex shrink-0" data-audio-thumb-path="${escapeHtml(file.path)}"><img class="dsm-track-thumb" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'"></span>`;
       } else if (_dsmIsEpubFile(file) && !file.is_cloud_placeholder) {
         leadingVisual = `<img class="dsm-book-thumb" src="${_dsmCoverUrl('api/epub-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-book-open text-amber-500 text-base\\'></i>'">`;
       }
@@ -3416,6 +3416,9 @@ function _renderFileCellByKey(key, file, ctx) {
       const favDirBtnHtml = file.is_dir
         ? `<button data-quick-fav-path="${escapeHtml(file.path)}" onclick="dsmToggleQuickFolderFavorite('${escPath}', '${escapeJs(file.name || '')}', this)" class="p-1.5 rounded-lg ${isQuickFavDir ? 'text-amber-400 hover:bg-amber-500/20' : 'text-slate-400 hover:text-amber-400 hover:bg-amber-500/15'} transition" title="${isQuickFavDir ? 'Aus Schnellauswahl-Favoriten entfernen' : 'Als Favorit in die Schnellauswahl oben eintragen'}"><i class="${isQuickFavDir ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i></button>`
         : '';
+      const songCoverBtnHtml = (!file.is_dir && _dsmIsAudioFile(file))
+        ? `<button onclick="dsmOpenCoverSearchModal('${escPath}', false, '${escapeJs(file.name)}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Cover für diesen einzelnen Song suchen &amp; zuweisen"><i class="fa-regular fa-image text-xs"></i></button>`
+        : '';
       if (remote) {
         const dlBtn = !file.is_dir
           ? `<button onclick="downloadFileOnDevice('${escPath}')" class="p-1.5 rounded-lg text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/20 transition" title="Auf dieses Gerät herunterladen"><i class="fa-solid fa-download text-xs"></i></button>`
@@ -3427,6 +3430,7 @@ function _renderFileCellByKey(key, file, ctx) {
           <td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
             <div class="flex items-center justify-end gap-0.5">
               ${favDirBtnHtml}
+              ${songCoverBtnHtml}
               ${dlBtn}
               ${folderInAppBtn}
             </div>
@@ -3440,11 +3444,12 @@ function _renderFileCellByKey(key, file, ctx) {
         ? `<button onclick="dsmOpenTypeFolderInApp('${escPath}')" class="p-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20 transition" title="Ordner in Suchmaschine öffnen (enthaltene Dateien anzeigen)"><i class="fa-solid fa-arrow-right-to-bracket text-xs"></i></button>`
         : '';
       return `
-        <td class="py-1.5 px-2.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
+        <td class="py-1.5 px-1.5 text-right action-cell whitespace-nowrap" onclick="event.stopPropagation()">
           <div class="flex items-center justify-end gap-0.5">
             ${favDirBtnHtml}
             ${openDocBtn}
             ${openInAppBtn}
+            ${songCoverBtnHtml}
             <button onclick="openTargetFolderModal(['${escPath}'])" class="p-1.5 rounded-lg text-sky-400 hover:text-sky-300 hover:bg-sky-500/20 transition" title="Speicher-Ordner wählen &amp; kopieren/verschieben">
               <i class="fa-solid fa-folder-plus text-xs"></i>
             </button>
@@ -7056,7 +7061,14 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
   }
 
   const coverSearchBtn = document.getElementById('btn-preview-cover-search');
-  if (coverSearchBtn) coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
+  if (coverSearchBtn) {
+    coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
+    const lblEl = document.getElementById('btn-preview-cover-search-label');
+    if (lblEl) lblEl.textContent = isAudNow ? 'Song-Cover' : 'Album-Cover';
+    coverSearchBtn.title = isAudNow
+      ? 'Cover nur für diesen Song (oder ganzen Ordner) suchen & zuweisen'
+      : 'Album-Cover für diesen Ordner suchen & zuweisen';
+  }
 
   if (!isImgNow && typeof dsmStopImageSlideshow === 'function') dsmStopImageSlideshow();
   if (!isImgNow && !isDirNow && typeof dsmStopPhotoCast === 'function') dsmStopPhotoCast(true);
@@ -9810,6 +9822,16 @@ function dsmOpenRowActionSheet(rowKey) {
           iconColor: '#ffffff',
           run: () => dsmPlaySingleAudioFile(file.path)
         });
+        if (typeof dsmOpenCoverSearchModal === 'function') {
+          actions.push({
+            label: 'Song-Cover ändern',
+            icon: 'fa-regular fa-image',
+            variant: '',
+            iconBg: 'rgba(99,102,241,0.16)',
+            iconColor: '#6366f1',
+            run: () => dsmOpenCoverSearchModal(file.path, false, file.name || '')
+          });
+        }
       } else {
         actions.push({
           label: 'Vorschau öffnen',
@@ -12337,13 +12359,19 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   _dsmMusic.coverIdx = 0;
 
   // Alle verfügbaren Cover prüfen (eingebettet + Ordner-JPGs + Front/Back/Booklet/Sleeves) -> automatischer Wechsel bei >= 2 Covern!
-  fetch('/api/audio-covers?path=' + encodeURIComponent(path))
+  const covBust = _dsmCoverBust || Date.now();
+  fetch('/api/audio-covers?path=' + encodeURIComponent(path) + '&_t=' + covBust)
     .then(r => (r && r.ok ? r.json() : { covers: [] }))
     .then(d => {
       if (reqSeq !== _previewLoadSeq) return;
       const slot = document.getElementById('dsm-mp-cover-slot');
       if (!slot) return;
-      const covers = (d && Array.isArray(d.covers)) ? d.covers : [];
+      const rawCovers = (d && Array.isArray(d.covers)) ? d.covers : [];
+      const covers = rawCovers.map(c => {
+        if (!c || !c.url || String(c.url).startsWith('data:')) return c;
+        const sep = c.url.includes('?') ? '&' : '?';
+        return { ...c, url: `${c.url}${sep}_cb=${covBust}` };
+      });
       _dsmMusic.covers = covers;
       _dsmMusic.coverIdx = 0;
       const rotBtn = document.getElementById('dsm-mp-cover-rot');
@@ -12746,7 +12774,12 @@ const _dsmCoverSearch = {
   isDir: false,
   isVideo: false,
   targetName: '',
+  songPath: '',
+  songName: '',
+  folderPath: '',
+  folderName: '',
   folderArtist: '',
+  activeArtist: '',
   artistOnly: '',
   dirtyRemoved: false,
   selectedUrls: [],
@@ -12760,6 +12793,31 @@ function _dsmLooksLikeVideoMedia(rawName, fullPath = '') {
   if (/(?:^|[._\s\-])(?:s\d{1,2}e\d{1,2}|s\d{1,2}(?=$|[._\s\-])|staffel\s*\d+|720p|1080p|2160p|bluray|bdrip|webrip|german\.dl|dubbed|x264|h264|x265|hevc)/i.test(n)) return true;
   if (/\\(?:serien|series|filme|movies|video|videos|plex)\\/i.test(p)) return true;
   return false;
+}
+
+function _dsmExtractSongArtist(rawName) {
+  let s = String(rawName || '').replace(/\.[^.]+$/, '').trim();
+  if (!s) return '';
+  s = s.replace(/^\d{1,3}\s*[.)]\s+/, '');
+  s = s.replace(/^\d{1,3}\s*[-–_]\s+(?=.+?\s+[-–]\s+)/, '');
+  s = s.replace(/^\d{1,3}\s+(?=[A-Za-zÄÖÜäöüß].+?\s+[-–]\s+)/, '');
+  const m = s.match(/^(.+?)\s+[-–]\s+(.+)$/);
+  if (!m) return '';
+  let artist = m[1]
+    .replace(/\s*\b(?:feat|ft|featuring)\.?\s+.*$/i, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!artist || artist.length < 2 || /^\d+$/.test(artist)) return '';
+  if (/^(?:cd|disc|disk|track|titel|side|seite|part|vol)\s*\d*$/i.test(artist)) return '';
+  if (/^(?:v\.?a\.?|various\s*artists?|unknown|misc|sampler|charts?)$/i.test(artist)) return '';
+  return artist;
+}
+
+function _dsmIsGenericCoverFolderName(folderName) {
+  const fn = String(folderName || '').trim();
+  if (!fn || /^[A-Za-z]:\\?$/.test(fn)) return true;
+  return /^(?:users|onedrive|onedrive\s+privat|icloud\s*drive|0?\d+[_\-\s]*music|music|musik|downloads|desktop|dokumente|documents)$/i.test(fn);
 }
 
 function _dsmExtractFolderArtist(fullPath, isDir = false) {
@@ -12811,9 +12869,12 @@ function _dsmBuildSmartCoverQuery(rawName, isDir = false, fullPath = '') {
   s = s.replace(/\s+/g, ' ').trim();
   const base = s || String(rawName || '').replace(/\.[^.]+$/, '');
   if (!isDir && fullPath) {
-    const artist = _dsmExtractFolderArtist(fullPath, false);
-    if (artist && !base.toLowerCase().includes(artist.toLowerCase())) {
-      return `${artist} ${base}`.trim();
+    const songArtist = _dsmExtractSongArtist(rawName);
+    if (!songArtist) {
+      const artist = _dsmExtractFolderArtist(fullPath, false);
+      if (artist && !base.toLowerCase().includes(artist.toLowerCase())) {
+        return `${artist} ${base}`.trim();
+      }
     }
   }
   return base;
@@ -12852,7 +12913,7 @@ function dsmShowTileContextMenu(ev, file, isFolder, isAudio) {
   menu.innerHTML = `
     <button type="button" class="dsm-ctx-item is-primary" onclick="dsmCloseTileContextMenu(); dsmOpenCoverSearchModal('${escP}', ${isFolder ? 'true' : 'false'}, '${escName}')">
       <i class="fa-regular fa-image text-blue-500"></i>
-      <span>Cover suchen &amp; zuweisen (bis 3 Stk.)</span>
+      <span>Cover suchen &amp; zuweisen<br>(bis 3 Stk.)</span>
     </button>
     <button type="button" class="dsm-ctx-item" onclick="dsmCloseTileContextMenu(); dsmPickLocalCoverDirect('${escP}', ${isFolder ? 'true' : 'false'}, '${escName}')">
       <i class="fa-solid fa-file-image text-emerald-500"></i>
@@ -12893,37 +12954,132 @@ function dsmOpenCoverSearchForActive() {
   dsmOpenCoverSearchModal(path, isDir, name);
 }
 
-function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
-  _dsmCoverSearch.targetPath = path;
-  _dsmCoverSearch.isDir = Boolean(isDir);
-  _dsmCoverSearch.targetName = rawName || path.split('\\').pop() || path;
-  _dsmCoverSearch.isVideo = _dsmLooksLikeVideoMedia(_dsmCoverSearch.targetName, path);
-  _dsmCoverSearch.folderArtist = _dsmCoverSearch.isVideo ? '' : _dsmExtractFolderArtist(path, _dsmCoverSearch.isDir);
-  _dsmCoverSearch.artistOnly = '';
-  _dsmCoverSearch.dirtyRemoved = false;
-  _dsmCoverSearch.selectedUrls = [];
-  _dsmCoverSearch.results = [];
+function _dsmResolveCoverPair(path, isDir, rawName) {
+  const norm = String(path || '').replace(/\//g, '\\').replace(/\\+$/, '');
+  const baseName = rawName || norm.split('\\').pop() || norm;
+  const isVideo = _dsmLooksLikeVideoMedia(baseName, norm);
+  if (isVideo) {
+    return {
+      isVideo: true,
+      songPath: isDir ? '' : norm,
+      songName: isDir ? '' : baseName,
+      folderPath: isDir ? norm : '',
+      folderName: isDir ? baseName : '',
+    };
+  }
+  if (!isDir) {
+    const lastSep = norm.lastIndexOf('\\');
+    const parentDir = lastSep > 2 ? norm.slice(0, lastSep) : '';
+    const parentName = parentDir ? (parentDir.split('\\').pop() || '') : '';
+    const validFolder = Boolean(parentDir && !_dsmIsGenericCoverFolderName(parentName));
+    return {
+      isVideo: false,
+      songPath: norm,
+      songName: baseName,
+      folderPath: validFolder ? parentDir : '',
+      folderName: validFolder ? parentName : '',
+    };
+  }
+  // Ordner geöffnet: prüfen, ob gerade ein Song aus diesem Ordner aktiv ist (oder genau 1 Audio-Titel darin liegt)
+  const dirLow = norm.toLowerCase();
+  const _dirOfPath = (p) => {
+    const np = String(p || '').replace(/\//g, '\\').replace(/\\+$/, '');
+    const i = np.lastIndexOf('\\');
+    return i > 2 ? np.slice(0, i).toLowerCase() : '';
+  };
+  let songPath = '';
+  let songName = '';
+  const candidates = [state.activePreviewPath, _dsmMusic && _dsmMusic.currentPath].filter(Boolean);
+  for (const cand of candidates) {
+    const fObj = (state.currentFiles || []).find(x => x.path === cand);
+    const isAud = fObj ? (!fObj.is_dir && _dsmIsAudioFile(fObj)) : /\.(?:mp3|m4a|m4b|flac|wav|aac|ogg|wma|opus)$/i.test(cand);
+    if (isAud && _dirOfPath(cand) === dirLow) {
+      songPath = cand;
+      songName = (fObj && fObj.name) || cand.split('\\').pop() || cand;
+      break;
+    }
+  }
+  if (!songPath) {
+    const dirAudios = (state.currentFiles || []).filter(x => !x.is_dir && _dsmIsAudioFile(x) && _dirOfPath(x.path) === dirLow);
+    if (dirAudios.length === 1) {
+      songPath = dirAudios[0].path;
+      songName = dirAudios[0].name || songPath.split('\\').pop() || songPath;
+    }
+  }
+  return {
+    isVideo: false,
+    songPath,
+    songName,
+    folderPath: norm,
+    folderName: baseName,
+  };
+}
 
+function _dsmApplyCoverSearchTarget() {
   const modal = document.getElementById('modal-cover-search');
   const lbl = document.getElementById('cover-search-target-label');
   const inp = document.getElementById('cover-search-input');
   const embWrap = document.getElementById('cover-embed-opt-wrap');
   const chipsBar = document.getElementById('cover-search-quick-chips');
+  const scopeBar = document.getElementById('cover-search-scope-bar');
+  const btnSong = document.getElementById('btn-cover-scope-song');
+  const btnFolder = document.getElementById('btn-cover-scope-folder');
+  const scopeHint = document.getElementById('cover-search-scope-hint');
   if (!modal) return;
 
-  const smartQ = _dsmBuildSmartCoverQuery(_dsmCoverSearch.targetName, _dsmCoverSearch.isDir, path);
-  if (lbl) lbl.textContent = _dsmCoverSearch.targetName;
+  const isDir = Boolean(_dsmCoverSearch.isDir);
+  const path = _dsmCoverSearch.targetPath;
+  const targetName = _dsmCoverSearch.targetName;
+  const isVideo = Boolean(_dsmCoverSearch.isVideo);
+
+  _dsmCoverSearch.selectedUrls = [];
+  _dsmCoverSearch.results = [];
+  _dsmCoverSearch.dirtyRemoved = false;
+
+  const activeArtist = isVideo
+    ? ''
+    : (isDir
+      ? _dsmExtractFolderArtist(path, true)
+      : (_dsmExtractSongArtist(targetName) || _dsmExtractFolderArtist(path, false)));
+  _dsmCoverSearch.folderArtist = activeArtist;
+  _dsmCoverSearch.activeArtist = activeArtist;
+
+  const smartQ = _dsmBuildSmartCoverQuery(targetName, isDir, path);
+  if (lbl) {
+    const prefix = isVideo ? 'Video: ' : (isDir ? 'Ordner / Album: ' : 'Song: ');
+    lbl.textContent = prefix + targetName;
+  }
   if (inp) inp.value = smartQ;
-  if (embWrap) embWrap.classList.toggle('hidden', _dsmCoverSearch.isDir || _dsmCoverSearch.isVideo);
+  if (embWrap) embWrap.classList.toggle('hidden', isDir || isVideo);
+
+  if (scopeBar) {
+    const canSwitch = Boolean(!isVideo && _dsmCoverSearch.songPath && _dsmCoverSearch.folderPath);
+    scopeBar.classList.toggle('hidden', !canSwitch);
+    if (canSwitch) {
+      if (btnSong) {
+        btnSong.classList.toggle('is-active', !isDir);
+        btnSong.title = `Cover nur für den Song „${_dsmCoverSearch.songName}“ zuweisen`;
+      }
+      if (btnFolder) {
+        btnFolder.classList.toggle('is-active', isDir);
+        btnFolder.title = `Cover für den gesamten Ordner „${_dsmCoverSearch.folderName}“ zuweisen`;
+      }
+      if (scopeHint) {
+        scopeHint.textContent = isDir
+          ? `Gilt für alle Titel ohne eigenes Cover in „${_dsmCoverSearch.folderName}“`
+          : 'Ideal für Various / Sampler – überschreibt nicht das Ordner-Cover';
+      }
+    }
+  }
+
   if (chipsBar) {
-    const artist = _dsmCoverSearch.folderArtist;
-    if (artist) {
-      const escA = escapeJs(artist);
+    if (activeArtist) {
+      const escA = escapeJs(activeArtist);
       const escQ = escapeJs(smartQ);
       chipsBar.innerHTML = `
         <span class="text-slate-400 mr-1">Schnellsuche:</span>
-        <button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escA}', '${escA}')"><i class="fa-solid fa-user text-blue-500 text-[10px]"></i><span class="truncate">Nur ${escapeHtml(artist)}</span></button>
-        ${smartQ.toLowerCase() !== artist.toLowerCase() ? `<button type="button" class="dsm-subchip max-w-[340px]" onclick="dsmQuickCoverQuery('${escQ}', '${escA}')"><i class="fa-solid fa-music text-blue-500 text-[10px]"></i><span class="truncate">${escapeHtml(smartQ)}</span></button>` : ''}
+        <button type="button" class="dsm-subchip" onclick="dsmQuickCoverQuery('${escA}', '${escA}')"><i class="fa-solid fa-user text-blue-500 text-[10px]"></i><span class="truncate">Nur ${escapeHtml(activeArtist)}</span></button>
+        ${smartQ.toLowerCase() !== activeArtist.toLowerCase() ? `<button type="button" class="dsm-subchip max-w-[340px]" onclick="dsmQuickCoverQuery('${escQ}', '${escA}')"><i class="fa-solid fa-music text-blue-500 text-[10px]"></i><span class="truncate">${escapeHtml(smartQ)}</span></button>` : ''}
       `;
       chipsBar.classList.remove('hidden');
     } else {
@@ -12931,15 +13087,45 @@ function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
       chipsBar.classList.add('hidden');
     }
   }
+
   _dsmSyncCoverSearchSelectionUi();
-  modal.classList.remove('hidden');
   dsmLoadCurrentCoversStrip();
-  dsmRunCoverSearch(_dsmCoverSearch.folderArtist || '');
+  dsmRunCoverSearch(activeArtist || '');
+}
+
+function dsmSwitchCoverSearchScope(toDir) {
+  const wantDir = Boolean(toDir);
+  if (wantDir && !_dsmCoverSearch.folderPath) return;
+  if (!wantDir && !_dsmCoverSearch.songPath) return;
+  if (_dsmCoverSearch.isDir === wantDir) return;
+  _dsmCoverSearch.isDir = wantDir;
+  _dsmCoverSearch.targetPath = wantDir ? _dsmCoverSearch.folderPath : _dsmCoverSearch.songPath;
+  _dsmCoverSearch.targetName = wantDir ? _dsmCoverSearch.folderName : _dsmCoverSearch.songName;
+  _dsmApplyCoverSearchTarget();
+}
+
+function dsmOpenCoverSearchModal(path, isDir = false, rawName = '') {
+  const pair = _dsmResolveCoverPair(path, Boolean(isDir), rawName);
+  _dsmCoverSearch.targetPath = path;
+  _dsmCoverSearch.isDir = Boolean(isDir);
+  _dsmCoverSearch.targetName = rawName || path.split('\\').pop() || path;
+  _dsmCoverSearch.isVideo = pair.isVideo;
+  _dsmCoverSearch.songPath = pair.songPath;
+  _dsmCoverSearch.songName = pair.songName;
+  _dsmCoverSearch.folderPath = pair.folderPath;
+  _dsmCoverSearch.folderName = pair.folderName;
+  _dsmCoverSearch.artistOnly = '';
+
+  const modal = document.getElementById('modal-cover-search');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  _dsmApplyCoverSearchTarget();
 }
 
 async function dsmLoadCurrentCoversStrip() {
   const strip = document.getElementById('cover-current-strip');
   const path = _dsmCoverSearch.targetPath;
+  const isDir = Boolean(_dsmCoverSearch.isDir);
   if (!strip || !path) return;
   try {
     const bust = Date.now();
@@ -12951,9 +13137,68 @@ async function dsmLoadCurrentCoversStrip() {
       strip.classList.add('hidden');
       return;
     }
+
+    if (!isDir) {
+      const ownCovers = list.filter(c => c.scope !== 'folder');
+      const folderCovers = list.filter(c => c.scope === 'folder');
+      if (!ownCovers.length && folderCovers.length > 0) {
+        const inheritedHtml = folderCovers.slice(0, 4).map((cov) => {
+          const sep = cov.url.includes('?') ? '&' : '?';
+          const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
+          const badgeLabel = cov.label || 'Ordner-Cover';
+          return `<div class="dsm-cur-cov-card is-inherited" title="Aktuell vom Ordner übernommen: ${escapeHtml(cov.file_path || badgeLabel)}">
+            <div class="dsm-cur-cov-thumb">
+              <img src="${escapeHtml(imgUrl)}" alt="">
+              <span class="dsm-cur-cov-badge-folder">Ordner</span>
+            </div>
+            <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
+          </div>`;
+        }).join('');
+        strip.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Noch kein eigenes Song-Cover</span>
+            <span class="text-[10.5px] text-slate-400">Nutzt aktuell das Ordner-Cover – wähle unten ein eigenes Cover für diesen Song</span>
+          </div>
+          <div class="flex flex-wrap items-start gap-2.5">${inheritedHtml}</div>
+        `;
+        strip.classList.remove('hidden');
+        return;
+      }
+      const displayList = ownCovers.length ? ownCovers : list;
+      const cardsHtml = displayList.map((cov, idx) => {
+        const sep = cov.url.includes('?') ? '&' : '?';
+        const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
+        const escFp = escapeJs(cov.file_path || '');
+        const isEmb = Boolean(cov.is_embedded);
+        const badgeLabel = isEmb ? 'Eingebettet' : (cov.label || `Cover ${idx + 1}`);
+        const tip = isEmb
+          ? 'Eingebettetes Cover aus Audiodatei entfernen'
+          : `Song-Cover-Datei entfernen (Papierkorb): ${cov.file_path || cov.label}`;
+        return `<div class="dsm-cur-cov-card" title="${escapeHtml(cov.file_path || badgeLabel)}">
+          <div class="dsm-cur-cov-thumb">
+            <img src="${escapeHtml(imgUrl)}" alt="">
+            <span class="dsm-cur-cov-idx">${idx + 1}</span>
+            <button type="button" class="dsm-cur-cov-del" onclick="dsmRemoveAssignedCover('${escFp}', ${isEmb ? 'true' : 'false'})" title="${escapeHtml(tip)}">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
+        </div>`;
+      }).join('');
+      strip.innerHTML = `
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Song-Cover (${displayList.length})</span>
+          <span class="text-[10.5px] text-slate-400">× entfernt einzelnes Song-Cover (Ordner-Cover bleibt unberührt)</span>
+        </div>
+        <div class="flex flex-wrap items-start gap-2.5">${cardsHtml}</div>
+      `;
+      strip.classList.remove('hidden');
+      return;
+    }
+
     const cardsHtml = list.map((cov, idx) => {
       const sep = cov.url.includes('?') ? '&' : '?';
-      const imgUrl = `${cov.url}${sep}_t=${bust}`;
+      const imgUrl = String(cov.url || '').startsWith('data:') ? cov.url : `${cov.url}${sep}_t=${bust}`;
       const escFp = escapeJs(cov.file_path || '');
       const isEmb = Boolean(cov.is_embedded);
       const badgeLabel = isEmb ? 'Eingebettet' : (cov.label || `Cover ${idx + 1}`);
@@ -12973,7 +13218,7 @@ async function dsmLoadCurrentCoversStrip() {
     }).join('');
     strip.innerHTML = `
       <div class="flex items-center justify-between gap-2 mb-2">
-        <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Cover im Wechsel (${list.length})</span>
+        <span class="text-[11px] font-bold text-slate-300 dsm-cur-cov-hdr">Aktuelle Album-/Ordner-Cover (${list.length})</span>
         <span class="text-[10.5px] text-slate-400">× entfernt einzelnes Cover (Dateien landen sicher im Papierkorb)</span>
       </div>
       <div class="flex flex-wrap items-start gap-2.5">${cardsHtml}</div>
@@ -14748,9 +14993,10 @@ async function dsmRunCoverSearch(artistFilter = '') {
   }
   box.innerHTML = '<div class="text-center text-xs text-slate-400 py-10"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Suche hochauflösende Cover…</div>';
   try {
+    const baseArtist = _dsmCoverSearch.activeArtist || _dsmCoverSearch.folderArtist || '';
     const effArtist = typeof artistFilter === 'string' && artistFilter
       ? artistFilter
-      : (_dsmCoverSearch.folderArtist && q.toLowerCase().includes(_dsmCoverSearch.folderArtist.toLowerCase()) ? _dsmCoverSearch.folderArtist : '');
+      : (baseArtist && q.toLowerCase().includes(baseArtist.toLowerCase()) ? baseArtist : '');
     const r = await fetch(
       '/api/cover-search?q=' + encodeURIComponent(q)
       + (_dsmCoverSearch.isDir ? '&is_dir=1' : '')
@@ -14808,13 +15054,26 @@ function _dsmPauseAudioBeforeEmbed(path, isDir, embedPrimary) {
 
 function _dsmRefreshCoverAfterAssign(path, isDir, d, audioState, silentToast = false) {
   if (!silentToast) {
-    const msg = d.embedded
-      ? `✅ ${d.count} Cover im Ordner gespeichert & Cover #1 in Datei eingebettet!`
-      : `✅ ${d.count} Cover im Ordner gespeichert!`;
+    let msg = '';
+    const savedCount = Array.isArray(d && d.saved_files) ? d.saved_files.length : 0;
+    if (d && d.song_only) {
+      if (d.embedded && savedCount === 0) {
+        msg = '✅ Song-Cover direkt in die Audiodatei eingebettet!';
+      } else if (d.embedded) {
+        msg = `✅ Song-Cover #1 eingebettet & ${savedCount} weitere Song-Cover gespeichert!`;
+      } else {
+        msg = `✅ ${d.count} Song-Cover gespeichert!`;
+      }
+    } else if (d && d.embedded) {
+      msg = `✅ ${d.count} Cover im Ordner gespeichert & Cover #1 in Datei eingebettet!`;
+    } else {
+      msg = `✅ ${d.count} Album-Cover im Ordner gespeichert!`;
+    }
     showToast(msg, 'success');
   }
 
   const bust = Date.now();
+  _dsmCoverBust = bust;
   const ep = isDir ? 'api/folder-cover' : 'api/audio-cover';
   const freshUrl = `/${ep}?path=${encodeURIComponent(path)}&_t=${bust}`;
   document.querySelectorAll('#view-grid-wrapper .dsm-cover-tile').forEach(tile => {
@@ -14832,6 +15091,18 @@ function _dsmRefreshCoverAfterAssign(path, isDir, d, audioState, silentToast = f
   document.querySelectorAll('img.dsm-track-thumb').forEach(img => {
     if ((img.src || '').includes(encodeURIComponent(path))) img.src = freshUrl;
   });
+  if (!isDir) {
+    document.querySelectorAll('.dsm-audio-thumb-slot').forEach(slot => {
+      if (slot.dataset.audioThumbPath === path) {
+        const img = slot.querySelector('img.dsm-track-thumb');
+        if (img) {
+          img.src = freshUrl;
+        } else {
+          slot.innerHTML = `<img class="dsm-track-thumb" src="${freshUrl}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'">`;
+        }
+      }
+    });
+  }
   if (isDir) {
     const bannerImg = document.getElementById('dsm-album-banner-img');
     if (bannerImg) {
@@ -14891,7 +15162,7 @@ async function dsmPickLocalCoverFile() {
     const r = await fetch('/api/cover-pick-local', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, embed_primary: embedPrimary }),
+      body: JSON.stringify({ path, embed_primary: embedPrimary, song_only: !isDir }),
     });
     const d = await r.json();
     if (d && d.cancelled) {
@@ -14935,6 +15206,7 @@ async function _dsmUploadCoverBlobs(files) {
   const fd = new FormData();
   fd.append('path', path);
   fd.append('embed_primary', embedPrimary ? '1' : '0');
+  fd.append('song_only', isDir ? '0' : '1');
   files.slice(0, 3).forEach((f, i) => fd.append('files', f, f.name || `cover_${i + 1}.png`));
 
   try {
@@ -15002,6 +15274,7 @@ async function dsmApplySelectedCovers() {
         path,
         urls: _dsmCoverSearch.selectedUrls,
         embed_primary: embedPrimary,
+        song_only: !isDir,
       }),
     });
     const d = await r.json();

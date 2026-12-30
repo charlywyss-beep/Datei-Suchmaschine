@@ -5911,6 +5911,91 @@ html.light .dsm-cur-cov-lbl {
   color: #475569 !important;
 }
 
+/* Song- vs. Ordner-Cover Scope-Umschalter im Cover-Modal (Dark & Light Fluent) */
+.dsm-cov-scope-bar {
+  min-width: 0;
+  max-width: 100%;
+}
+.dsm-cov-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.dsm-cov-scope-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: rgba(148, 163, 184, 0.65);
+  color: #ffffff;
+}
+.dsm-cov-scope-btn.is-active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.35);
+}
+html.light .dsm-cov-scope-bar {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+html.light .dsm-cov-scope-lbl,
+html.light #cover-search-scope-hint {
+  color: #475569 !important;
+}
+html.light .dsm-cov-scope-btn {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light .dsm-cov-scope-btn:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light .dsm-cov-scope-btn.is-active {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+.dsm-cur-cov-card.is-inherited .dsm-cur-cov-thumb {
+  opacity: 0.78;
+  border-style: dashed;
+}
+.dsm-cur-cov-badge-folder {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+html.light .dsm-cur-cov-badge-folder {
+  background: rgba(30, 41, 59, 0.85);
+  color: #ffffff;
+}
+@media (max-width: 640px) {
+  .dsm-cov-scope-btn {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+}
+
 /* ============================================================================
    V1.9.76: APPLE MUSIC / ITUNES AUTO-IMPORT MODAL (LIGHT FLUENT & DARK)
    ============================================================================ */
