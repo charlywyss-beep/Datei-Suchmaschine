@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.14"
+APP_VERSION = "v2.0.15"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -87,7 +87,17 @@ def detect_onedrive_paths():
             pass
 
     # 4. iCloud Drive (Apple)
-    icloud_path = cfg.get("icloud_drive") or os.path.join(user_home, "iCloudDrive")
+    icloud_path = cfg.get("icloud_drive")
+    if not icloud_path:
+        for cand in [
+            os.path.join(user_home, "iCloudDrive"),
+            os.path.join(user_home, "Apple", "iCloudDrive"),
+        ]:
+            if os.path.exists(cand):
+                icloud_path = cand
+                break
+    if not icloud_path:
+        icloud_path = os.path.join(user_home, "iCloudDrive")
     icloud_exists = os.path.exists(icloud_path)
 
     # 5. Google Drive
@@ -4931,6 +4941,160 @@ def extract_epub_preview_data(path: str, max_excerpt_chars: int = 2400) -> dict:
     return res
 
 
+def get_icloud_ebooks_dir() -> dict:
+    """Ermittelt den Zielordner 'iCloud Drive\\Ebooks' (für Éist auf iPhone & iPad)."""
+    env_dir = (os.environ.get("DSM_ICLOUD_EBOOKS_DIR") or "").strip()
+    if env_dir:
+        return {
+            "target_dir": env_dir,
+            "icloud_root": os.path.dirname(env_dir),
+            "icloud_exists": True,
+            "dir_exists": os.path.isdir(env_dir),
+        }
+
+    cfg = load_config()
+    custom_dir = (cfg.get("icloud_ebooks_dir") or "").strip()
+    if custom_dir:
+        parent = os.path.dirname(custom_dir.rstrip("\\/"))
+        if os.path.isdir(custom_dir) or (parent and os.path.exists(parent)):
+            return {
+                "target_dir": custom_dir,
+                "icloud_root": parent or custom_dir,
+                "icloud_exists": True,
+                "dir_exists": os.path.isdir(custom_dir),
+            }
+
+    od = detect_onedrive_paths().get("icloud", {})
+    icloud_root = od.get("path") or os.path.join(os.path.expanduser("~"), "iCloudDrive")
+    target_dir = os.path.join(icloud_root, "Ebooks")
+    icloud_exists = bool(od.get("exists"))
+    return {
+        "target_dir": target_dir,
+        "icloud_root": icloud_root,
+        "icloud_exists": icloud_exists,
+        "dir_exists": os.path.isdir(target_dir),
+    }
+
+
+def is_epub_in_icloud_ebooks(src_path: str) -> dict:
+    """Prüft rein über Dateisystem-Metadaten (ohne Cloud-Download!), ob ein EPUB in iCloud Drive\\Ebooks liegt."""
+    info = get_icloud_ebooks_dir()
+    target_dir = info["target_dir"]
+    dest_path = ""
+    in_icloud = False
+    if src_path:
+        dest_path = os.path.join(target_dir, os.path.basename(src_path))
+        try:
+            if os.path.normcase(os.path.abspath(src_path)) == os.path.normcase(os.path.abspath(dest_path)):
+                in_icloud = True
+            elif os.path.exists(dest_path) and not os.path.isdir(dest_path):
+                in_icloud = True
+        except Exception:
+            pass
+    return {
+        "in_icloud_ebooks": in_icloud,
+        "target_dir": target_dir,
+        "dest_path": dest_path,
+        "icloud_exists": bool(info.get("icloud_exists")),
+    }
+
+
+def send_epubs_to_icloud_ebooks(paths) -> dict:
+    """Kopiert eine oder mehrere EPUB-Dateien atomar nach iCloud Drive\\Ebooks (idempotent, Cloud-sicher)."""
+    if isinstance(paths, str):
+        raw_paths = [paths]
+    elif isinstance(paths, (list, tuple)):
+        raw_paths = list(paths)
+    else:
+        raw_paths = []
+
+    seen = set()
+    epub_paths = []
+    for p in raw_paths:
+        if not isinstance(p, str):
+            continue
+        p_clean = p.strip()
+        if not p_clean or not p_clean.lower().endswith(".epub"):
+            continue
+        key = os.path.normcase(os.path.abspath(p_clean))
+        if key not in seen:
+            seen.add(key)
+            epub_paths.append(p_clean)
+
+    if not epub_paths:
+        return {"success": False, "error": "Keine EPUB-Datei ausgewählt."}
+
+    dir_info = get_icloud_ebooks_dir()
+    target_dir = dir_info["target_dir"]
+    if not dir_info["icloud_exists"] and not dir_info["dir_exists"]:
+        return {
+            "success": False,
+            "error": f"iCloud Drive wurde auf diesem PC nicht gefunden ({dir_info['icloud_root']}). Bitte iCloud für Windows prüfen.",
+            "target_dir": target_dir,
+        }
+
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": f"Zielordner konnte nicht erstellt werden: {exc}",
+            "target_dir": target_dir,
+        }
+
+    copied = []
+    already_present = []
+    errors = []
+
+    for src in epub_paths:
+        filename = os.path.basename(src)
+        if not os.path.isfile(src):
+            errors.append({"file": filename, "error": f"Datei nicht gefunden: {filename}"})
+            continue
+
+        dest = os.path.join(target_dir, filename)
+        try:
+            if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dest)):
+                already_present.append(filename)
+                continue
+
+            if os.path.exists(dest) and not os.path.isdir(dest):
+                try:
+                    if os.stat(dest).st_size == os.stat(src).st_size:
+                        already_present.append(filename)
+                        continue
+                except Exception:
+                    pass
+
+            tmp_dest = f"{dest}.dsmtmp_{os.getpid()}"
+            try:
+                shutil.copy2(src, tmp_dest)
+                os.replace(tmp_dest, dest)
+                copied.append(filename)
+            except Exception as copy_exc:
+                try:
+                    if os.path.exists(tmp_dest):
+                        os.remove(tmp_dest)
+                except Exception:
+                    pass
+                errors.append({"file": filename, "error": str(copy_exc)})
+        except Exception as exc:
+            errors.append({"file": filename, "error": str(exc)})
+
+    total_ok = len(copied) + len(already_present)
+    return {
+        "success": total_ok > 0,
+        "target_dir": target_dir,
+        "copied": copied,
+        "already_present": already_present,
+        "errors": errors,
+        "copied_count": len(copied),
+        "already_count": len(already_present),
+        "total_in_icloud": total_ok,
+        "error": errors[0]["error"] if (errors and total_ok == 0) else "",
+    }
+
+
 def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
     """Liefert schnelle, strukturierte Metadaten & Vorschau-Inhalte für die Seiten-Vorschau."""
     if not path or not os.path.exists(path):
@@ -5096,6 +5260,7 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
         info["kind"] = "epub"
         info["badge"] = "E-Book (EPUB)"
         info["epub"] = epub_data
+        info["icloud_ebooks"] = is_epub_in_icloud_ebooks(path)
         info["text"] = epub_data.get("description") or epub_data.get("excerpt") or ""
         return info
 
