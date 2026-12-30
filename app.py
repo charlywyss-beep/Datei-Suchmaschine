@@ -33,6 +33,7 @@ def add_header(response):
         "/api/view-file",
         "/api/preview",
         "/api/file-preview",
+        "/api/epub-cover",
         "/api/media/",
         "/api/airplay-tv/",
         "/api/dlna-photo/",
@@ -1402,6 +1403,7 @@ def download_file_route():
         ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         ".ppt": "application/vnd.ms-powerpoint",
         ".rtf": "application/rtf",
+        ".epub": "application/epub+zip",
     }
     resp = send_file(
         path,
@@ -1443,6 +1445,7 @@ def view_file_route():
         ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         ".ppt": "application/vnd.ms-powerpoint",
         ".rtf": "application/rtf",
+        ".epub": "application/epub+zip",
     }
     mime = inline_mimes.get(ext)
     if mime:
@@ -1489,6 +1492,7 @@ def quicklook_file_route(req_filename):
         ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         ".ppt": "application/vnd.ms-powerpoint",
         ".rtf": "application/rtf",
+        ".epub": "application/epub+zip",
     }
     mime = quicklook_mimes.get(ext)
     if mime:
@@ -2408,6 +2412,19 @@ def api_audio_cover():
     if img_file and not file_service.is_cloud_placeholder_or_stream(img_file):
         mt, _ = mimetypes.guess_type(img_file)
         return send_file(img_file, mimetype=mt or "image/jpeg", conditional=True, max_age=0)
+    return ("", 204)
+
+
+@app.route("/api/epub-cover", methods=["GET"])
+def api_epub_cover():
+    from flask import Response
+    path = request.args.get("path") or ""
+    allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
+    if not path or not os.path.isfile(path) or not path.lower().endswith(".epub"):
+        return ("", 204)
+    img_data, mime = file_service.extract_epub_cover_bytes(path, allow_cloud=allow_cloud)
+    if img_data:
+        return Response(img_data, mimetype=mime or "image/jpeg", headers={"Cache-Control": "private, max-age=300"})
     return ("", 204)
 
 

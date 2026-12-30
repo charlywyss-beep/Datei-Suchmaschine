@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.13"
+APP_VERSION = "v2.0.14"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -1731,6 +1731,20 @@ def _find_msaccess_exe():
             return c
     return None
 
+def _find_calibre_viewer_exe():
+    found = shutil.which("ebook-viewer")
+    if found and os.path.exists(found):
+        return found
+    candidates = [
+        r"C:\Program Files\Calibre2\ebook-viewer.exe",
+        r"C:\Program Files (x86)\Calibre2\ebook-viewer.exe",
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Calibre2", "ebook-viewer.exe"),
+    ]
+    for c in candidates:
+        if c and os.path.exists(c):
+            return c
+    return None
+
 def _is_likely_text_file(filepath):
     """Prüft anhand der ersten 4 KB, ob eine Datei (z.B. ohne Dateiendung oder .srt) lesbarer Text ist."""
     try:
@@ -1800,6 +1814,13 @@ def open_file_in_system(filepath):
         app_name = "Microsoft Excel"
     elif ext in [".pptx", ".ppt"]:
         app_name = "PowerPoint"
+    elif ext == ".epub":
+        if _has_windows_association(ext):
+            app_name = "E-Book-App"
+        elif _find_calibre_viewer_exe():
+            app_name = "Calibre E-Book-Viewer"
+        else:
+            app_name = "Standard-App"
     elif ext in notepad_exts:
         app_name = "Windows-Editor (Untertitel / Text)" if ext in {".srt", ".vtt", ".sub"} else "Windows-Editor"
     elif not ext or not _has_windows_association(ext):
@@ -1871,6 +1892,15 @@ def open_file_in_system(filepath):
             return {"success": True, "open_path": target_open_path, "message": f"In {app_name} geöffnet."}
         except Exception:
             pass
+
+    if ext == ".epub" and not _has_windows_association(ext):
+        calibre_exe = _find_calibre_viewer_exe()
+        if calibre_exe:
+            try:
+                subprocess.Popen([calibre_exe, target_open_path])
+                return {"success": True, "open_path": target_open_path, "message": "In Calibre E-Book-Viewer geöffnet."}
+            except Exception:
+                pass
 
     if not ext or not _has_windows_association(ext):
         try:
@@ -4433,6 +4463,474 @@ def undo_transfer_job(job_id: str) -> dict:
     return {"success": True}
 
 
+from collections import OrderedDict as _OrderedDict
+
+_EPUB_COVER_CACHE = _OrderedDict()
+_EPUB_COVER_CACHE_MAX = 120
+_EPUB_IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+_EPUB_BOILERPLATE_RE = re.compile(
+    r"(cover|titlepage|title_page|toc|nav|impressum|copyright|colophon|halftitle|dedication|about|werbung|hinweis)",
+    re.IGNORECASE,
+)
+
+
+def _epub_find_opf_and_names(zf):
+    """Ermittelt OPF-Pfad, Basis-Ordner im ZIP und kleingeschriebene Entry-Map."""
+    import posixpath
+    import xml.etree.ElementTree as ET
+
+    names = zf.namelist()
+    low_map = {n.lower(): n for n in names}
+    opf_path = None
+    cont_key = low_map.get("meta-inf/container.xml")
+    if cont_key:
+        try:
+            root = ET.fromstring(zf.read(cont_key))
+            for el in root.iter():
+                if el.tag.lower().endswith("rootfile"):
+                    fp = (el.attrib.get("full-path") or "").strip().lstrip("/")
+                    if fp:
+                        opf_path = low_map.get(fp.lower()) or (fp if fp in names else None)
+                        if opf_path:
+                            break
+        except Exception:
+            pass
+    if not opf_path:
+        for n in names:
+            if n.lower().endswith(".opf"):
+                opf_path = n
+                break
+    opf_dir = posixpath.dirname(opf_path) if opf_path else ""
+    return opf_path, opf_dir, low_map
+
+
+def _epub_resolve_zip_path(base_dir: str, href: str, low_map: dict):
+    import posixpath
+    import urllib.parse
+
+    if not href:
+        return None
+    clean = str(href).split("#", 1)[0].split("?", 1)[0].strip()
+    if not clean:
+        return None
+    clean = urllib.parse.unquote(clean).replace("\\", "/")
+    if clean.startswith("/"):
+        cand = posixpath.normpath(clean).lstrip("/")
+    else:
+        cand = posixpath.normpath(posixpath.join(base_dir, clean)).lstrip("/")
+    if cand.startswith("../"):
+        cand = cand.lstrip("./")
+    return low_map.get(cand.lower())
+
+
+def _epub_detect_img_mime(data: bytes, entry_name: str = "") -> str:
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    mt, _ = mimetypes.guess_type(entry_name or "")
+    return mt or "image/jpeg"
+
+
+def _epub_parse_opf_structure(zf, opf_path: str):
+    """Parst OPF-XML tolerant und liefert (opf_root, manifest_by_id, manifest_items, spine_ids)."""
+    import xml.etree.ElementTree as ET
+
+    if not opf_path:
+        return None, {}, [], []
+    try:
+        raw = zf.read(opf_path)
+        opf_root = ET.fromstring(raw)
+    except Exception:
+        return None, {}, [], []
+
+    manifest_by_id = {}
+    manifest_items = []
+    spine_ids = []
+
+    for el in opf_root.iter():
+        tag_low = el.tag.lower()
+        if tag_low.endswith("}item") or tag_low == "item":
+            item_id = (el.attrib.get("id") or "").strip()
+            href = (el.attrib.get("href") or "").strip()
+            mtype = (el.attrib.get("media-type") or "").strip().lower()
+            props = (el.attrib.get("properties") or "").strip().lower()
+            rec = {"id": item_id, "href": href, "media_type": mtype, "properties": props}
+            if item_id:
+                manifest_by_id[item_id] = rec
+            manifest_items.append(rec)
+        elif tag_low.endswith("}itemref") or tag_low == "itemref":
+            idref = (el.attrib.get("idref") or "").strip()
+            if idref:
+                spine_ids.append(idref)
+    return opf_root, manifest_by_id, manifest_items, spine_ids
+
+
+def _epub_find_cover_entry(zf, opf_root, opf_dir: str, manifest_by_id: dict, manifest_items: list, spine_ids: list, low_map: dict):
+    """Findet das Buchcover nach EPUB-3, EPUB-2, Manifest-Name, Calibre-SVG/XHTML-Wrapper oder größtem Bild."""
+    import posixpath
+
+    def _is_img(rec):
+        mt = rec.get("media_type", "")
+        hf = rec.get("href", "").lower()
+        return mt.startswith("image/") or hf.endswith(_EPUB_IMG_EXTS)
+
+    # 1) EPUB 3: properties="cover-image"
+    for rec in manifest_items:
+        if "cover-image" in rec.get("properties", "").split() and _is_img(rec):
+            entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+            if entry:
+                return entry
+
+    # 2) EPUB 2: <meta name="cover" content="..."/>
+    if opf_root is not None:
+        for el in opf_root.iter():
+            tag_low = el.tag.lower()
+            if tag_low.endswith("}meta") or tag_low == "meta":
+                if (el.attrib.get("name") or "").strip().lower() == "cover":
+                    val = (el.attrib.get("content") or "").strip()
+                    if val:
+                        rec = manifest_by_id.get(val)
+                        if rec and _is_img(rec):
+                            entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+                            if entry:
+                                return entry
+                        direct = _epub_resolve_zip_path(opf_dir, val, low_map)
+                        if direct and direct.lower().endswith(_EPUB_IMG_EXTS):
+                            return direct
+
+    # 3) Manifest-Bild mit "cover" in id oder href (ohne thumb)
+    cover_candidates = []
+    for rec in manifest_items:
+        if not _is_img(rec):
+            continue
+        ident = (rec.get("id", "") + " " + rec.get("href", "")).lower()
+        if "cover" in ident and "thumb" not in ident:
+            entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+            if entry:
+                score = 0 if entry.lower().endswith((".jpg", ".jpeg", ".png", ".webp")) else 1
+                cover_candidates.append((score, entry))
+    if cover_candidates:
+        cover_candidates.sort(key=lambda x: x[0])
+        return cover_candidates[0][1]
+
+    # 4) Calibre-SVG/XHTML-Cover-Wrapper (titlepage.xhtml / cover.xhtml in den ersten 2 Spine-Einträgen)
+    for sid in spine_ids[:2]:
+        rec = manifest_by_id.get(sid)
+        if not rec:
+            continue
+        ident = (rec.get("id", "") + " " + rec.get("href", "")).lower()
+        if not any(k in ident for k in ("cover", "titlepage", "title_page", "titel")):
+            continue
+        xhtml_entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+        if not xhtml_entry:
+            continue
+        try:
+            raw_html = zf.read(xhtml_entry).decode("utf-8", errors="ignore")
+            m = re.search(
+                r'(?:<img[^>]+src|<image[^>]+(?:xlink:)?href)\s*=\s*["\']([^"\']+)["\']',
+                raw_html,
+                re.IGNORECASE,
+            )
+            if m:
+                img_entry = _epub_resolve_zip_path(posixpath.dirname(xhtml_entry), m.group(1), low_map)
+                if img_entry and img_entry.lower().endswith(_EPUB_IMG_EXTS):
+                    return img_entry
+        except Exception:
+            pass
+
+    # 5) Fallback: größtes Bild >= 4 KB im ZIP
+    best_entry = None
+    best_size = 4095
+    for zi in zf.infolist():
+        if zi.filename.lower().endswith(_EPUB_IMG_EXTS) and zi.file_size > best_size:
+            best_size = zi.file_size
+            best_entry = zi.filename
+    return best_entry
+
+
+def extract_epub_cover_bytes(path: str, allow_cloud: bool = False):
+    """Extrahiert das Buchcover einer .epub-Datei (mit LRU-Cache und Cloud-Platzhalter-Schutz)."""
+    import zipfile
+
+    if not path or not os.path.isfile(path) or not path.lower().endswith(".epub"):
+        return None, ""
+    if not allow_cloud and is_cloud_placeholder_or_stream(path):
+        return None, ""
+    try:
+        st = os.stat(path, follow_symlinks=False)
+        cache_key = (os.path.normcase(os.path.abspath(path)), int(st.st_mtime), int(st.st_size))
+    except Exception:
+        cache_key = None
+
+    if cache_key and cache_key in _EPUB_COVER_CACHE:
+        _EPUB_COVER_CACHE.move_to_end(cache_key)
+        return _EPUB_COVER_CACHE[cache_key]
+
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            opf_path, opf_dir, low_map = _epub_find_opf_and_names(zf)
+            opf_root, manifest_by_id, manifest_items, spine_ids = _epub_parse_opf_structure(zf, opf_path)
+            cover_entry = _epub_find_cover_entry(zf, opf_root, opf_dir, manifest_by_id, manifest_items, spine_ids, low_map)
+            if not cover_entry:
+                return None, ""
+            zi = zf.getinfo(cover_entry)
+            if zi.file_size > 15 * 1024 * 1024:
+                return None, ""
+            data = zf.read(cover_entry)
+            if not data:
+                return None, ""
+            mime = _epub_detect_img_mime(data, cover_entry)
+            if cache_key:
+                _EPUB_COVER_CACHE[cache_key] = (data, mime)
+                while len(_EPUB_COVER_CACHE) > _EPUB_COVER_CACHE_MAX:
+                    _EPUB_COVER_CACHE.popitem(last=False)
+            return data, mime
+    except Exception:
+        return None, ""
+
+
+def _epub_html_to_text(raw_bytes: bytes):
+    """Extrahiert (Überschrift, sauberen Lesetext) aus einem EPUB-XHTML-Kapitel."""
+    import html as _html
+
+    try:
+        txt = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        txt = raw_bytes.decode("latin-1", errors="replace")
+
+    body_m = re.search(r"<body[^>]*>(.*?)</body>", txt, re.IGNORECASE | re.DOTALL)
+    body = body_m.group(1) if body_m else txt
+
+    heading = ""
+    h_m = re.search(r"<h[1-3][^>]*>(.*?)</h[1-3]>", body, re.IGNORECASE | re.DOTALL)
+    if h_m:
+        h_clean = re.sub(r"<[^>]+>", " ", h_m.group(1))
+        h_clean = re.sub(r"\s+", " ", _html.unescape(h_clean)).strip()
+        if 0 < len(h_clean) < 140:
+            heading = h_clean
+
+    cleaned = re.sub(r"<(head|script|style|svg|noscript)[^>]*>.*?</\1>", " ", body, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"<br\s*/?>", "\n", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"</(?:p|div|h[1-6]|li|blockquote|section|article|tr)>", "\n\n", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = _html.unescape(cleaned)
+    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    paras = []
+    for block in re.split(r"\n\s*\n+", cleaned):
+        line = re.sub(r"[ \t\f\v]+", " ", block).strip()
+        line = re.sub(r"\n[ \t]+", "\n", line).strip()
+        if line:
+            paras.append(line)
+    return heading, "\n\n".join(paras)
+
+
+def _epub_format_language(code: str) -> str:
+    c = (code or "").strip().lower()
+    if not c:
+        return ""
+    base = re.split(r"[-_]", c)[0]
+    mapping = {
+        "de": "Deutsch", "ger": "Deutsch", "deu": "Deutsch",
+        "en": "Englisch", "eng": "Englisch",
+        "fr": "Französisch", "fra": "Französisch", "fre": "Französisch",
+        "it": "Italienisch", "ita": "Italienisch",
+        "es": "Spanisch", "spa": "Spanisch",
+        "nl": "Niederländisch", "pt": "Portugiesisch",
+    }
+    return mapping.get(base, c.upper())
+
+
+def _epub_extract_chapters(zf, opf_dir: str, manifest_items: list, low_map: dict):
+    """Liest bis zu 30 Kapitelnamen aus EPUB-3 nav.xhtml oder EPUB-2 toc.ncx."""
+    import html as _html
+    import xml.etree.ElementTree as ET
+
+    chapters = []
+    seen = set()
+
+    # 1) EPUB 3 Nav-Dokument
+    for rec in manifest_items:
+        if "nav" in rec.get("properties", "").split():
+            nav_entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+            if nav_entry:
+                try:
+                    raw = zf.read(nav_entry).decode("utf-8", errors="ignore")
+                    nav_m = re.search(r'<nav[^>]+(?:epub:)?type\s*=\s*["\']toc["\'][^>]*>(.*?)</nav>', raw, re.IGNORECASE | re.DOTALL)
+                    chunk = nav_m.group(1) if nav_m else raw
+                    for a_txt in re.findall(r"<a[^>]*>(.*?)</a>", chunk, re.IGNORECASE | re.DOTALL):
+                        lbl = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", a_txt))).strip()
+                        if lbl and lbl.lower() not in seen:
+                            seen.add(lbl.lower())
+                            chapters.append(lbl[:120])
+                            if len(chapters) >= 30:
+                                return chapters
+                except Exception:
+                    pass
+                break
+
+    if chapters:
+        return chapters
+
+    # 2) EPUB 2 toc.ncx
+    ncx_entry = None
+    for rec in manifest_items:
+        if rec.get("media_type") == "application/x-dtbncx+xml" or rec.get("href", "").lower().endswith(".ncx"):
+            ncx_entry = _epub_resolve_zip_path(opf_dir, rec["href"], low_map)
+            if ncx_entry:
+                break
+    if ncx_entry:
+        try:
+            root = ET.fromstring(zf.read(ncx_entry))
+            for el in root.iter():
+                if el.tag.lower().endswith("navlabel"):
+                    for t_el in el.iter():
+                        if t_el.tag.lower().endswith("text") and t_el.text:
+                            lbl = re.sub(r"\s+", " ", t_el.text).strip()
+                            if lbl and lbl.lower() not in seen:
+                                seen.add(lbl.lower())
+                                chapters.append(lbl[:120])
+                                if len(chapters) >= 30:
+                                    return chapters
+        except Exception:
+            pass
+    return chapters
+
+
+def extract_epub_preview_data(path: str, max_excerpt_chars: int = 2400) -> dict:
+    """Liest Buchtitel, Autor, Reihe, Verlag, Klappentext, Kapitel & Leseprobe aus einer .epub-Datei."""
+    import html as _html
+    import zipfile
+
+    fallback_title = os.path.splitext(os.path.basename(path))[0]
+    res = {
+        "title": fallback_title,
+        "author": "",
+        "series": "",
+        "series_index": "",
+        "publisher": "",
+        "published": "",
+        "language": "",
+        "description": "",
+        "chapter_count": 0,
+        "chapters": [],
+        "excerpt_chapter_title": "",
+        "excerpt": "",
+        "has_cover": False,
+    }
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            opf_path, opf_dir, low_map = _epub_find_opf_and_names(zf)
+            opf_root, manifest_by_id, manifest_items, spine_ids = _epub_parse_opf_structure(zf, opf_path)
+
+            creators = []
+            if opf_root is not None:
+                for el in opf_root.iter():
+                    tag_low = el.tag.lower()
+                    local = tag_low.split("}", 1)[-1]
+                    txt = (el.text or "").strip()
+                    if local == "title" and txt and res["title"] == fallback_title:
+                        res["title"] = re.sub(r"\s+", " ", _html.unescape(txt)).strip()
+                    elif local == "creator" and txt:
+                        c_clean = re.sub(r"\s+", " ", _html.unescape(txt)).strip()
+                        if c_clean and c_clean not in creators:
+                            creators.append(c_clean)
+                    elif local == "publisher" and txt and not res["publisher"]:
+                        res["publisher"] = re.sub(r"\s+", " ", _html.unescape(txt)).strip()
+                    elif local == "language" and txt and not res["language"]:
+                        res["language"] = _epub_format_language(txt)
+                    elif local == "date" and txt and not res["published"]:
+                        ym = re.search(r"(\d{4})-(\d{2})-(\d{2})", txt)
+                        if ym:
+                            res["published"] = f"{ym.group(3)}.{ym.group(2)}.{ym.group(1)}"
+                        else:
+                            yr = re.search(r"\b(19|20)\d{2}\b", txt)
+                            if yr:
+                                res["published"] = yr.group(0)
+                    elif local == "description" and txt and not res["description"]:
+                        d_clean = re.sub(r"<br\s*/?>", "\n", txt, flags=re.IGNORECASE)
+                        d_clean = re.sub(r"</(?:p|div)>", "\n\n", d_clean, flags=re.IGNORECASE)
+                        d_clean = re.sub(r"<[^>]+>", " ", d_clean)
+                        d_clean = _html.unescape(d_clean)
+                        d_clean = re.sub(r"[ \t]+", " ", d_clean)
+                        d_clean = re.sub(r"\n{3,}", "\n\n", d_clean).strip()
+                        if len(d_clean) > 900:
+                            d_clean = d_clean[:900].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+                        res["description"] = d_clean
+                    elif local == "meta":
+                        m_name = (el.attrib.get("name") or "").strip().lower()
+                        m_prop = (el.attrib.get("property") or "").strip().lower()
+                        m_cont = (el.attrib.get("content") or txt or "").strip()
+                        if m_name == "calibre:series" and m_cont and not res["series"]:
+                            res["series"] = _html.unescape(m_cont)
+                        elif m_name == "calibre:series_index" and m_cont and not res["series_index"]:
+                            res["series_index"] = re.sub(r"\.0+$", "", m_cont)
+                        elif m_prop == "belongs-to-collection" and m_cont and not res["series"]:
+                            res["series"] = _html.unescape(m_cont)
+                        elif m_prop == "group-position" and m_cont and not res["series_index"]:
+                            res["series_index"] = re.sub(r"\.0+$", "", m_cont)
+
+            res["author"] = ", ".join(creators)
+            cover_entry = _epub_find_cover_entry(zf, opf_root, opf_dir, manifest_by_id, manifest_items, spine_ids, low_map)
+            res["has_cover"] = bool(cover_entry)
+
+            chapters = _epub_extract_chapters(zf, opf_dir, manifest_items, low_map)
+            res["chapters"] = chapters
+
+            # Leseprobe aus dem ersten echten Textkapitel im Spine
+            readable_spine = 0
+            fallback_excerpt = ("", "")
+            chosen_excerpt = ("", "")
+            for sid in spine_ids[:20]:
+                rec = manifest_by_id.get(sid)
+                if not rec:
+                    continue
+                hf = rec.get("href", "")
+                mt = rec.get("media_type", "")
+                if not (mt in ("application/xhtml+xml", "text/html", "application/xml") or hf.lower().endswith((".xhtml", ".html", ".htm"))):
+                    continue
+                readable_spine += 1
+                if chosen_excerpt[1]:
+                    continue
+                entry = _epub_resolve_zip_path(opf_dir, hf, low_map)
+                if not entry:
+                    continue
+                is_boiler = bool(_EPUB_BOILERPLATE_RE.search(f"{sid} {hf}"))
+                try:
+                    heading, text = _epub_html_to_text(zf.read(entry))
+                except Exception:
+                    continue
+                if len(text) >= 60 and not fallback_excerpt[1]:
+                    fallback_excerpt = (heading, text)
+                if not is_boiler and len(text) >= 240:
+                    chosen_excerpt = (heading, text)
+
+            if not chosen_excerpt[1]:
+                chosen_excerpt = fallback_excerpt
+
+            ex_heading, ex_text = chosen_excerpt
+            if ex_text:
+                if len(ex_text) > max_excerpt_chars:
+                    cut = ex_text[:max_excerpt_chars]
+                    last_sent = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("\n"))
+                    if last_sent > max_excerpt_chars * 0.6:
+                        cut = cut[:last_sent + 1]
+                    else:
+                        cut = cut.rsplit(" ", 1)[0]
+                    ex_text = cut.rstrip() + "…"
+                res["excerpt_chapter_title"] = ex_heading
+                res["excerpt"] = ex_text
+
+            res["chapter_count"] = len(chapters) if chapters else max(readable_spine, len(spine_ids))
+    except Exception:
+        pass
+    return res
+
+
 def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
     """Liefert schnelle, strukturierte Metadaten & Vorschau-Inhalte für die Seiten-Vorschau."""
     if not path or not os.path.exists(path):
@@ -4591,6 +5089,14 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
     if ext == ".docx":
         info["kind"] = "word"
         info["badge"] = "Word (DOCX)"
+        return info
+
+    if ext == ".epub":
+        epub_data = extract_epub_preview_data(path)
+        info["kind"] = "epub"
+        info["badge"] = "E-Book (EPUB)"
+        info["epub"] = epub_data
+        info["text"] = epub_data.get("description") or epub_data.get("excerpt") or ""
         return info
 
     if ext in {".pptx", ".zip"}:

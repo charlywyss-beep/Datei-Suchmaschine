@@ -115,6 +115,7 @@ function _dsmMimeForFilename(filename) {
     '.ppt': 'application/vnd.ms-powerpoint',
     '.rtf': 'application/rtf',
     '.pdf': 'application/pdf',
+    '.epub': 'application/epub+zip',
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
     '.gif': 'image/gif', '.webp': 'image/webp', '.heic': 'image/heic',
     '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json',
@@ -290,11 +291,15 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
   const isExcel = ['.xlsx', '.xlsm', '.xls', '.ods'].includes(ext);
   const isWord = ['.docx', '.doc', '.rtf'].includes(ext);
   const isPpt = ['.pptx', '.ppt'].includes(ext);
+  const isEpub = ext === '.epub';
   const isOffice = isExcel || isWord || isPpt;
   const isInAppViewable = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.xlsx', '.xls', '.xlsm', '.ods', '.docx'].includes(ext);
 
   if (openAppBtn) {
-    if (isInAppViewable) {
+    if (isEpub) {
+      openAppBtn.innerHTML = '<i class="fa-solid fa-book-open"></i><span>In Bücher / App öffnen</span>';
+      openAppBtn.title = 'Direkt in Apple Bücher oder einer anderen E-Book-App auf diesem Gerät öffnen';
+    } else if (isInAppViewable) {
       const lbl = isOffice ? 'Vollbild' : 'Im Vollbild öffnen';
       openAppBtn.innerHTML = `<i class="fa-solid fa-expand"></i><span>${lbl}</span>`;
       openAppBtn.title = 'Direkt in der App im Vollbild anzeigen (sofort lesbar mit Zurück-Button!)';
@@ -353,9 +358,25 @@ function _dsmUpdateRemotePreviewOpenBtn(path) {
   }
 }
 
+function openEpubOnRemoteDevice(path) {
+  if (!path) return;
+  if (_dsmCanNativeFileShare()) {
+    downloadFileOnDevice(path);
+    return;
+  }
+  const viewUrl = '/api/view-file?path=' + encodeURIComponent(path);
+  window.location.assign(viewUrl);
+  const fn = path.split(/[\\/]/).pop() || 'Buch.epub';
+  showToast(`📖 „${fn}“ wird für Apple Bücher / E-Book-App geladen…`, 'info');
+}
+
 function openFileOnRemoteDevice(path, forceBrowserTab = false) {
   if (!path) return;
   const ext = (path.includes('.') ? path.slice(path.lastIndexOf('.')).toLowerCase() : '');
+  if (ext === '.epub') {
+    openEpubOnRemoteDevice(path);
+    return;
+  }
   // Formate die iOS/Safari nicht nativ direkt abspielt (AVI/MKV/WMV) IMMER in unsere Live-Transcoding-Vorschau!
   const alwaysInAppExts = ['.avi', '.mkv', '.wmv', '.flv', '.ts', '.mpg', '.mpeg', '.vob'];
   // Auf iPhone/iPad: PDF, Bilder, Excel (.xlsx/.xls/.ods) & Word (.docx) IMMER in unserer sicheren App-Vorschau öffnen!
@@ -3235,6 +3256,8 @@ function _renderFileCellByKey(key, file, ctx) {
         }
       } else if (_dsmIsAudioFile(file) && !file.is_cloud_placeholder) {
         leadingVisual = `<img class="dsm-track-thumb" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-file-audio text-teal-400 text-base\\'></i>'">`;
+      } else if (_dsmIsEpubFile(file) && !file.is_cloud_placeholder) {
+        leadingVisual = `<img class="dsm-book-thumb" src="${_dsmCoverUrl('api/epub-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=\\'fa-solid fa-book-open text-amber-500 text-base\\'></i>'">`;
       }
       let matchBadge = '';
       if (file.is_type_folder && file.match_count) {
@@ -3559,16 +3582,19 @@ function renderResults() {
       : (state.currentFiles || []);
     let _gridVidCnt = 0;
     let _gridAudCnt = 0;
+    let _gridEpubCnt = 0;
     for (let _pi = 0; _pi < _scopeForPoster.length && _pi < 600; _pi++) {
       const _sf = _scopeForPoster[_pi];
       if (!_sf || _sf.is_dir || _sf._isVirtualFolder) continue;
       const _sc = String(_sf.category || '').toLowerCase();
       if (_sc === 'video' || /\.(mp4|m4v|mov|webm|mkv|avi|wmv|ts|m2ts)$/i.test(_sf.name || '')) _gridVidCnt++;
       else if (_sc === 'audio' || /\.(mp3|m4a|flac|wav|ogg|aac|wma)$/i.test(_sf.name || '')) _gridAudCnt++;
+      else if (/\.epub$/i.test(_sf.name || '')) _gridEpubCnt++;
     }
     const _curDirHint = String((_dsmNav && _dsmNav.curDir) || '');
     const _isPosterGrid = (_gridVidCnt > 0 && _gridVidCnt >= _gridAudCnt) ||
-      (_gridAudCnt === 0 && /(?:^|[\\/])(serien|series|filme|movies|kino|tv[\s_-]?shows|videos?)(?:$|[\\/])/i.test(_curDirHint));
+      (_gridEpubCnt > 0 && _gridEpubCnt >= _gridAudCnt) ||
+      (_gridAudCnt === 0 && /(?:^|[\\/])(serien|series|filme|movies|kino|tv[\s_-]?shows|videos?|b[üu]cher|books|ebooks?)(?:$|[\\/])/i.test(_curDirHint));
     gridWrapper.classList.toggle('dsm-poster-grid', _isPosterGrid);
 
     displayList.forEach((file) => {
@@ -3578,6 +3604,7 @@ function renderResults() {
       const isAudio = !isFolder && _dsmIsAudioFile(file);
       const isImage = !isFolder && _dsmIsImageFile(file);
       const isVideo = !isFolder && (String(file.category || '').toLowerCase() === 'video' || /\.(mp4|m4v|mov|webm|mkv|avi|wmv)$/i.test(file.name || ''));
+      const isEpub = !isFolder && _dsmIsEpubFile(file);
       const isActive = (state.activePreviewPath === file.path) || (_dsmMusic.currentPath === file.path);
 
       const card = document.createElement('div');
@@ -3621,12 +3648,14 @@ function renderResults() {
         visualHtml = `<img class="dsm-tile-img" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dsm-tile-icon-stage\\'><i class=\\'fa-solid fa-music text-blue-400 text-5xl\\'></i></div>'">`;
       } else if (isVideo) {
         visualHtml = `<img class="dsm-tile-img" src="${_dsmCoverUrl('api/audio-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dsm-tile-icon-stage\\'><i class=\\'fa-solid fa-film text-rose-500 text-5xl\\'></i></div>'">`;
+      } else if (isEpub) {
+        visualHtml = `<img class="dsm-tile-img" src="${_dsmCoverUrl('api/epub-cover', file.path)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'dsm-tile-icon-stage\\'><i class=\\'fa-solid fa-book-open text-amber-500 text-5xl\\'></i></div>'">`;
       }
 
       const rawTitle = file.name || '';
       const displayTitle = isFolder
         ? (typeof _dsmCleanAlbumTitle === 'function' ? _dsmCleanAlbumTitle(rawTitle) : rawTitle)
-        : (isAudio ? rawTitle.replace(/\.[^.]+$/, '') : rawTitle);
+        : ((isAudio || isEpub) ? rawTitle.replace(/\.[^.]+$/, '') : rawTitle);
 
       const countBadge = (isVirt && Number(file._count || 0) > 0)
         ? `<span class="dsm-tile-count">${file._count}</span>`
@@ -3695,6 +3724,7 @@ function getAppLabelForExt(ext) {
   const e = (ext || '').replace(/^\./, '').toLowerCase().trim();
   if (e === 'ordner' || e === 'dir' || e === 'folder') return 'Windows Explorer (Ordner)';
   if (e === 'pdf') return 'PDF X';
+  if (e === 'epub') return 'E-Book-App';
   if (['accdb', 'mdb', 'accde', 'accdr'].includes(e)) return 'Microsoft Access';
   if (['docx', 'doc', 'rtf', 'odt'].includes(e)) return 'Microsoft Word';
   if (['xlsx', 'xls', 'csv', 'ods', 'xlsm', 'xlsb'].includes(e)) return 'Microsoft Excel';
@@ -3721,6 +3751,9 @@ function getCategoryIconHtml(category, ext, large = false) {
 
   if (category === 'access' || ['ACCDB', 'MDB', 'ACCDE', 'ACCDR'].includes(e)) {
     return `<i class="fa-solid fa-database text-rose-500 ${sizeClass}" title="Microsoft Access Datenbank (.${e.toLowerCase()})"></i>`;
+  }
+  if (e === 'EPUB') {
+    return `<i class="fa-solid fa-book-open text-amber-500 ${sizeClass}" title="E-Book (.epub)"></i>`;
   }
   if (['SRT', 'VTT', 'SUB'].includes(e)) {
     return `<i class="fa-solid fa-closed-captioning text-amber-400 ${sizeClass}" title="Untertitel-Textdatei (.${e.toLowerCase()})"></i>`;
@@ -7086,6 +7119,10 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
       if (pane) pane.classList.add('has-media-preview');
       stage.classList.add('has-media');
       await dsmRenderWordPreview(stage, path, fileObj || info, reqSeq, badgeEl, allowCloud);
+    } else if (info.kind === 'epub') {
+      if (pane) pane.classList.add('has-media-preview');
+      stage.classList.add('has-media');
+      dsmRenderEpubPreview(stage, path, info, allowCloud);
     } else if (info.kind === 'folder') {
       if (pane) pane.classList.remove('has-media-preview');
       stage.classList.remove('has-media');
@@ -7106,6 +7143,94 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     stage.classList.remove('has-media');
     stage.textContent = `Vorschau-Fehler: ${err.message}`;
   }
+}
+
+function dsmHandleEpubCoverError(img) {
+  if (!img || !img.parentNode) return;
+  const title = img.getAttribute('data-title') || 'E-Book';
+  const fb = document.createElement('div');
+  fb.className = 'dsm-epub-cover-fallback';
+  fb.innerHTML = `<i class="fa-solid fa-book-open"></i><span>${escapeHtml(title)}</span>`;
+  img.replaceWith(fb);
+}
+
+function dsmRenderEpubPreview(stage, path, info, allowCloud = false) {
+  if (!stage) return;
+  const ep = (info && info.epub) ? info.epub : {};
+  const remote = isRemoteClient();
+  const escPath = escapeJs(path);
+  const title = ep.title || (info?.name || 'E-Book').replace(/\.epub$/i, '');
+  const author = ep.author || '';
+  const seriesText = ep.series ? (ep.series_index ? `${ep.series} · Band ${ep.series_index}` : ep.series) : '';
+  const coverUrl = '/api/epub-cover?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '');
+
+  if (remote) _dsmPrefetchShareFile(path);
+
+  const fallbackCoverHtml = `<div class="dsm-epub-cover-fallback"><i class="fa-solid fa-book-open"></i><span>${escapeHtml(title.slice(0, 42))}</span></div>`;
+  const coverHtml = ep.has_cover
+    ? `<img class="dsm-epub-cover" src="${coverUrl}" alt="${escapeHtml(title)}" data-title="${escapeHtml(title.slice(0, 42))}" onerror="dsmHandleEpubCoverError(this)">`
+    : fallbackCoverHtml;
+
+  const chips = [];
+  if (ep.publisher) chips.push(`<span class="dsm-epub-chip"><i class="fa-solid fa-building-columns"></i>${escapeHtml(ep.publisher)}</span>`);
+  if (ep.published) chips.push(`<span class="dsm-epub-chip"><i class="fa-regular fa-calendar"></i>${escapeHtml(ep.published)}</span>`);
+  if (ep.language) chips.push(`<span class="dsm-epub-chip"><i class="fa-solid fa-language"></i>${escapeHtml(ep.language)}</span>`);
+  if (ep.chapter_count > 0) chips.push(`<span class="dsm-epub-chip"><i class="fa-solid fa-list-ol"></i>${ep.chapter_count} Kapitel</span>`);
+  if (info?.size_formatted) chips.push(`<span class="dsm-epub-chip"><i class="fa-regular fa-hard-drive"></i>${escapeHtml(info.size_formatted)}</span>`);
+
+  const openOnclick = remote ? `openEpubOnRemoteDevice('${escPath}')` : `openFile('${escPath}')`;
+  const openLabel = remote ? 'In Bücher / App öffnen' : 'In Standard-App öffnen';
+
+  const descHtml = ep.description
+    ? `<div class="dsm-epub-section">
+        <div class="dsm-epub-section-title"><span><i class="fa-solid fa-align-left"></i>Klappentext</span></div>
+        <div class="dsm-epub-desc">${escapeHtml(ep.description).replace(/\n+/g, '<br>')}</div>
+      </div>`
+    : '';
+
+  const excerptParas = ep.excerpt
+    ? ep.excerpt.split(/\n{2,}/).filter(Boolean).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+    : '';
+  const excerptHtml = excerptParas
+    ? `<div class="dsm-epub-section dsm-epub-excerpt-card">
+        <div class="dsm-epub-section-title">
+          <span><i class="fa-solid fa-book-open-reader"></i>Leseprobe</span>
+          ${ep.excerpt_chapter_title ? `<span class="dsm-epub-chapter-tag">${escapeHtml(ep.excerpt_chapter_title)}</span>` : ''}
+        </div>
+        <div class="dsm-epub-paper">${excerptParas}</div>
+      </div>`
+    : '';
+
+  const chaptersList = Array.isArray(ep.chapters) ? ep.chapters : [];
+  const tocHtml = chaptersList.length > 0
+    ? `<details class="dsm-epub-toc">
+        <summary><i class="fa-solid fa-list-ul"></i><span>Inhaltsverzeichnis (${chaptersList.length} Kapitel)</span></summary>
+        <ol class="dsm-epub-toc-list">
+          ${chaptersList.map(ch => `<li>${escapeHtml(ch)}</li>`).join('')}
+        </ol>
+      </details>`
+    : '';
+
+  stage.innerHTML = `
+    <div id="dsm-epub-viewer" data-path="${escapeHtml(path)}" class="dsm-epub-viewer">
+      <div class="dsm-epub-hero">
+        <div class="dsm-epub-cover-wrap" onclick="dsmTogglePreviewFullscreen()" title="Vollbild umschalten">
+          ${coverHtml}
+        </div>
+        <div class="dsm-epub-meta">
+          <div class="dsm-epub-title">${escapeHtml(title)}</div>
+          ${author ? `<div class="dsm-epub-author"><i class="fa-solid fa-feather-pointed"></i><span>${escapeHtml(author)}</span></div>` : ''}
+          ${seriesText ? `<div class="dsm-epub-series"><i class="fa-solid fa-layer-group"></i><span>${escapeHtml(seriesText)}</span></div>` : ''}
+          ${chips.length ? `<div class="dsm-epub-chips">${chips.join('')}</div>` : ''}
+          <button type="button" class="dsm-epub-open-btn" onclick="${openOnclick}">
+            <i class="fa-solid fa-book-open"></i><span>${openLabel}</span>
+          </button>
+        </div>
+      </div>
+      ${descHtml}
+      ${excerptHtml}
+      ${tocHtml}
+    </div>`;
 }
 
 function previewPaneOpenApp() {
@@ -8476,6 +8601,12 @@ function _dsmIsAudioFile(f) {
   if (!f || f._isVirtualFolder || f.is_dir) return false;
   const e = (f.ext || '').replace(/^\./, '').toLowerCase();
   return f.category === 'audio' || ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma', 'opus'].includes(e);
+}
+
+function _dsmIsEpubFile(f) {
+  if (!f || f._isVirtualFolder || f.is_dir) return false;
+  const e = (f.ext || '').replace(/^\./, '').toLowerCase();
+  return e === 'epub' || /\.epub$/i.test(f.name || f.path || '');
 }
 
 function _dsmIsImageFile(f) {
