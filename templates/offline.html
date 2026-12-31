@@ -545,14 +545,17 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 12px;
       margin-top: 2px;
+    }
+    @media (max-width: 480px) {
+      .controls { gap: 6px; }
     }
     .ctrl-btn {
       width: 38px;
       height: 38px;
       border-radius: 999px;
-      border: 1px solid var(--border);
+      border: 1.5px solid #ffffff;
       background: var(--card);
       color: var(--text-2);
       display: inline-flex;
@@ -561,6 +564,9 @@
       cursor: pointer;
       flex-shrink: 0;
       transition: all 0.12s;
+    }
+    body.light .ctrl-btn {
+      border-color: #0f172a;
     }
     .ctrl-btn.ctrl-sec {
       font-size: 11px;

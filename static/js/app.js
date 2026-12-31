@@ -6942,15 +6942,41 @@ function _applySavedPreviewPaneWidth() {
     pane.style.width = '100vw';
     return;
   }
-  const maxW = Math.max(380, layout.clientWidth - 300);
+  const maxW = Math.max(418, layout.clientWidth - 300);
   const saved = parseInt(localStorage.getItem(PREVIEW_WIDTH_STORAGE_KEY) || '', 10);
   if (Number.isFinite(saved) && saved >= 320 && saved <= maxW) {
     pane.style.width = `${saved}px`;
   } else {
-    const defW = Math.min(maxW, Math.max(380, Math.round(layout.clientWidth * 0.44)));
+    const defW = Math.min(maxW, 560, Math.max(418, Math.round(layout.clientWidth * 0.36)));
     pane.style.width = `${defW}px`;
   }
 }
+
+let _dsmFitPaneRaf = 0;
+function _dsmFitPreviewPaneHeight() {
+  const pane = document.getElementById('preview-pane');
+  if (!pane) return;
+  if (isMobileViewport() || pane.classList.contains('hidden') || pane.classList.contains('dsm-fullscreen')) {
+    pane.style.removeProperty('max-height');
+    pane.style.removeProperty('top');
+    return;
+  }
+  const hdr = document.querySelector('header');
+  const hdrH = (hdr && hdr.offsetHeight) ? hdr.offsetHeight : 64;
+  const stickyTop = hdrH + 8;
+  pane.style.top = `${stickyTop}px`;
+  const availH = Math.max(360, window.innerHeight - stickyTop - 10);
+  pane.style.maxHeight = `${availH}px`;
+}
+function _dsmScheduleFitPreviewPaneHeight() {
+  if (_dsmFitPaneRaf) return;
+  _dsmFitPaneRaf = requestAnimationFrame(() => {
+    _dsmFitPaneRaf = 0;
+    _dsmFitPreviewPaneHeight();
+  });
+}
+window.addEventListener('resize', _dsmScheduleFitPreviewPaneHeight, { passive: true });
+window.addEventListener('scroll', _dsmScheduleFitPreviewPaneHeight, { passive: true });
 
 function _initPreviewSplitter() {
   if (_previewSplitterBound) return;
@@ -7069,6 +7095,7 @@ function togglePreviewPane(forceState = null, skipAutoLoad = false) {
   if (next) {
     _initPreviewSplitter();
     _applySavedPreviewPaneWidth();
+    _dsmScheduleFitPreviewPaneHeight();
     if (!skipAutoLoad) {
       const list = (typeof dsmGetDisplayRows === 'function') ? dsmGetDisplayRows() : (state.currentFiles || []);
       const visibleFiles = list.filter(f => f && !f.is_dir && !f._isVirtualFolder);
@@ -7320,6 +7347,7 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     bmFooterBtn.classList.toggle('hidden', !isAudNow);
   }
   if (!isAudNow && typeof dsmCloseBookmarksMenu === 'function') dsmCloseBookmarksMenu();
+  _dsmScheduleFitPreviewPaneHeight();
 
   const coverSearchBtn = document.getElementById('btn-preview-cover-search');
   if (coverSearchBtn) {
@@ -11870,6 +11898,9 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
     const bg = document.getElementById('preview-pane-badge');
     requestAnimationFrame(() => setTimeout(() => _dsmRenderPdfCurrentPage(st, bg), 50));
   }
+  if (typeof _dsmPositionBookmarksPopover === 'function') {
+    requestAnimationFrame(() => _dsmPositionBookmarksPopover());
+  }
 }
 
 function _dsmRefreshOverlayIcons() {
@@ -13344,9 +13375,34 @@ function _dsmSaveAudioProgress(force = false, reset = false, useBeacon = false) 
   }).catch(() => {});
 }
 
+let _dsmBmResizeObs = null;
+let _dsmBmCloseHandler = null;
+let _dsmBmScrollEl = null;
+let _dsmBmRepositionRaf = 0;
+
+function _dsmScheduleBookmarksReposition() {
+  if (_dsmBmRepositionRaf) cancelAnimationFrame(_dsmBmRepositionRaf);
+  _dsmBmRepositionRaf = requestAnimationFrame(() => {
+    _dsmBmRepositionRaf = 0;
+    _dsmPositionBookmarksPopover();
+  });
+}
+
 function dsmCloseBookmarksMenu() {
   const pop = document.getElementById('dsm-bm-popover');
   if (pop) pop.remove();
+  if (_dsmBmRepositionRaf) { cancelAnimationFrame(_dsmBmRepositionRaf); _dsmBmRepositionRaf = 0; }
+  if (_dsmBmResizeObs) { try { _dsmBmResizeObs.disconnect(); } catch (_) {} _dsmBmResizeObs = null; }
+  window.removeEventListener('resize', _dsmScheduleBookmarksReposition);
+  if (window.visualViewport) window.visualViewport.removeEventListener('resize', _dsmScheduleBookmarksReposition);
+  if (_dsmBmScrollEl) {
+    _dsmBmScrollEl.removeEventListener('scroll', _dsmScheduleBookmarksReposition);
+    _dsmBmScrollEl = null;
+  }
+  if (_dsmBmCloseHandler) {
+    document.removeEventListener('click', _dsmBmCloseHandler);
+    _dsmBmCloseHandler = null;
+  }
 }
 
 function _dsmHighlightSrtText(text, query) {
@@ -13529,12 +13585,108 @@ function _dsmRenderBookmarksPopoverBody() {
   _dsmRenderBookmarksListOnly();
 }
 
+function _dsmPositionBookmarksPopover() {
+  const pop = document.getElementById('dsm-bm-popover');
+  if (!pop) return;
+  const stageEl = document.getElementById('preview-pane-stage');
+  const pane = document.getElementById('preview-pane');
+  const isFs = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
+  const rightCol = document.querySelector('#dsm-mp-card .dsm-mp-right');
+  const coverEl = document.getElementById('dsm-mp-cover-img') || document.getElementById('dsm-mp-cover-slot');
+  const extrasEl = document.querySelector('#dsm-mp-card .dsm-mp-extras');
+  const fsBtn = document.getElementById('dsm-mp-fs-btn');
+
+  if (stageEl) {
+    if (pop.parentElement !== stageEl) stageEl.appendChild(pop);
+    pop.classList.add('in-stage');
+    const sr = stageEl.getBoundingClientRect();
+    const cssZoom = (stageEl.offsetWidth > 0 && sr.width > 0) ? (sr.width / stageEl.offsetWidth) : 1;
+    const stageW = Math.max(200, stageEl.clientWidth || Math.round(sr.width / cssZoom));
+    const stageH = Math.max(180, stageEl.clientHeight || Math.round(sr.height / cssZoom));
+    const isLand = stageW > stageH;
+    const toLocal = (r) => ({
+      left: (r.left - sr.left) / cssZoom,
+      top: (r.top - sr.top) / cssZoom,
+      right: (r.right - sr.left) / cssZoom,
+      bottom: (r.bottom - sr.top) / cssZoom,
+      width: r.width / cssZoom,
+      height: r.height / cssZoom,
+    });
+    const cr = (coverEl && coverEl.offsetWidth > 0 && coverEl.offsetHeight > 0) ? toLocal(coverEl.getBoundingClientRect()) : null;
+    const er = (extrasEl && extrasEl.offsetHeight > 0) ? toLocal(extrasEl.getBoundingClientRect()) : null;
+    const fr = (fsBtn && fsBtn.offsetWidth > 0 && fsBtn.offsetHeight > 0) ? toLocal(fsBtn.getBoundingClientRect()) : null;
+
+    let popW = Math.min(350, stageW - 16);
+    let popH = Math.min(420, stageH - 16);
+    let left = Math.round((stageW - popW) / 2);
+    let top = 8;
+
+    if (isFs && isLand && rightCol) {
+      const rr = toLocal(rightCol.getBoundingClientRect());
+      const minLeft = cr ? Math.ceil(cr.right + 12) : Math.ceil(rr.left + 8);
+      const availW = Math.max(220, stageW - minLeft - 8);
+      popW = Math.max(220, Math.min(380, Math.floor(rr.width) - 8, availW));
+      left = Math.max(minLeft, Math.min(stageW - popW - 8, Math.round(rr.left + (rr.width - popW) / 2)));
+      top = (cr && cr.height > 80) ? Math.max(6, Math.floor(cr.top)) : 8;
+      const bottom = (cr && cr.height > 80) ? Math.min(stageH - 6, Math.ceil(cr.bottom)) : (stageH - 8);
+      popH = Math.max(180, Math.min(stageH - top - 6, bottom - top));
+    } else {
+      const coverTop = (cr && cr.height > 40) ? Math.max(8, Math.floor(cr.top) - 2) : 8;
+      const bottomAnchor = (er && er.height > 0)
+        ? Math.min(stageH - 8, Math.floor(er.top) - 10)
+        : (stageH - 8);
+      if ((bottomAnchor - coverTop) >= 200) {
+        top = coverTop;
+        popH = Math.min(stageH - top - 8, bottomAnchor - top);
+      } else {
+        top = 8;
+        popH = Math.max(150, stageH - 16);
+      }
+
+      if (stageW >= 440) {
+        let maxDeskW = Math.min(410, Math.floor(stageW) - 24);
+        if (fr && top < fr.bottom + 4 && fr.left > stageW / 2) {
+          const symMax = Math.floor((fr.left - 8 - stageW / 2) * 2);
+          if (symMax >= 260) maxDeskW = Math.min(maxDeskW, symMax);
+        }
+        popW = maxDeskW;
+        if (cr && cr.width > 0) {
+          const coverNeed = Math.min(Math.floor(stageW) - 16, Math.ceil(cr.width) + 16);
+          if (!fr || top >= fr.bottom + 4 || (stageW / 2 + coverNeed / 2) <= fr.left - 6) {
+            popW = Math.max(popW, coverNeed);
+          }
+        }
+      } else {
+        popW = Math.min(stageW - 16, Math.max(260, cr ? Math.ceil(cr.width) + 16 : 350));
+      }
+
+      popW = Math.max(220, Math.min(Math.floor(stageW) - 16, popW));
+      left = Math.max(8, Math.min(stageW - popW - 8, Math.round((stageW - popW) / 2)));
+    }
+
+    pop.style.width = Math.round(popW) + 'px';
+    pop.style.height = Math.round(popH) + 'px';
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+    return;
+  }
+
+  // Fallback ohne #preview-pane-stage
+  pop.classList.remove('in-stage');
+  const popW = Math.min(350, window.innerWidth - 20);
+  const popH = Math.min(420, window.innerHeight - 24);
+  pop.style.width = popW + 'px';
+  pop.style.height = popH + 'px';
+  pop.style.left = Math.round((window.innerWidth - popW) / 2) + 'px';
+  pop.style.top = Math.max(12, Math.round((window.innerHeight - popH) / 2)) + 'px';
+}
+
 function dsmToggleBookmarksMenu(ev, anchorBtn = null) {
   if (ev) ev.stopPropagation();
   const dlnaPop = document.getElementById('dsm-dlna-popover');
   if (dlnaPop) dlnaPop.remove();
   const existing = document.getElementById('dsm-bm-popover');
-  if (existing) { existing.remove(); return; }
+  if (existing) { dsmCloseBookmarksMenu(); return; }
   if (!_dsmMusic.currentPath) return;
 
   const pop = document.createElement('div');
@@ -13548,77 +13700,36 @@ function dsmToggleBookmarksMenu(ev, anchorBtn = null) {
     </div>
     <div id="dsm-bm-popover-body"></div>
   `;
-  document.body.appendChild(pop);
-  _dsmRenderBookmarksPopoverBody();
-
-  const btn = anchorBtn || document.getElementById('dsm-mp-bookmarks-btn') || document.getElementById('btn-preview-bookmarks');
-  const rect = btn ? btn.getBoundingClientRect() : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0, height: 0, bottom: window.innerHeight / 2 };
-  const pane = document.getElementById('preview-pane');
-  const isFs = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
-  const isLand = window.innerWidth > window.innerHeight;
-  const rightCol = document.querySelector('#dsm-mp-card .dsm-mp-right');
-  const stageEl = document.getElementById('preview-pane-stage') || document.getElementById('dsm-mp-card');
-  const coverEl = document.getElementById('dsm-mp-cover-img') || document.getElementById('dsm-mp-cover-slot');
-  const cr = (coverEl && coverEl.offsetWidth > 0 && coverEl.offsetHeight > 0) ? coverEl.getBoundingClientRect() : null;
-  const extrasEl = document.querySelector('#dsm-mp-card .dsm-mp-extras');
-  const er = (extrasEl && extrasEl.offsetHeight > 0) ? extrasEl.getBoundingClientRect() : null;
-
-  let popW = Math.min(350, window.innerWidth - 20);
-  let left = Math.round((window.innerWidth - popW) / 2);
-  let top = 12;
-
-  if (isFs && isLand && rightCol) {
-    const rr = rightCol.getBoundingClientRect();
-    const minLeft = cr ? Math.ceil(cr.right + 12) : Math.ceil(rr.left + 8);
-    const availW = Math.max(240, window.innerWidth - minLeft - 10);
-    popW = Math.min(380, Math.floor(rr.width) - 8, availW);
-    left = Math.max(minLeft, Math.min(window.innerWidth - popW - 10, Math.round(rr.left + (rr.width - popW) / 2)));
-    top = (cr && cr.height > 80) ? Math.max(6, Math.floor(cr.top)) : 8;
-    const bottom = (cr && cr.height > 80) ? Math.min(window.innerHeight - 6, Math.ceil(cr.bottom)) : (window.innerHeight - 8);
-    const popH = Math.max(240, bottom - top);
-    pop.style.width = popW + 'px';
-    pop.style.height = popH + 'px';
+  const stageEl = document.getElementById('preview-pane-stage');
+  if (stageEl) {
+    pop.classList.add('in-stage');
+    stageEl.appendChild(pop);
   } else {
-    if (window.innerWidth > 640 && stageEl) {
-      const sr = stageEl.getBoundingClientRect();
-      popW = sr.width >= 440
-        ? Math.min(410, Math.floor(sr.width) - 110)
-        : Math.max(280, Math.floor(sr.width) - 24);
-      if (cr && cr.width > 0) {
-        popW = Math.max(popW, Math.min(Math.floor(sr.width) - 20, Math.ceil(cr.width) + 16));
-      }
-      left = Math.max(10, Math.min(window.innerWidth - popW - 10, Math.round(sr.left + (sr.width - popW) / 2)));
-    } else {
-      popW = Math.min(window.innerWidth - 20, Math.max(350, cr ? Math.ceil(cr.width) + 16 : 350));
-      left = Math.round((window.innerWidth - popW) / 2);
-    }
-
-    pop.style.width = popW + 'px';
-    const bottomAnchor = (er && er.height > 0) ? Math.floor(er.top) - 10 : Math.floor(rect.top) - 10;
-    const coverTop = (cr && cr.height > 60) ? Math.max(10, Math.floor(cr.top) - 2) : null;
-    if (coverTop !== null && (bottomAnchor - coverTop) >= 240) {
-      top = coverTop;
-      const popH = Math.min(window.innerHeight - top - 12, bottomAnchor - top);
-      pop.style.height = popH + 'px';
-    } else {
-      pop.style.maxHeight = Math.min(460, window.innerHeight - 24) + 'px';
-      const popH = Math.min(pop.offsetHeight || 340, window.innerHeight - 24);
-      top = (rect.top > popH + 16) ? (rect.top - popH - 10) : (rect.bottom + 8);
-      top = Math.max(12, Math.min(window.innerHeight - popH - 12, top));
-    }
+    document.body.appendChild(pop);
   }
+  _dsmRenderBookmarksPopoverBody();
+  _dsmPositionBookmarksPopover();
 
-  pop.style.left = Math.round(left) + 'px';
-  pop.style.top = Math.round(top) + 'px';
+  if (typeof ResizeObserver !== 'undefined') {
+    _dsmBmResizeObs = new ResizeObserver(_dsmScheduleBookmarksReposition);
+    if (stageEl) _dsmBmResizeObs.observe(stageEl);
+    const mpCard = document.getElementById('dsm-mp-card');
+    if (mpCard) _dsmBmResizeObs.observe(mpCard);
+  }
+  window.addEventListener('resize', _dsmScheduleBookmarksReposition);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', _dsmScheduleBookmarksReposition);
+  _dsmBmScrollEl = document.getElementById('dsm-mp-card');
+  if (_dsmBmScrollEl) _dsmBmScrollEl.addEventListener('scroll', _dsmScheduleBookmarksReposition, { passive: true });
 
-  const closeHandler = (e) => {
+  _dsmBmCloseHandler = (e) => {
     const p = document.getElementById('dsm-bm-popover');
-    if (!p) { document.removeEventListener('click', closeHandler); return; }
+    if (!p) { dsmCloseBookmarksMenu(); return; }
     if (e && p.contains(e.target)) return;
-    p.remove();
-    document.removeEventListener('click', closeHandler);
+    dsmCloseBookmarksMenu();
   };
-  setTimeout(() => document.addEventListener('click', closeHandler), 20);
+  setTimeout(() => {
+    if (_dsmBmCloseHandler) document.addEventListener('click', _dsmBmCloseHandler);
+  }, 20);
 }
 
 async function dsmAddCurrentBookmark() {
@@ -13715,8 +13826,16 @@ function dsmMusicSkip(sec) {
     const dur = _dsmMusic.dlnaDur || 0;
     const nextSec = Math.max(0, dur > 0 ? Math.min(dur, _dsmMusic.dlnaPos + sec) : (_dsmMusic.dlnaPos + sec));
     _dsmMusic.dlnaPos = nextSec;
+    _dsmMusic.seekHoldUntil = Date.now() + 2500;
     _dsmSyncMusicUi();
-    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: nextSec });
+    const devId = _dsmMusic.dlnaDevice.id;
+    clearTimeout(_dsmMusic._dlnaSkipTimer);
+    _dsmMusic._dlnaSkipTimer = setTimeout(() => {
+      _dsmMusic._dlnaSkipTimer = 0;
+      if (_dsmIsDlnaActive() && _dsmMusic.dlnaDevice.id === devId) {
+        _dsmAudioDlnaControl({ device_id: devId, action: 'seek', seconds: _dsmMusic.dlnaPos });
+      }
+    }, 450);
     return;
   }
   const el = _dsmAudioEl();
@@ -13817,7 +13936,7 @@ function dsmMusicSeek(val) {
     if (dur <= 0) return;
     const nextSec = Math.max(0, Math.min(dur, (num / 1000) * dur));
     _dsmMusic.dlnaPos = nextSec;
-    _dsmMusic.seekHoldUntil = Date.now() + 1200;
+    _dsmMusic.seekHoldUntil = Date.now() + 2500;
     const seek = document.getElementById('dsm-mp-seek');
     if (seek) seek.value = String(Math.round((nextSec / dur) * 1000));
     const cEl = document.getElementById('dsm-mp-cur');
@@ -18846,6 +18965,7 @@ async function setAppZoom(factor, silent = false) {
   }
   requestAnimationFrame(() => {
     if (state.viewMode === 'table' && state.currentFiles && state.currentFiles.length > 0) renderTableHeader();
+    if (typeof _dsmPositionBookmarksPopover === 'function') _dsmPositionBookmarksPopover();
   });
   if (!silent) showToast(`🔍 Zoom auf ${Math.round(clamped * 100)}% gesetzt`, 'info');
 }
@@ -19036,11 +19156,11 @@ async function resetToFactoryView() {
   if (typeof applyTheme === 'function') applyTheme('light');
   resetColumnLayout();
   try { localStorage.removeItem(PREVIEW_WIDTH_STORAGE_KEY); } catch (_) {}
-  const pane = document.getElementById('preview-pane');
-  if (pane) pane.style.width = '';
+  _applySavedPreviewPaneWidth();
+  _dsmScheduleFitPreviewPaneHeight();
   if (typeof setViewMode === 'function') setViewMode('table');
   renderViewPresetSlots();
-  showToast('↺ Werkseinstellung wiederhergestellt (100% Zoom & Standardspalten).', 'success');
+  showToast('↺ Standardansicht wiederhergestellt (100% Zoom).', 'success');
 }
 
 

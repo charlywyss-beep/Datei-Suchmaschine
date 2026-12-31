@@ -3880,9 +3880,26 @@ html.light .dsm-player-theme-circle {
 .dsm-mp-card > .dsm-mp-extras {
   margin-bottom: auto;
 }
+#preview-pane:not(.dsm-fullscreen) .dsm-mp-card > .dsm-mp-cover-wrap {
+  margin-top: 0 !important;
+  flex: 0 1 auto !important;
+}
+#preview-pane:not(.dsm-fullscreen) .dsm-mp-card > .dsm-mp-right,
+#preview-pane:not(.dsm-fullscreen) .dsm-mp-card > .dsm-mp-extras {
+  margin-bottom: 0 !important;
+}
+#preview-pane:not(.dsm-fullscreen) .dsm-mp-card {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+#preview-pane:not(.dsm-fullscreen).is-audio-preview #preview-pane-stage {
+  flex: 0 1 auto !important;
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
 .dsm-mp-right {
   width: 100%;
-  max-width: 520px;
+  max-width: 600px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4001,7 +4018,7 @@ html.light .dsm-mp-fs-counter {
 .dsm-mp-cover-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: 72px;
   max-height: 235px;
   width: 100%;
   display: flex;
@@ -4111,7 +4128,16 @@ html.light .dsm-mp-times { color: #334155 !important; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 14px;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+.dsm-mp-controls .dsm-mp-btn,
+.dsm-mp-controls .dsm-mp-play {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .dsm-mp-controls { gap: 6px; }
 }
 .dsm-mp-btn-sec {
   font-size: 11px;
@@ -4126,7 +4152,7 @@ html.light .dsm-mp-times { color: #334155 !important; }
   width: 42px;
   height: 42px;
   border-radius: 999px;
-  border: 1px solid #475569;
+  border: 1.5px solid #ffffff;
   background: #1e293b;
   color: #f8fafc;
   display: inline-flex;
@@ -4164,7 +4190,7 @@ html.light .dsm-mp-times { color: #334155 !important; }
 .dsm-mp-play:active { transform: scale(0.94); }
 html.light .dsm-mp-btn {
   background: #ffffff !important;
-  border-color: #cbd5e1 !important;
+  border-color: #0f172a !important;
   color: #0f172a !important;
 }
 html.light .dsm-mp-btn:hover:not(:disabled) {
@@ -4180,7 +4206,7 @@ html.light .dsm-mp-btn.on {
 
 .dsm-mp-extras {
   width: 100%;
-  max-width: 440px;
+  max-width: 560px;
   min-width: 0;
   display: flex;
   flex-direction: row;
@@ -6897,14 +6923,17 @@ html.light .dsm-ipo-times {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 12px;
   margin-top: 2px;
+}
+@media (max-width: 480px) {
+  .dsm-ipo-ctrls { gap: 6px; }
 }
 .dsm-ipo-cbtn {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  border: 1px solid #334155;
+  border: 1.5px solid #ffffff;
   background: #1e293b;
   color: #ffffff;
   display: inline-flex;
@@ -6920,7 +6949,7 @@ html.light .dsm-ipo-times {
 }
 html.light .dsm-ipo-cbtn {
   background: #ffffff !important;
-  border-color: #cbd5e1 !important;
+  border-color: #0f172a !important;
   color: #334155 !important;
 }
 .dsm-ipo-cbtn.is-on {
@@ -10304,12 +10333,37 @@ html.light .dsm-epub-icloud-split.is-synced .dsm-epub-icloud-pick-btn {
   width: 100%;
   display: flex;
   align-items: stretch;
-  height: 34px;
+  height: 30px;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid rgba(56, 189, 248, 0.5);
   background: rgba(14, 165, 233, 0.16);
   transition: background 0.14s ease, border-color 0.14s ease;
+}
+/* Kompakte Vorschau-Fußzeile (Desktop, nicht Vollbild) */
+@media (min-width: 769px) {
+  #preview-pane:not(.dsm-fullscreen) #preview-pane-meta {
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+    gap: 5px;
+  }
+  #preview-pane:not(.dsm-fullscreen) #preview-pane-meta > div:last-child {
+    gap: 6px !important;
+    padding-top: 2px !important;
+  }
+  #preview-pane:not(.dsm-fullscreen) #btn-preview-open-app,
+  #preview-pane:not(.dsm-fullscreen) #btn-preview-open-exp,
+  #preview-pane:not(.dsm-fullscreen) #btn-preview-office-app {
+    height: 30px;
+    min-height: 30px;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    font-size: 12px;
+  }
+  #preview-pane:not(.dsm-fullscreen) #dsm-preview-icloud-split .dsm-epub-icloud-btn,
+  #preview-pane:not(.dsm-fullscreen) #dsm-preview-icloud-split .dsm-epub-icloud-pick-btn {
+    font-size: 12px;
+  }
 }
 .dsm-preview-icloud-split .dsm-epub-icloud-btn {
   flex: 1 1 auto;
@@ -11309,6 +11363,7 @@ html.light #btn-preview-bookmarks:hover {
   width: min(350px, calc(100vw - 20px));
   max-width: calc(100vw - 20px);
   max-height: calc(100dvh - 12px);
+  box-sizing: border-box;
   border-radius: 12px;
   background: #0f172a;
   border: 1px solid #334155;
@@ -11318,6 +11373,12 @@ html.light #btn-preview-bookmarks:hover {
   flex-direction: column;
   overflow: hidden;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+.dsm-bm-popover.in-stage {
+  position: absolute;
+  z-index: 65;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 12px);
 }
 html.light .dsm-bm-popover {
   background: #ffffff !important;

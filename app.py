@@ -3860,7 +3860,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
     cover_imgs, cover_sig = _load_tv_cover_pil_images(audio_path, max_covers=(6 if rotate_covers else 1))
     use_multi = bool(rotate_covers and len(cover_imgs) >= 2)
     st = os.stat(audio_path)
-    key_raw = f"v6|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
+    key_raw = f"v7|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
 
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
@@ -3903,6 +3903,11 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
             except Exception:
                 pass
 
+            # Für lange Hörbücher (> 20 Min.) nur 1 Poster mit niedriger Framerate -> schnell & seekbar!
+            is_long_audio = bool(dur_sec > 1200.0)
+            if is_long_audio:
+                use_multi = False
+
             if use_multi:
                 slide_sec = 10
                 slide_bmps = []
@@ -3929,17 +3934,20 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
                 poster_bmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}.bmp")
                 cleanup_files.append(poster_bmp)
                 _render_airplay_tv_poster(audio_path, poster_bmp, cover_img=(cover_imgs[0] if cover_imgs else None))
-                video_input_args = ["-loop", "1", "-framerate", "1", *dur_args, "-i", poster_bmp]
+                fr_in = "0.5" if is_long_audio else "1"
+                video_input_args = ["-loop", "1", "-framerate", fr_in, *dur_args, "-i", poster_bmp]
 
             ext = os.path.splitext(audio_path)[1].lower()
             audio_args = ["-c:a", "copy"] if ext in {".m4a", ".aac"} else ["-c:a", acodec, "-b:a", "192k"]
+            v_fps = "0.5" if is_long_audio else "1"
+            v_gop = "1" if is_long_audio else "2"
 
             if vcodec == "libx264":
-                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-crf", "17", "-g", v_gop, "-pix_fmt", "yuv420p", "-r", v_fps]
             elif vcodec == "h264_mf":
-                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "96", "-scenario", "archive", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "96", "-scenario", "archive", "-g", v_gop, "-pix_fmt", "yuv420p", "-r", v_fps]
             else:
-                video_args = ["-c:v", vcodec, "-b:v", "2500k", "-g", "2", "-pix_fmt", "yuv420p", "-r", "1"]
+                video_args = ["-c:v", vcodec, "-b:v", "2500k", "-g", v_gop, "-pix_fmt", "yuv420p", "-r", v_fps]
 
             cmd = [
                 ff_exe, "-y", "-hide_banner", "-loglevel", "error",
@@ -3953,7 +3961,8 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
                 "-movflags", "+faststart",
                 tmp_mp4,
             ]
-            res = subprocess.run(cmd, capture_output=True, timeout=45, creationflags=flags)
+            run_timeout = max(45, int(dur_sec / 60) + 60)
+            res = subprocess.run(cmd, capture_output=True, timeout=run_timeout, creationflags=flags)
             if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
                 return None, 500
 
