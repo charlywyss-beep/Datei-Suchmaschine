@@ -7315,6 +7315,12 @@ async function loadPreviewPaneForPath(path, fileHint = null, opts = null) {
     if (plBox) plBox.classList.add('hidden');
   }
 
+  const bmFooterBtn = document.getElementById('btn-preview-bookmarks');
+  if (bmFooterBtn) {
+    bmFooterBtn.classList.toggle('hidden', !isAudNow);
+  }
+  if (!isAudNow && typeof dsmCloseBookmarksMenu === 'function') dsmCloseBookmarksMenu();
+
   const coverSearchBtn = document.getElementById('btn-preview-cover-search');
   if (coverSearchBtn) {
     coverSearchBtn.classList.toggle('hidden', !(isAudNow || isDirNow));
@@ -11916,20 +11922,37 @@ function _dsmAudioEl() {
     _dsmMusic.bound = true;
     el.setAttribute('x-webkit-airplay', 'allow');
     el.volume = _dsmMusic.volume;
-    el.addEventListener('timeupdate', _dsmSyncMusicUi);
-    el.addEventListener('loadedmetadata', _dsmSyncMusicUi);
+    el.addEventListener('timeupdate', () => {
+      _dsmSyncMusicUi();
+      if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(false, false, false);
+    });
+    el.addEventListener('loadedmetadata', () => {
+      _dsmSyncMusicUi();
+      if (typeof _dsmApplyPendingResume === 'function') _dsmApplyPendingResume();
+      if (typeof _dsmSyncBookmarksButtonUi === 'function') _dsmSyncBookmarksButtonUi();
+    });
     el.addEventListener('seeked', () => {
       _dsmMusic.seekHoldUntil = 0;
       if (typeof _dsmIpo !== 'undefined') _dsmIpo.seekHoldUntil = 0;
       _dsmSyncMusicUi();
+      if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(true, false, false);
       if (typeof _dsmIpo !== 'undefined' && _dsmIpo.open && typeof _dsmIpoSyncProgress === 'function') {
         _dsmIpoSyncProgress();
       }
     });
     el.addEventListener('play', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); _dsmSyncWakeLock(); });
-    el.addEventListener('pause', () => { _dsmSyncMusicUi(); _dsmSyncCoverTimer(); _dsmSyncWakeLock(); });
+    el.addEventListener('pause', () => {
+      _dsmSyncMusicUi();
+      _dsmSyncCoverTimer();
+      _dsmSyncWakeLock();
+      if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(true, false, false);
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') _dsmSyncWakeLock();
+      else if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(true, false, true);
+    });
+    window.addEventListener('pagehide', () => {
+      if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(true, false, true);
     });
     el.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
       _dsmMusic.airplayAvailable = !!(e && e.availability === 'available');
@@ -11945,6 +11968,7 @@ function _dsmAudioEl() {
       }
     });
     el.addEventListener('ended', () => {
+      if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(true, true, false);
       if (_dsmMusic.repeat === 'one') {
         el.currentTime = 0;
         el.play().catch(() => {});
@@ -12267,7 +12291,10 @@ function _dsmStartDlnaPoll() {
       _dsmMusic.dlnaPos = Number(d.position || 0);
       if (Number(d.duration || 0) > 0) _dsmMusic.dlnaDur = Number(d.duration);
       if (typeof d.volume === 'number') _dsmMusic.dlnaVol = d.volume;
-      if (_dsmMusic.dlnaState === 'PLAYING') _dsmMusic.dlnaSawPlaying = true;
+      if (_dsmMusic.dlnaState === 'PLAYING') {
+        _dsmMusic.dlnaSawPlaying = true;
+        if (typeof _dsmSaveAudioProgress === 'function') _dsmSaveAudioProgress(false, false, false);
+      }
       _dsmSyncMusicUi();
       // Titelende auf dem TV erkannt -> automatisch zum nächsten Lied (Auto-Weiter / Repeat)!
       if (_dsmMusic.dlnaSawPlaying && (_dsmMusic.dlnaState === 'STOPPED' || _dsmMusic.dlnaState === 'NO_MEDIA_PRESENT') && prevState !== 'STOPPED') {
@@ -12782,7 +12809,13 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   if (audioEl) {
     if (_dsmMusic.currentPath !== path) {
       _dsmMusic.currentPath = path;
+      if (_dsmMusic.currentPath && _dsmMusic.currentPath !== path && typeof _dsmSaveAudioProgress === 'function') {
+        _dsmSaveAudioProgress(true, false, false);
+      }
       _dsmMusic.currentAllowCloud = !!allowCloud;
+      _dsmMusic._pendingResumeSec = 0;
+      _dsmMusic._pendingResumeDevice = '';
+      _dsmMusic._resumeAppliedPath = '';
       if (_dsmIsDlnaActive()) {
         try { audioEl.pause(); } catch (_) {}
         _dsmDlnaPlayPath(path, !!allowCloud, 0);
@@ -12882,6 +12915,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
             ${dlnaBtnHtml}
           </div>
           <div class="dsm-mp-extras-group dsm-mp-extras-modes">
+            <button id="dsm-mp-bookmarks-btn" type="button" class="dsm-mp-mini dsm-mp-bm-btn hidden" onclick="dsmToggleBookmarksMenu(event, this)" title="Kapitel &amp; Lesezeichen (PC, iPhone &amp; iPad synchron)"><i class="fa-solid fa-bookmark text-[10px]"></i><span id="dsm-mp-bm-label">Marken</span></button>
             <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover</button>
             <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmMusic.autoNext ? 'on' : 'off'}" onclick="dsmMusicToggleAutoNext()" title="Automatisch zum nächsten Titel wechseln">⏭ Auto-Weiter</button>
           </div>
@@ -12903,6 +12937,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
   _dsmStopCoverTimer();
   _dsmMusic.covers = [];
   _dsmMusic.coverIdx = 0;
+  if (typeof _dsmLoadAudioProgress === 'function') _dsmLoadAudioProgress(path, reqSeq);
 
   // Alle verfügbaren Cover prüfen (eingebettet + Ordner-JPGs + Front/Back/Booklet/Sleeves) -> automatischer Wechsel bei >= 2 Covern!
   const covBust = _dsmCoverBust || Date.now();
@@ -13144,6 +13179,406 @@ function dsmMusicToggleAutoNext() {
     b.classList.toggle('off', !_dsmMusic.autoNext);
     b.textContent = '⏭ Auto-Weiter';
   }
+}
+
+// ============================================================================
+// HÖRBUCH-FORTSCHRITT, KAPITEL & LESEZEICHEN (PC, IPHONE, IPAD & TV SYNCHRON)
+// ============================================================================
+function _dsmGetCurrentAudioPosDur() {
+  if (_dsmIsDlnaActive()) {
+    return {
+      pos: Number(_dsmMusic.dlnaPos || 0),
+      dur: Number(_dsmMusic.dlnaDur || 0),
+    };
+  }
+  const el = _dsmAudioEl();
+  return {
+    pos: (el && Number.isFinite(el.currentTime)) ? el.currentTime : 0,
+    dur: (el && Number.isFinite(el.duration) && el.duration > 0) ? el.duration : 0,
+  };
+}
+
+function _dsmIsAudiobookOrMarked(path, dur = 0, pData = null) {
+  const p = String(path || '');
+  if (!p) return false;
+  if (/\.m4b$/i.test(p)) return true;
+  if (/h[öo]rbuch|hoerb[üu]cher|audiobook|podcast/i.test(p)) return true;
+  if (Number(dur || 0) >= 900) return true;
+  const d = pData || _dsmMusic.progressData;
+  if (d && d.path === p) {
+    if ((Array.isArray(d.bookmarks) && d.bookmarks.length > 0)) return true;
+    if ((Array.isArray(d.chapters) && d.chapters.length > 0)) return true;
+    if (Number(d.position || 0) >= 10) return true;
+  }
+  return false;
+}
+
+function _dsmSyncBookmarksButtonUi() {
+  const path = _dsmMusic.currentPath || '';
+  const { dur } = _dsmGetCurrentAudioPosDur();
+  const d = (_dsmMusic.progressData && _dsmMusic.progressData.path === path) ? _dsmMusic.progressData : null;
+  const bmCnt = (d && Array.isArray(d.bookmarks)) ? d.bookmarks.length : 0;
+  const chCnt = (d && Array.isArray(d.chapters)) ? d.chapters.length : 0;
+  const totalMarks = bmCnt + chCnt;
+  const showInPlayer = _dsmIsAudiobookOrMarked(path, dur || (d ? d.duration : 0), d);
+
+  const btn = document.getElementById('dsm-mp-bookmarks-btn');
+  const lbl = document.getElementById('dsm-mp-bm-label');
+  if (btn) {
+    btn.classList.toggle('hidden', !showInPlayer);
+    btn.classList.toggle('has-marks', totalMarks > 0 || Boolean(d && d.position >= 10));
+  }
+  if (lbl) {
+    lbl.textContent = totalMarks > 0 ? `Marken (${totalMarks})` : 'Marken';
+  }
+  const fLbl = document.getElementById('btn-preview-bookmarks-label');
+  if (fLbl) {
+    fLbl.textContent = totalMarks > 0 ? `Marken (${totalMarks})` : 'Marken';
+  }
+}
+
+function _dsmApplyPendingResume() {
+  const sec = Number(_dsmMusic._pendingResumeSec || 0);
+  const path = _dsmMusic.currentPath || '';
+  if (!path || sec < 10 || _dsmMusic._resumeAppliedPath === path) return;
+  const el = _dsmAudioEl();
+  if (_dsmIsDlnaActive()) {
+    _dsmMusic._resumeAppliedPath = path;
+    _dsmMusic._pendingResumeSec = 0;
+    _dsmMusic.dlnaPos = sec;
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: sec });
+    _dsmSyncMusicUi();
+    const devTxt = _dsmMusic._pendingResumeDevice ? ` (${_dsmMusic._pendingResumeDevice})` : '';
+    showToast(`🔖 Weiter ab ${_dsmFmtSec(sec)}${devTxt}`, 'info');
+    return;
+  }
+  if (!el || el.readyState < 1) return;
+  const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+  if (dur > 0 && sec >= dur - 15) {
+    _dsmMusic._pendingResumeSec = 0;
+    _dsmMusic._resumeAppliedPath = path;
+    return;
+  }
+  _dsmMusic._resumeAppliedPath = path;
+  _dsmMusic._pendingResumeSec = 0;
+  try { el.currentTime = sec; } catch (_) {}
+  _dsmSyncMusicUi();
+  const devTxt = _dsmMusic._pendingResumeDevice ? ` (${_dsmMusic._pendingResumeDevice})` : '';
+  showToast(`🔖 Weiter ab ${_dsmFmtSec(sec)}${devTxt}`, 'info');
+}
+
+function _dsmLoadAudioProgress(path, reqSeq) {
+  if (!path) return;
+  _dsmMusic.progressData = { path, position: 0, duration: 0, device: '', bookmarks: [], chapters: [] };
+  _dsmSyncBookmarksButtonUi();
+  fetch('/api/audio-progress?path=' + encodeURIComponent(path))
+    .then(r => (r && r.ok ? r.json() : null))
+    .then(d => {
+      if (!d || !d.ok) return;
+      if (typeof reqSeq === 'number' && reqSeq !== _previewLoadSeq) return;
+      if (_dsmMusic.currentPath !== path) return;
+      _dsmMusic.progressData = {
+        path,
+        position: Number(d.position || 0),
+        duration: Number(d.duration || 0),
+        device: String(d.device || ''),
+        bookmarks: Array.isArray(d.bookmarks) ? d.bookmarks : [],
+        chapters: Array.isArray(d.chapters) ? d.chapters : [],
+      };
+      _dsmSyncBookmarksButtonUi();
+      const savedPos = Number(d.position || 0);
+      const savedDur = Number(d.duration || 0);
+      if (savedPos >= 10 && (!savedDur || savedPos < savedDur - 15) && _dsmMusic._resumeAppliedPath !== path) {
+        _dsmMusic._pendingResumeSec = savedPos;
+        _dsmMusic._pendingResumeDevice = String(d.device || '');
+        _dsmApplyPendingResume();
+      }
+      if (document.getElementById('dsm-bm-popover')) {
+        _dsmRenderBookmarksPopoverBody();
+      }
+    })
+    .catch(() => {});
+}
+
+function _dsmSaveAudioProgress(force = false, reset = false, useBeacon = false) {
+  const path = _dsmMusic.currentPath || '';
+  if (!path) return;
+  const { pos, dur } = _dsmGetCurrentAudioPosDur();
+  const effDur = dur || (_dsmMusic.progressData && _dsmMusic.progressData.path === path ? Number(_dsmMusic.progressData.duration || 0) : 0);
+  if (!reset && !_dsmIsAudiobookOrMarked(path, effDur, _dsmMusic.progressData)) return;
+  if (!reset && pos < 5 && !force) return;
+  const now = Date.now();
+  if (!force && !reset && (now - Number(_dsmMusic._lastProgressSaveTs || 0)) < 5000) return;
+  _dsmMusic._lastProgressSaveTs = now;
+
+  const payload = JSON.stringify({
+    path,
+    position: reset ? 0 : pos,
+    duration: effDur,
+    device: typeof _dsmGetClientName === 'function' ? _dsmGetClientName() : 'PC',
+    reset: Boolean(reset),
+  });
+  if (_dsmMusic.progressData && _dsmMusic.progressData.path === path) {
+    _dsmMusic.progressData.position = reset ? 0 : pos;
+    if (effDur > 0) _dsmMusic.progressData.duration = effDur;
+    _dsmMusic.progressData.device = typeof _dsmGetClientName === 'function' ? _dsmGetClientName() : 'PC';
+  }
+  if (useBeacon && navigator.sendBeacon) {
+    try {
+      navigator.sendBeacon('/api/audio-progress', new Blob([payload], { type: 'application/json' }));
+      return;
+    } catch (_) {}
+  }
+  fetch('/api/audio-progress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload,
+  }).catch(() => {});
+}
+
+function dsmCloseBookmarksMenu() {
+  const pop = document.getElementById('dsm-bm-popover');
+  if (pop) pop.remove();
+}
+
+function _dsmRenderBookmarksPopoverBody() {
+  const body = document.getElementById('dsm-bm-popover-body');
+  if (!body) return;
+  const path = _dsmMusic.currentPath || '';
+  const { pos } = _dsmGetCurrentAudioPosDur();
+  const d = (_dsmMusic.progressData && _dsmMusic.progressData.path === path)
+    ? _dsmMusic.progressData
+    : { position: 0, device: '', bookmarks: [], chapters: [] };
+  const bms = Array.isArray(d.bookmarks) ? d.bookmarks : [];
+  const chs = Array.isArray(d.chapters) ? d.chapters : [];
+  const curPosFmt = _dsmFmtSec(pos);
+  const savedPos = Number(d.position || 0);
+  const resumeTxt = savedPos >= 10
+    ? `Gemerkt: <strong>${_dsmFmtSec(savedPos)}</strong>${d.device ? ` · ${escapeHtml(d.device)}` : ''}`
+    : 'Fortschritt wird automatisch gespeichert';
+
+  let listHtml = '';
+  if (bms.length > 0) {
+    listHtml += `<div class="dsm-bm-section-lbl">Eigene Marken (${bms.length})</div>`;
+    listHtml += bms.map(bm => {
+      const t = Number(bm.time || 0);
+      const escId = escapeJs(bm.id || '');
+      return `<div class="dsm-bm-item" onclick="dsmJumpToBookmark(${t})">
+        <span class="dsm-bm-time-pill">${_dsmFmtSec(t)}</span>
+        <span class="dsm-bm-item-label">${escapeHtml(bm.label || ('Marke ' + _dsmFmtSec(t)))}</span>
+        ${bm.device ? `<span class="dsm-bm-dev">${escapeHtml(bm.device)}</span>` : ''}
+        <button type="button" class="dsm-bm-del" onclick="event.stopPropagation(); dsmDeleteBookmark('${escId}')" title="Marke löschen"><i class="fa-solid fa-xmark"></i></button>
+      </div>`;
+    }).join('');
+  }
+  if (chs.length > 0) {
+    listHtml += `<div class="dsm-bm-section-lbl">Kapitel (${chs.length})</div>`;
+    listHtml += chs.map((ch, idx) => {
+      const st = Number(ch.start || 0);
+      const nextSt = (idx + 1 < chs.length) ? Number(chs[idx + 1].start || 0) : Infinity;
+      const isAct = pos >= st && pos < nextSt;
+      return `<button type="button" class="dsm-bm-item${isAct ? ' is-active' : ''}" onclick="dsmJumpToBookmark(${st})">
+        <span class="dsm-bm-time-pill">${_dsmFmtSec(st)}</span>
+        <span class="dsm-bm-item-label">${escapeHtml(ch.title || ('Kapitel ' + (idx + 1)))}</span>
+      </button>`;
+    }).join('');
+  }
+  if (!bms.length && !chs.length) {
+    listHtml = '<div class="dsm-bm-empty">Noch keine Marken gesetzt – tippe oben auf <strong>+ ' + curPosFmt + '</strong>, um die aktuelle Stelle auf allen Geräten zu merken.</div>';
+  }
+
+  body.innerHTML = `
+    <div class="dsm-bm-resume-bar">
+      <span class="truncate">${resumeTxt}</span>
+      <button type="button" class="dsm-bm-reset-btn" onclick="dsmResetAudioProgress()" title="Fortschritt auf 0:00 zurücksetzen">↺ Von vorn</button>
+    </div>
+    <div class="dsm-bm-add-row">
+      <input id="dsm-bm-note-input" type="text" class="dsm-bm-input" placeholder="Notiz optional (z. B. Kapitel 5)" onkeydown="event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); dsmAddCurrentBookmark(); }">
+      <button type="button" class="dsm-bm-add-btn" onclick="dsmAddCurrentBookmark()" title="Marke an aktueller Stelle setzen">+ ${curPosFmt}</button>
+    </div>
+    <div class="dsm-bm-list">${listHtml}</div>
+  `;
+}
+
+function dsmToggleBookmarksMenu(ev, anchorBtn = null) {
+  if (ev) ev.stopPropagation();
+  const dlnaPop = document.getElementById('dsm-dlna-popover');
+  if (dlnaPop) dlnaPop.remove();
+  const existing = document.getElementById('dsm-bm-popover');
+  if (existing) { existing.remove(); return; }
+  if (!_dsmMusic.currentPath) return;
+
+  const pop = document.createElement('div');
+  pop.id = 'dsm-bm-popover';
+  pop.className = 'dsm-bm-popover';
+  pop.onclick = (e) => e.stopPropagation();
+  pop.innerHTML = `
+    <div class="dsm-bm-hdr">
+      <span><i class="fa-solid fa-bookmark text-blue-500 mr-1.5"></i>Kapitel &amp; Marken</span>
+      <button type="button" class="dsm-bm-close" onclick="dsmCloseBookmarksMenu()" title="Schließen"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div id="dsm-bm-popover-body"></div>
+  `;
+  document.body.appendChild(pop);
+  _dsmRenderBookmarksPopoverBody();
+
+  const btn = anchorBtn || document.getElementById('dsm-mp-bookmarks-btn') || document.getElementById('btn-preview-bookmarks');
+  const rect = btn ? btn.getBoundingClientRect() : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0, height: 0, bottom: window.innerHeight / 2 };
+  const pane = document.getElementById('preview-pane');
+  const isFs = Boolean(pane && pane.classList.contains('dsm-fullscreen'));
+  const isLand = window.innerWidth > window.innerHeight;
+  const rightCol = document.querySelector('#dsm-mp-card .dsm-mp-right');
+  const stageEl = document.getElementById('preview-pane-stage') || document.getElementById('dsm-mp-card');
+  const coverEl = document.getElementById('dsm-mp-cover-img') || document.getElementById('dsm-mp-cover-slot');
+  const cr = (coverEl && coverEl.offsetWidth > 0 && coverEl.offsetHeight > 0) ? coverEl.getBoundingClientRect() : null;
+  const extrasEl = document.querySelector('#dsm-mp-card .dsm-mp-extras');
+  const er = (extrasEl && extrasEl.offsetHeight > 0) ? extrasEl.getBoundingClientRect() : null;
+
+  let popW = Math.min(350, window.innerWidth - 20);
+  let left = Math.round((window.innerWidth - popW) / 2);
+  let top = 12;
+
+  if (isFs && isLand && rightCol) {
+    const rr = rightCol.getBoundingClientRect();
+    const minLeft = cr ? Math.ceil(cr.right + 12) : Math.ceil(rr.left + 8);
+    const availW = Math.max(240, window.innerWidth - minLeft - 10);
+    popW = Math.min(380, Math.floor(rr.width) - 8, availW);
+    left = Math.max(minLeft, Math.min(window.innerWidth - popW - 10, Math.round(rr.left + (rr.width - popW) / 2)));
+    top = (cr && cr.height > 80) ? Math.max(6, Math.floor(cr.top)) : 8;
+    const bottom = (cr && cr.height > 80) ? Math.min(window.innerHeight - 6, Math.ceil(cr.bottom)) : (window.innerHeight - 8);
+    const popH = Math.max(240, bottom - top);
+    pop.style.width = popW + 'px';
+    pop.style.height = popH + 'px';
+  } else {
+    if (window.innerWidth > 640 && stageEl) {
+      const sr = stageEl.getBoundingClientRect();
+      popW = sr.width >= 440
+        ? Math.min(410, Math.floor(sr.width) - 110)
+        : Math.max(280, Math.floor(sr.width) - 24);
+      if (cr && cr.width > 0) {
+        popW = Math.max(popW, Math.min(Math.floor(sr.width) - 20, Math.ceil(cr.width) + 16));
+      }
+      left = Math.max(10, Math.min(window.innerWidth - popW - 10, Math.round(sr.left + (sr.width - popW) / 2)));
+    } else {
+      popW = Math.min(window.innerWidth - 20, Math.max(350, cr ? Math.ceil(cr.width) + 16 : 350));
+      left = Math.round((window.innerWidth - popW) / 2);
+    }
+
+    pop.style.width = popW + 'px';
+    const bottomAnchor = (er && er.height > 0) ? Math.floor(er.top) - 10 : Math.floor(rect.top) - 10;
+    const coverTop = (cr && cr.height > 60) ? Math.max(10, Math.floor(cr.top) - 2) : null;
+    if (coverTop !== null && (bottomAnchor - coverTop) >= 240) {
+      top = coverTop;
+      const popH = Math.min(window.innerHeight - top - 12, bottomAnchor - top);
+      pop.style.height = popH + 'px';
+    } else {
+      pop.style.maxHeight = Math.min(460, window.innerHeight - 24) + 'px';
+      const popH = Math.min(pop.offsetHeight || 340, window.innerHeight - 24);
+      top = (rect.top > popH + 16) ? (rect.top - popH - 10) : (rect.bottom + 8);
+      top = Math.max(12, Math.min(window.innerHeight - popH - 12, top));
+    }
+  }
+
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+
+  const closeHandler = (e) => {
+    const p = document.getElementById('dsm-bm-popover');
+    if (!p) { document.removeEventListener('click', closeHandler); return; }
+    if (e && p.contains(e.target)) return;
+    p.remove();
+    document.removeEventListener('click', closeHandler);
+  };
+  setTimeout(() => document.addEventListener('click', closeHandler), 20);
+}
+
+async function dsmAddCurrentBookmark() {
+  const path = _dsmMusic.currentPath || '';
+  if (!path) return;
+  const { pos } = _dsmGetCurrentAudioPosDur();
+  const inp = document.getElementById('dsm-bm-note-input');
+  const label = inp ? inp.value.trim() : '';
+  try {
+    const r = await fetch('/api/audio-bookmarks/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path,
+        time: pos,
+        label,
+        device: typeof _dsmGetClientName === 'function' ? _dsmGetClientName() : 'PC',
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showToast('Marke konnte nicht gespeichert werden.', 'error');
+      return;
+    }
+    if (!_dsmMusic.progressData || _dsmMusic.progressData.path !== path) {
+      _dsmMusic.progressData = { path, position: pos, duration: 0, device: '', bookmarks: [], chapters: [] };
+    }
+    _dsmMusic.progressData.bookmarks = Array.isArray(d.bookmarks) ? d.bookmarks : [];
+    _dsmSaveAudioProgress(true, false, false);
+    _dsmSyncBookmarksButtonUi();
+    _dsmRenderBookmarksPopoverBody();
+    showToast(`🔖 Marke bei ${_dsmFmtSec(pos)} gespeichert`, 'success');
+  } catch (_) {
+    showToast('Verbindungsfehler beim Speichern der Marke.', 'error');
+  }
+}
+
+function dsmJumpToBookmark(sec) {
+  const target = Math.max(0, Number(sec || 0));
+  if (_dsmIsDlnaActive()) {
+    _dsmMusic.dlnaPos = target;
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: target });
+    _dsmSyncMusicUi();
+  } else {
+    const el = _dsmAudioEl();
+    if (el) {
+      try { el.currentTime = target; } catch (_) {}
+      if (el.paused) el.play().catch(() => {});
+      _dsmSyncMusicUi();
+    }
+  }
+  _dsmSaveAudioProgress(true, false, false);
+  dsmCloseBookmarksMenu();
+}
+
+async function dsmDeleteBookmark(bmId) {
+  const path = _dsmMusic.currentPath || '';
+  if (!path || !bmId) return;
+  try {
+    const r = await fetch('/api/audio-bookmarks/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, id: bmId }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return;
+    if (_dsmMusic.progressData && _dsmMusic.progressData.path === path) {
+      _dsmMusic.progressData.bookmarks = Array.isArray(d.bookmarks) ? d.bookmarks : [];
+    }
+    _dsmSyncBookmarksButtonUi();
+    _dsmRenderBookmarksPopoverBody();
+  } catch (_) {}
+}
+
+function dsmResetAudioProgress() {
+  if (_dsmIsDlnaActive()) {
+    _dsmMusic.dlnaPos = 0;
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: 0 });
+  } else {
+    const el = _dsmAudioEl();
+    if (el) {
+      try { el.currentTime = 0; } catch (_) {}
+    }
+  }
+  _dsmSaveAudioProgress(true, true, false);
+  _dsmSyncMusicUi();
+  _dsmSyncBookmarksButtonUi();
+  dsmCloseBookmarksMenu();
+  showToast('↺ Fortschritt auf 0:00 zurückgesetzt', 'info');
 }
 
 function dsmMusicSkip(sec) {

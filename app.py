@@ -2815,6 +2815,137 @@ def api_icloud_ebooks_target():
     return jsonify(res), (200 if res.get("success") else 400)
 
 
+_AUDIO_CHAPTERS_CACHE = {}
+
+
+def _extract_audio_chapters(path: str) -> list:
+    """Liest eingebettete Kapitel aus .m4b/.m4a/.mp3 via ffprobe (oder mutagen-Fallback). Öffnet keine Cloud-Platzhalter."""
+    import json
+    import shutil
+    import subprocess
+
+    if not path or not os.path.isfile(path):
+        return []
+    if file_service.is_cloud_placeholder_or_stream(path):
+        return []
+    try:
+        mtime = int(os.path.getmtime(path))
+    except Exception:
+        mtime = 0
+    cache_key = (os.path.normcase(os.path.abspath(path)), mtime)
+    if cache_key in _AUDIO_CHAPTERS_CACHE:
+        return list(_AUDIO_CHAPTERS_CACHE[cache_key])
+
+    chapters = []
+    # 1) ffprobe (neben ffmpeg oder im PATH)
+    ffprobe_exe = ""
+    try:
+        ff_exe, _ = _find_ffmpeg_and_encoder()
+        if ff_exe:
+            cand = os.path.join(os.path.dirname(ff_exe), "ffprobe.exe" if os.name == "nt" else "ffprobe")
+            if os.path.isfile(cand):
+                ffprobe_exe = cand
+    except Exception:
+        pass
+    if not ffprobe_exe:
+        ffprobe_exe = shutil.which("ffprobe") or ""
+
+    if ffprobe_exe:
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            res = subprocess.run(
+                [ffprobe_exe, "-v", "quiet", "-print_format", "json", "-show_chapters", path],
+                capture_output=True,
+                timeout=4,
+                creationflags=flags,
+            )
+            if res.returncode == 0 and res.stdout:
+                data = json.loads(res.stdout.decode("utf-8", "replace"))
+                for idx, ch in enumerate(data.get("chapters") or [], start=1):
+                    try:
+                        st = max(0.0, float(ch.get("start_time") or 0.0))
+                        en = max(st, float(ch.get("end_time") or st))
+                        tags = ch.get("tags") or {}
+                        title = str(tags.get("title") or tags.get("TITLE") or f"Kapitel {idx}").strip()
+                        chapters.append({"title": title, "start": round(st, 2), "end": round(en, 2)})
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    # 2) mutagen MP4-Kapitel Fallback (.m4b / .m4a)
+    if not chapters and os.path.splitext(path)[1].lower() in {".m4b", ".m4a", ".mp4"}:
+        try:
+            from mutagen.mp4 import MP4
+            mf = MP4(path)
+            ch_list = getattr(mf, "chapters", None) or []
+            for idx, ch in enumerate(ch_list, start=1):
+                st = max(0.0, float(getattr(ch, "start", 0.0) or 0.0))
+                title = str(getattr(ch, "title", "") or f"Kapitel {idx}").strip()
+                chapters.append({"title": title, "start": round(st, 2), "end": round(st, 2)})
+        except Exception:
+            pass
+
+    chapters.sort(key=lambda c: float(c.get("start") or 0.0))
+    if len(_AUDIO_CHAPTERS_CACHE) > 250:
+        _AUDIO_CHAPTERS_CACHE.clear()
+    _AUDIO_CHAPTERS_CACHE[cache_key] = chapters
+    return list(chapters)
+
+
+@app.route("/api/audio-progress", methods=["GET", "POST"])
+def api_audio_progress():
+    import json
+    if request.method == "GET":
+        path = (request.args.get("path") or "").strip()
+        if not path:
+            return jsonify({"ok": False, "error": "Pfad fehlt"}), 400
+        prog = file_service.get_audio_progress(path)
+        chapters = _extract_audio_chapters(path)
+        return jsonify({"ok": True, **prog, "chapters": chapters})
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        try:
+            raw = request.get_data(as_text=True) or ""
+            data = json.loads(raw) if raw.strip() else {}
+        except Exception:
+            data = {}
+    path = (data.get("path") or "").strip()
+    if not path:
+        return jsonify({"ok": False, "error": "Pfad fehlt"}), 400
+    position = float(data.get("position") or 0.0)
+    duration = float(data.get("duration") or 0.0)
+    device = (data.get("device") or "").strip() or _dlna_guess_client_name(request)
+    reset = bool(data.get("reset"))
+    saved = file_service.save_audio_progress(path, position=position, duration=duration, device=device, reset=reset)
+    return jsonify({"ok": True, **saved})
+
+
+@app.route("/api/audio-bookmarks/add", methods=["POST"])
+def api_audio_bookmarks_add():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    if not path:
+        return jsonify({"ok": False, "error": "Pfad fehlt"}), 400
+    time_sec = float(data.get("time") or 0.0)
+    label = (data.get("label") or "").strip()
+    device = (data.get("device") or "").strip() or _dlna_guess_client_name(request)
+    res = file_service.add_audio_bookmark(path, time_sec=time_sec, label=label, device=device)
+    return jsonify({"ok": True, **res})
+
+
+@app.route("/api/audio-bookmarks/delete", methods=["POST"])
+def api_audio_bookmarks_delete():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    bm_id = (data.get("id") or "").strip()
+    if not path or not bm_id:
+        return jsonify({"ok": False, "error": "Pfad oder ID fehlt"}), 400
+    res = file_service.delete_audio_bookmark(path, bm_id=bm_id)
+    return jsonify({"ok": True, **res})
+
+
 @app.route("/api/audio-covers", methods=["GET"])
 def api_audio_covers():
     """Liefert alle eindeutigen Cover-Bilder eines Songs/Albums (eingebettet + Ordner + Front/Back/Booklet/Sleeves)."""

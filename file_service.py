@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.28"
+APP_VERSION = "v2.0.29"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -5618,3 +5618,178 @@ def get_rich_file_preview_info(path: str, allow_cloud: bool = False) -> dict:
 
     info["text"] = f"Dateityp: {info['ext']}\nGröße: {size_fmt}\n\nUnten auf „Standard-App“ klicken, um die Datei vollständig zu öffnen."
     return info
+
+
+# ============================================================================
+# HÖRBUCH-FORTSCHRITT & LESEZEICHEN (GERÄTEÜBERGREIFEND: PC, IPHONE, IPAD, TV)
+# ============================================================================
+_AUDIO_BOOKMARKS_LOCK = threading.Lock()
+
+
+def _get_audio_bookmarks_file() -> str:
+    cfg_file = _get_config_file()
+    base_dir = os.path.dirname(os.path.abspath(cfg_file))
+    return os.path.join(base_dir, "audio_bookmarks.json")
+
+
+def _norm_audio_bookmark_key(path: str) -> str:
+    p = (path or "").strip()
+    if not p:
+        return ""
+    return os.path.normcase(os.path.normpath(p))
+
+
+def _load_audio_bookmarks_db() -> dict:
+    fp = _get_audio_bookmarks_file()
+    if not os.path.isfile(fp):
+        return {}
+    try:
+        with open(fp, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_audio_bookmarks_db(data: dict) -> bool:
+    fp = _get_audio_bookmarks_file()
+    try:
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        tmp = f"{fp}.tmp_{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp, fp)
+        return True
+    except Exception:
+        try:
+            if os.path.isfile(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        return False
+
+
+def _fmt_bookmark_time(sec: float) -> str:
+    s = max(0, int(round(float(sec or 0))))
+    h = s // 3600
+    m = (s % 3600) // 60
+    r = s % 60
+    if h > 0:
+        return f"{h}:{m:02d}:{r:02d}"
+    return f"{m}:{r:02d}"
+
+
+def get_audio_progress(path: str) -> dict:
+    key = _norm_audio_bookmark_key(path)
+    empty = {"position": 0.0, "duration": 0.0, "updated_at": 0, "device": "", "bookmarks": []}
+    if not key:
+        return empty
+    with _AUDIO_BOOKMARKS_LOCK:
+        db = _load_audio_bookmarks_db()
+        rec = db.get(key)
+        if not isinstance(rec, dict):
+            return empty
+        bms = rec.get("bookmarks")
+        if not isinstance(bms, list):
+            bms = []
+        bms_sorted = sorted(
+            [b for b in bms if isinstance(b, dict) and b.get("id")],
+            key=lambda b: float(b.get("time") or 0.0),
+        )
+        return {
+            "position": float(rec.get("position") or 0.0),
+            "duration": float(rec.get("duration") or 0.0),
+            "updated_at": int(rec.get("updated_at") or 0),
+            "device": str(rec.get("device") or ""),
+            "bookmarks": bms_sorted,
+        }
+
+
+def save_audio_progress(path: str, position: float, duration: float = 0.0, device: str = "", reset: bool = False) -> dict:
+    key = _norm_audio_bookmark_key(path)
+    if not key:
+        return {"position": 0.0, "duration": 0.0, "updated_at": 0, "device": "", "bookmarks": []}
+    pos = max(0.0, float(position or 0.0))
+    dur = max(0.0, float(duration or 0.0))
+    if reset or (dur >= 60.0 and pos >= max(0.0, dur - 15.0)):
+        pos = 0.0
+    now_ts = int(time.time())
+    dev_str = str(device or "").strip()[:40]
+    with _AUDIO_BOOKMARKS_LOCK:
+        db = _load_audio_bookmarks_db()
+        rec = db.get(key)
+        if not isinstance(rec, dict):
+            rec = {}
+        bms = rec.get("bookmarks") if isinstance(rec.get("bookmarks"), list) else []
+        if pos <= 0.0 and not bms:
+            if key in db:
+                db.pop(key, None)
+                _save_audio_bookmarks_db(db)
+            return {"position": 0.0, "duration": dur, "updated_at": now_ts, "device": dev_str, "bookmarks": []}
+        rec["position"] = round(pos, 2)
+        if dur > 0.0:
+            rec["duration"] = round(dur, 2)
+        rec["updated_at"] = now_ts
+        if dev_str:
+            rec["device"] = dev_str
+        rec["bookmarks"] = bms
+        db[key] = rec
+        _save_audio_bookmarks_db(db)
+        return {
+            "position": float(rec.get("position") or 0.0),
+            "duration": float(rec.get("duration") or 0.0),
+            "updated_at": int(rec.get("updated_at") or 0),
+            "device": str(rec.get("device") or ""),
+            "bookmarks": bms,
+        }
+
+
+def add_audio_bookmark(path: str, time_sec: float, label: str = "", device: str = "") -> dict:
+    import random
+    key = _norm_audio_bookmark_key(path)
+    if not key:
+        return {"bookmark": None, "bookmarks": []}
+    t_sec = max(0.0, round(float(time_sec or 0.0), 2))
+    lbl = str(label or "").strip()[:80] or f"Marke {_fmt_bookmark_time(t_sec)}"
+    dev_str = str(device or "").strip()[:40]
+    now_ts = int(time.time())
+    bm = {
+        "id": f"bm_{now_ts}_{random.randint(1000, 9999)}",
+        "time": t_sec,
+        "label": lbl,
+        "created_at": now_ts,
+        "device": dev_str,
+    }
+    with _AUDIO_BOOKMARKS_LOCK:
+        db = _load_audio_bookmarks_db()
+        rec = db.get(key)
+        if not isinstance(rec, dict):
+            rec = {"position": 0.0, "duration": 0.0, "updated_at": now_ts, "device": dev_str, "bookmarks": []}
+        bms = rec.get("bookmarks") if isinstance(rec.get("bookmarks"), list) else []
+        bms.append(bm)
+        bms.sort(key=lambda b: float(b.get("time") or 0.0))
+        rec["bookmarks"] = bms[:100]
+        rec["updated_at"] = now_ts
+        db[key] = rec
+        _save_audio_bookmarks_db(db)
+        return {"bookmark": bm, "bookmarks": list(rec["bookmarks"])}
+
+
+def delete_audio_bookmark(path: str, bm_id: str) -> dict:
+    key = _norm_audio_bookmark_key(path)
+    bid = str(bm_id or "").strip()
+    if not key or not bid:
+        return {"bookmarks": []}
+    with _AUDIO_BOOKMARKS_LOCK:
+        db = _load_audio_bookmarks_db()
+        rec = db.get(key)
+        if not isinstance(rec, dict):
+            return {"bookmarks": []}
+        bms = [b for b in (rec.get("bookmarks") or []) if isinstance(b, dict) and b.get("id") != bid]
+        rec["bookmarks"] = bms
+        if float(rec.get("position") or 0.0) <= 0.0 and not bms:
+            db.pop(key, None)
+        else:
+            db[key] = rec
+        _save_audio_bookmarks_db(db)
+        return {"bookmarks": bms}

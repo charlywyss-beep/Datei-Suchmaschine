@@ -841,6 +841,9 @@
                 <div class="flex items-center justify-between gap-2 cursor-pointer select-none" onclick="togglePreviewMetaDetails()" title="Datei-Details (Typ, Größe, Pfad) ein-/ausklappen">
                   <div id="preview-pane-name" class="font-bold text-slate-100 truncate min-w-0">Keine Datei ausgewählt</div>
                   <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="btn-preview-bookmarks" onclick="event.stopPropagation(); dsmToggleBookmarksMenu(event, this)" class="hidden px-2 py-0.5 rounded-md border border-slate-700/80 bg-slate-800/80 hover:bg-slate-700 text-[10.5px] font-semibold text-amber-300 flex items-center gap-1 transition" title="Hörbuch-Fortschritt, Kapitel &amp; Lesezeichen (PC, iPhone &amp; iPad synchron)">
+                      <i class="fa-solid fa-bookmark text-[10px]"></i><span id="btn-preview-bookmarks-label">Marken</span>
+                    </button>
                     <button type="button" id="btn-preview-cover-search" onclick="event.stopPropagation(); dsmOpenCoverSearchForActive()" class="hidden px-2 py-0.5 rounded-md border border-slate-700/80 bg-slate-800/80 hover:bg-slate-700 text-[10.5px] font-semibold text-blue-300 flex items-center gap-1 transition" title="Cover für diesen Song oder Ordner (bis 3 Stk.) suchen &amp; zuweisen">
                       <i class="fa-regular fa-image text-[10px]"></i><span id="btn-preview-cover-search-label">Song-Cover</span>
                     </button>
