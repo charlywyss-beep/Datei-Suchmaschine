@@ -2815,29 +2815,161 @@ def api_icloud_ebooks_target():
     return jsonify(res), (200 if res.get("success") else 400)
 
 
+import re
+
 _AUDIO_CHAPTERS_CACHE = {}
+_AUDIO_SRT_CACHE = {}
+_AUDIO_EXTS_FOR_SRT = {".mp3", ".m4a", ".m4b", ".aac", ".flac", ".ogg", ".opus", ".wav", ".wma"}
 
 
-def _extract_audio_chapters(path: str) -> list:
-    """Liest eingebettete Kapitel aus .m4b/.m4a/.mp3 via ffprobe (oder mutagen-Fallback). Öffnet keine Cloud-Platzhalter."""
+def _norm_audio_stem(filename: str) -> str:
+    stem = os.path.splitext(filename or "")[0]
+    stem = re.sub(r"\.(?:deutsch|german|de|en|english|asr)$", "", stem, flags=re.IGNORECASE)
+    stem = re.sub(r"\s*\([^)]*\)\s*", " ", stem)
+    stem = re.sub(r"\s*\[[^\]]*\]\s*", " ", stem)
+    stem = re.sub(r"[^a-z0-9äöüß]+", " ", stem.lower()).strip()
+    return stem
+
+
+def _find_companion_srt(audio_path: str) -> str:
+    """Sucht passende Begleit-.srt/.vtt-Datei im selben Ordner (ignoriert Cloud-Platzhalter)."""
+    if not audio_path:
+        return ""
+    folder = os.path.dirname(audio_path)
+    if not folder or not os.path.isdir(folder):
+        return ""
+    try:
+        entries = os.listdir(folder)
+    except Exception:
+        return ""
+
+    srt_files = []
+    audio_count = 0
+    for fn in entries:
+        low = fn.lower()
+        ext = os.path.splitext(low)[1]
+        full = os.path.join(folder, fn)
+        if ext in _AUDIO_EXTS_FOR_SRT:
+            audio_count += 1
+        elif ext in {".srt", ".vtt"} and os.path.isfile(full):
+            if not file_service.is_cloud_placeholder_or_stream(full):
+                srt_files.append((fn, full))
+
+    if not srt_files:
+        return ""
+
+    base_norm = _norm_audio_stem(os.path.basename(audio_path))
+    scored = []
+    for fn, full in srt_files:
+        cand_norm = _norm_audio_stem(fn)
+        score = 0
+        if cand_norm and base_norm:
+            if cand_norm == base_norm:
+                score += 100
+            elif cand_norm in base_norm or base_norm in cand_norm:
+                score += 75
+            else:
+                b_words = set(base_norm.split())
+                c_words = set(cand_norm.split())
+                overlap = len(b_words & c_words)
+                if overlap >= 2:
+                    score += 30 + overlap * 5
+        if score == 0 and audio_count <= 1:
+            score = 20
+        if score > 0:
+            low = fn.lower()
+            if ".deutsch." in low or ".de." in low or "(deutsch)" in low:
+                score += 10
+            if "asr" not in low:
+                score += 5
+            if low.endswith(".srt"):
+                score += 2
+            scored.append((score, fn.lower(), full))
+
+    if not scored:
+        return ""
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return scored[0][2]
+
+
+def _parse_srt_timestamp(ts: str) -> float:
+    m = re.match(r"^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$", ts or "")
+    if not m:
+        return -1.0
+    h = int(m.group(1) or 0)
+    mi = int(m.group(2) or 0)
+    s = int(m.group(3) or 0)
+    ms_raw = m.group(4) or "0"
+    ms = int(ms_raw.ljust(3, "0")[:3])
+    return h * 3600.0 + mi * 60.0 + s + ms / 1000.0
+
+
+def _parse_srt_blocks(srt_path: str) -> list:
+    """Parst .srt/.vtt in Liste aus (start_sec, end_sec, clean_text), gecacht nach (Pfad, mtime)."""
+    import html as _html
+
+    if not srt_path or not os.path.isfile(srt_path):
+        return []
+    try:
+        mtime = int(os.path.getmtime(srt_path))
+    except Exception:
+        mtime = 0
+    key = (os.path.normcase(os.path.abspath(srt_path)), mtime)
+    if key in _AUDIO_SRT_CACHE:
+        return _AUDIO_SRT_CACHE[key]
+
+    try:
+        with open(srt_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            raw = f.read()
+    except Exception:
+        return []
+
+    blocks = []
+    for chunk in re.split(r"\r?\n\s*\r?\n", raw):
+        lines = [ln.strip() for ln in chunk.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        ts_idx = -1
+        for i, ln in enumerate(lines[:3]):
+            if "-->" in ln:
+                ts_idx = i
+                break
+        if ts_idx < 0 or ts_idx + 1 >= len(lines):
+            continue
+        parts = lines[ts_idx].split("-->")
+        if len(parts) < 2:
+            continue
+        st = _parse_srt_timestamp(parts[0].strip().split(" ")[0])
+        en = _parse_srt_timestamp(parts[1].strip().split(" ")[0])
+        if st < 0:
+            continue
+        if en < st:
+            en = st
+        text = " ".join(lines[ts_idx + 1:])
+        text = _html.unescape(text)
+        text = re.sub(r"<[^>]+>", "", text)
+        text = re.sub(r"^\s*>>+\s*", "", text)
+        text = re.sub(r"\s+", " ", text).strip()
+        if text:
+            blocks.append((round(st, 2), round(en, 2), text))
+
+    if len(_AUDIO_SRT_CACHE) >= 20:
+        _AUDIO_SRT_CACHE.clear()
+    _AUDIO_SRT_CACHE[key] = blocks
+    return blocks
+
+
+def _probe_audio_chapters_and_duration(path: str) -> tuple:
+    """Liest eingebettete Kapitel & Dauer via ffprobe, ffmpeg -i (stderr) oder mutagen."""
     import json
     import shutil
     import subprocess
 
-    if not path or not os.path.isfile(path):
-        return []
-    if file_service.is_cloud_placeholder_or_stream(path):
-        return []
-    try:
-        mtime = int(os.path.getmtime(path))
-    except Exception:
-        mtime = 0
-    cache_key = (os.path.normcase(os.path.abspath(path)), mtime)
-    if cache_key in _AUDIO_CHAPTERS_CACHE:
-        return list(_AUDIO_CHAPTERS_CACHE[cache_key])
-
     chapters = []
-    # 1) ffprobe (neben ffmpeg oder im PATH)
+    duration_sec = 0.0
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    ff_exe = ""
     ffprobe_exe = ""
     try:
         ff_exe, _ = _find_ffmpeg_and_encoder()
@@ -2850,17 +2982,22 @@ def _extract_audio_chapters(path: str) -> list:
     if not ffprobe_exe:
         ffprobe_exe = shutil.which("ffprobe") or ""
 
+    # 1) ffprobe (falls installiert)
     if ffprobe_exe:
         try:
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             res = subprocess.run(
-                [ffprobe_exe, "-v", "quiet", "-print_format", "json", "-show_chapters", path],
+                [ffprobe_exe, "-v", "quiet", "-print_format", "json", "-show_chapters", "-show_format", path],
                 capture_output=True,
                 timeout=4,
                 creationflags=flags,
             )
             if res.returncode == 0 and res.stdout:
                 data = json.loads(res.stdout.decode("utf-8", "replace"))
+                fmt = data.get("format") or {}
+                try:
+                    duration_sec = max(0.0, float(fmt.get("duration") or 0.0))
+                except Exception:
+                    pass
                 for idx, ch in enumerate(data.get("chapters") or [], start=1):
                     try:
                         st = max(0.0, float(ch.get("start_time") or 0.0))
@@ -2873,11 +3010,51 @@ def _extract_audio_chapters(path: str) -> list:
         except Exception:
             pass
 
-    # 2) mutagen MP4-Kapitel Fallback (.m4b / .m4a)
+    # 2) ffmpeg -i (stderr) – funktioniert auf jedem PC mit ffmpeg.exe auch ohne ffprobe/mutagen!
+    if (not chapters or duration_sec <= 0) and ff_exe and os.path.isfile(ff_exe):
+        try:
+            res = subprocess.run(
+                [ff_exe, "-hide_banner", "-i", path],
+                capture_output=True,
+                timeout=4,
+                creationflags=flags,
+            )
+            stderr_txt = (res.stderr or b"").decode("utf-8", "replace")
+            if duration_sec <= 0:
+                dm = re.search(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)", stderr_txt)
+                if dm:
+                    duration_sec = int(dm.group(1)) * 3600.0 + int(dm.group(2)) * 60.0 + float(dm.group(3))
+            if not chapters:
+                cur_ch = None
+                for raw_ln in stderr_txt.splitlines():
+                    cm = re.match(r"^\s*Chapter\s+#\d+:\d+:\s*start\s+([0-9.]+),\s*end\s+([0-9.]+)", raw_ln)
+                    if cm:
+                        if cur_ch is not None:
+                            chapters.append(cur_ch)
+                        st = max(0.0, float(cm.group(1)))
+                        en = max(st, float(cm.group(2)))
+                        cur_ch = {"title": f"Kapitel {len(chapters) + 1}", "start": round(st, 2), "end": round(en, 2)}
+                    elif cur_ch is not None:
+                        tm = re.match(r"^\s*title\s*:\s*(.+)$", raw_ln, re.IGNORECASE)
+                        if tm:
+                            t = tm.group(1).strip()
+                            if t:
+                                cur_ch["title"] = t
+                        elif re.match(r"^\s*Stream\s+#", raw_ln):
+                            chapters.append(cur_ch)
+                            cur_ch = None
+                if cur_ch is not None:
+                    chapters.append(cur_ch)
+        except Exception:
+            pass
+
+    # 3) mutagen MP4-Kapitel Fallback (.m4b / .m4a)
     if not chapters and os.path.splitext(path)[1].lower() in {".m4b", ".m4a", ".mp4"}:
         try:
             from mutagen.mp4 import MP4
             mf = MP4(path)
+            if duration_sec <= 0 and getattr(mf, "info", None):
+                duration_sec = max(0.0, float(getattr(mf.info, "length", 0.0) or 0.0))
             ch_list = getattr(mf, "chapters", None) or []
             for idx, ch in enumerate(ch_list, start=1):
                 st = max(0.0, float(getattr(ch, "start", 0.0) or 0.0))
@@ -2886,11 +3063,217 @@ def _extract_audio_chapters(path: str) -> list:
         except Exception:
             pass
 
+    return chapters, round(duration_sec, 2)
+
+
+def _parse_txt_or_cue_chapters(audio_path: str) -> tuple:
+    """Liest YouTube-Zeitstempel aus Begleit-.txt (Beschreibung/Kapitel) oder .cue-Dateien im Ordner."""
+    folder = os.path.dirname(audio_path)
+    if not folder or not os.path.isdir(folder):
+        return [], ""
+    try:
+        entries = sorted(os.listdir(folder))
+    except Exception:
+        return [], ""
+
+    base_norm = _norm_audio_stem(os.path.basename(audio_path))
+    txt_cands = []
+    cue_cands = []
+    for fn in entries:
+        low = fn.lower()
+        full = os.path.join(folder, fn)
+        if not os.path.isfile(full) or file_service.is_cloud_placeholder_or_stream(full):
+            continue
+        if low.endswith(".txt"):
+            cn = _norm_audio_stem(fn)
+            if any(k in low for k in ("beschreibung", "chapter", "kapitel", "inhalt", "tracklist")) or (cn and base_norm and (cn in base_norm or base_norm in cn)):
+                txt_cands.append(full)
+        elif low.endswith(".cue"):
+            cue_cands.append(full)
+
+    # 1) .txt mit YouTube-Zeitstempeln (z. B. "00:00:00 Prolog" oder "Kapitel 2 - 00:35:10")
+    ts_lead = re.compile(r"^\s*[\[\(]?(\d{1,2}:\d{2}(?::\d{2})?)[\]\)]?\s*[-–—:|•]?\s*(.+?)\s*$")
+    ts_trail = re.compile(r"^\s*(.+?)\s*[-–—:|]\s*[\[\(]?(\d{1,2}:\d{2}(?::\d{2})?)[\]\)]?\s*$")
+    for fp in txt_cands:
+        try:
+            if os.path.getsize(fp) > 512 * 1024:
+                continue
+            with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+        found = []
+        seen_t = set()
+        for ln in lines:
+            s = ln.strip()
+            if not s or len(s) > 180:
+                continue
+            m = ts_lead.match(s)
+            ts_str, title = ("", "")
+            if m:
+                ts_str, title = m.group(1), m.group(2).strip(" -–—:|•")
+            else:
+                m2 = ts_trail.match(s)
+                if m2:
+                    title, ts_str = m2.group(1).strip(" -–—:|•"), m2.group(2)
+            if not ts_str or not title:
+                continue
+            sec = _parse_srt_timestamp(ts_str)
+            if sec < 0:
+                continue
+            sec_i = int(round(sec))
+            if sec_i in seen_t:
+                continue
+            seen_t.add(sec_i)
+            found.append({"title": title[:100], "start": round(sec, 2), "end": round(sec, 2)})
+        if len(found) >= 2:
+            found.sort(key=lambda c: c["start"])
+            return found, "txt"
+
+    # 2) .cue-Sheet
+    for fp in cue_cands:
+        try:
+            with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+        found = []
+        cur_title = ""
+        in_track = False
+        for ln in lines:
+            s = ln.strip()
+            if s.upper().startswith("TRACK "):
+                in_track = True
+                cur_title = ""
+            elif in_track and s.upper().startswith("TITLE "):
+                cur_title = s[6:].strip().strip('"').strip("'")
+            elif in_track and s.upper().startswith("INDEX 01 "):
+                m = re.match(r"INDEX\s+01\s+(\d+):(\d{2}):(\d{2})", s, re.IGNORECASE)
+                if m:
+                    sec = int(m.group(1)) * 60.0 + int(m.group(2)) + int(m.group(3)) / 75.0
+                    found.append({"title": cur_title or f"Kapitel {len(found) + 1}", "start": round(sec, 2), "end": round(sec, 2)})
+        if len(found) >= 2:
+            found.sort(key=lambda c: c["start"])
+            return found, "cue"
+
+    return [], ""
+
+
+_SRT_CHAPTER_RE = re.compile(
+    r"\b(prolog|epilog|vorwort|nachwort|einleitung|"
+    r"(?:kapitel|chapter|teil|abschnitt|buch)\s+"
+    r"(?:\d{1,3}|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|"
+    r"dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|[ivxlcdm]{1,5}))\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_srt_chapter_cues(blocks: list) -> list:
+    """Erkennt gesprochene Kapitel-Ansagen (Prolog, Kapitel 1, Epilog ...) in SRT-Blöcken."""
+    cues = []
+    last_st = -999.0
+    for st, en, text in blocks:
+        m = _SRT_CHAPTER_RE.search(text)
+        if not m:
+            continue
+        if st - last_st < 30.0:
+            continue
+        # Kurze/klare Ansagen bevorzugen (keine Mitten-im-Satz-Nennung bei langen Sätzen außer Prolog/Epilog)
+        cue_word = m.group(1).strip()
+        if len(text) > 75 and cue_word.lower() not in {"prolog", "epilog"}:
+            continue
+        title = cue_word[:1].upper() + cue_word[1:]
+        cues.append({"title": title, "start": round(st, 2), "end": round(en, 2)})
+        last_st = st
+    return cues
+
+
+def _extract_audio_chapters(path: str, duration_hint: float = 0.0) -> dict:
+    """4-Stufen-Kapitelerkennung: 1) Eingebettet (ffprobe/ffmpeg/mutagen), 2) .txt/.cue, 3) .srt-Ansagen, 4) 30-Min.-Abschnitte."""
+    empty = {"chapters": [], "chapter_source": "", "duration_sec": 0.0, "has_srt": False, "srt_name": ""}
+    if not path or not os.path.isfile(path):
+        return empty
+    if file_service.is_cloud_placeholder_or_stream(path):
+        return empty
+
+    folder = os.path.dirname(path)
+    try:
+        mtime = int(os.path.getmtime(path))
+    except Exception:
+        mtime = 0
+    try:
+        fmtime = int(os.path.getmtime(folder)) if folder else 0
+    except Exception:
+        fmtime = 0
+
+    dur_hint_i = int(round(max(0.0, float(duration_hint or 0.0))))
+    cache_key = (os.path.normcase(os.path.abspath(path)), mtime, fmtime, dur_hint_i // 60)
+    if cache_key in _AUDIO_CHAPTERS_CACHE:
+        cached = _AUDIO_CHAPTERS_CACHE[cache_key]
+        return {**cached, "chapters": list(cached["chapters"])}
+
+    srt_path = _find_companion_srt(path)
+    srt_name = os.path.basename(srt_path) if srt_path else ""
+
+    # Stufe 1: Eingebettete Kapitel & Dauer
+    chapters, probed_dur = _probe_audio_chapters_and_duration(path)
+    eff_dur = max(probed_dur, float(duration_hint or 0.0))
+    source = "embedded" if chapters else ""
+
+    # Stufe 2: Zeitstempel in Begleit-.txt / .cue
+    if not chapters:
+        txt_chs, txt_src = _parse_txt_or_cue_chapters(path)
+        if txt_chs:
+            chapters = txt_chs
+            source = txt_src
+
+    # Stufe 3: Gesprochene Kapitel aus Begleit-.srt
+    srt_cues = []
+    if not chapters and srt_path:
+        blocks = _parse_srt_blocks(srt_path)
+        if eff_dur <= 0 and blocks:
+            eff_dur = float(blocks[-1][1] or 0.0)
+        srt_cues = _extract_srt_chapter_cues(blocks)
+        if len(srt_cues) >= 2:
+            chapters = srt_cues
+            source = "srt"
+
+    # Stufe 4: Automatische 30-Min.-Abschnitte für lange Hörbücher ohne eigene Kapitel
+    if not chapters:
+        is_ab_path = bool(re.search(r"h[öo]rbuch|hoerb[üu]cher|audiobook|podcast|\.m4b$", path, re.IGNORECASE))
+        min_auto_dur = 1800.0 if is_ab_path else 2700.0
+        if eff_dur >= min_auto_dur:
+            step = 3600 if eff_dur > 54000 else 1800
+            auto_chs = []
+            t = 0
+            idx = 1
+            while t <= eff_dur - 300:
+                auto_chs.append({"title": f"Abschnitt {idx}", "start": float(t), "end": float(min(eff_dur, t + step))})
+                t += step
+                idx += 1
+            # Vereinzelte SRT-Treffer (z. B. Epilog bei 6:31:29) sauber dazumischen
+            for cue in srt_cues:
+                if not any(abs(c["start"] - cue["start"]) < 20.0 for c in auto_chs):
+                    auto_chs.append(cue)
+            auto_chs.sort(key=lambda c: float(c.get("start") or 0.0))
+            chapters = auto_chs
+            source = "auto"
+        elif srt_cues:
+            chapters = srt_cues
+            source = "srt"
+
     chapters.sort(key=lambda c: float(c.get("start") or 0.0))
+    result = {
+        "chapters": chapters,
+        "chapter_source": source,
+        "duration_sec": round(eff_dur, 2),
+        "has_srt": bool(srt_path),
+        "srt_name": srt_name,
+    }
     if len(_AUDIO_CHAPTERS_CACHE) > 250:
         _AUDIO_CHAPTERS_CACHE.clear()
-    _AUDIO_CHAPTERS_CACHE[cache_key] = chapters
-    return list(chapters)
+    _AUDIO_CHAPTERS_CACHE[cache_key] = result
+    return {**result, "chapters": list(chapters)}
 
 
 @app.route("/api/audio-progress", methods=["GET", "POST"])
@@ -2900,9 +3283,22 @@ def api_audio_progress():
         path = (request.args.get("path") or "").strip()
         if not path:
             return jsonify({"ok": False, "error": "Pfad fehlt"}), 400
+        try:
+            dur_hint = float(request.args.get("duration") or 0.0)
+        except Exception:
+            dur_hint = 0.0
         prog = file_service.get_audio_progress(path)
-        chapters = _extract_audio_chapters(path)
-        return jsonify({"ok": True, **prog, "chapters": chapters})
+        ch_info = _extract_audio_chapters(path, duration_hint=max(dur_hint, float(prog.get("duration") or 0.0)))
+        eff_dur = float(prog.get("duration") or 0.0) or float(ch_info.get("duration_sec") or 0.0)
+        return jsonify({
+            "ok": True,
+            **prog,
+            "duration": eff_dur,
+            "chapters": ch_info.get("chapters") or [],
+            "chapter_source": ch_info.get("chapter_source") or "",
+            "has_srt": bool(ch_info.get("has_srt")),
+            "srt_name": ch_info.get("srt_name") or "",
+        })
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -2920,6 +3316,58 @@ def api_audio_progress():
     reset = bool(data.get("reset"))
     saved = file_service.save_audio_progress(path, position=position, duration=duration, device=device, reset=reset)
     return jsonify({"ok": True, **saved})
+
+
+@app.route("/api/audio-srt-search", methods=["GET"])
+def api_audio_srt_search():
+    path = (request.args.get("path") or "").strip()
+    q = (request.args.get("q") or "").strip()
+    try:
+        limit = max(1, min(100, int(request.args.get("limit") or 40)))
+    except Exception:
+        limit = 40
+    if not path:
+        return jsonify({"ok": False, "error": "Pfad fehlt"}), 400
+    srt_path = _find_companion_srt(path)
+    if not srt_path:
+        return jsonify({"ok": True, "has_srt": False, "srt_name": "", "total": 0, "hits": []})
+    if len(q) < 2:
+        return jsonify({"ok": True, "has_srt": True, "srt_name": os.path.basename(srt_path), "total": 0, "hits": []})
+
+    blocks = _parse_srt_blocks(srt_path)
+    terms = [t for t in re.split(r"\s+", q.lower()) if t]
+    hits = []
+    total = 0
+    last_hit_st = -999.0
+    n = len(blocks)
+    for i in range(n):
+        st, _en, txt = blocks[i]
+        window_txt = txt
+        if i + 1 < n and (blocks[i + 1][0] - st) <= 6.0:
+            next_txt = blocks[i + 1][2]
+            if next_txt.lower() not in txt.lower():
+                window_txt = (txt + " " + next_txt).strip()
+        low = window_txt.lower()
+        if all(t in low for t in terms):
+            if st - last_hit_st < 6.0:
+                continue
+            last_hit_st = st
+            total += 1
+            if len(hits) < limit:
+                snippet = window_txt
+                if len(snippet) > 96:
+                    pos0 = low.find(terms[0])
+                    start_i = max(0, pos0 - 24)
+                    snippet = ("…" if start_i > 0 else "") + snippet[start_i:start_i + 92].strip() + ("…" if start_i + 92 < len(window_txt) else "")
+                hits.append({"time": round(st, 1), "text": snippet})
+
+    return jsonify({
+        "ok": True,
+        "has_srt": True,
+        "srt_name": os.path.basename(srt_path),
+        "total": total,
+        "hits": hits,
+    })
 
 
 @app.route("/api/audio-bookmarks/add", methods=["POST"])

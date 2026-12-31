@@ -13219,21 +13219,22 @@ function _dsmSyncBookmarksButtonUi() {
   const d = (_dsmMusic.progressData && _dsmMusic.progressData.path === path) ? _dsmMusic.progressData : null;
   const bmCnt = (d && Array.isArray(d.bookmarks)) ? d.bookmarks.length : 0;
   const chCnt = (d && Array.isArray(d.chapters)) ? d.chapters.length : 0;
-  const totalMarks = bmCnt + chCnt;
+  const chSrc = (d && d.chapterSource) ? d.chapterSource : '';
+  const badgeMarks = (chSrc === 'auto') ? bmCnt : (bmCnt + chCnt);
   const showInPlayer = _dsmIsAudiobookOrMarked(path, dur || (d ? d.duration : 0), d);
 
   const btn = document.getElementById('dsm-mp-bookmarks-btn');
   const lbl = document.getElementById('dsm-mp-bm-label');
   if (btn) {
     btn.classList.toggle('hidden', !showInPlayer);
-    btn.classList.toggle('has-marks', totalMarks > 0 || Boolean(d && d.position >= 10));
+    btn.classList.toggle('has-marks', badgeMarks > 0 || Boolean(d && d.position >= 10));
   }
   if (lbl) {
-    lbl.textContent = totalMarks > 0 ? `Marken (${totalMarks})` : 'Marken';
+    lbl.textContent = badgeMarks > 0 ? `Marken (${badgeMarks})` : 'Marken';
   }
   const fLbl = document.getElementById('btn-preview-bookmarks-label');
   if (fLbl) {
-    fLbl.textContent = totalMarks > 0 ? `Marken (${totalMarks})` : 'Marken';
+    fLbl.textContent = badgeMarks > 0 ? `Marken (${badgeMarks})` : 'Marken';
   }
 }
 
@@ -13269,7 +13270,11 @@ function _dsmApplyPendingResume() {
 
 function _dsmLoadAudioProgress(path, reqSeq) {
   if (!path) return;
-  _dsmMusic.progressData = { path, position: 0, duration: 0, device: '', bookmarks: [], chapters: [] };
+  _dsmMusic.progressData = { path, position: 0, duration: 0, device: '', bookmarks: [], chapters: [], chapterSource: '', hasSrt: false, srtName: '' };
+  _dsmMusic.srtQuery = '';
+  _dsmMusic.srtHits = null;
+  _dsmMusic.srtTotal = 0;
+  _dsmMusic.srtLoading = false;
   _dsmSyncBookmarksButtonUi();
   fetch('/api/audio-progress?path=' + encodeURIComponent(path))
     .then(r => (r && r.ok ? r.json() : null))
@@ -13284,6 +13289,9 @@ function _dsmLoadAudioProgress(path, reqSeq) {
         device: String(d.device || ''),
         bookmarks: Array.isArray(d.bookmarks) ? d.bookmarks : [],
         chapters: Array.isArray(d.chapters) ? d.chapters : [],
+        chapterSource: String(d.chapter_source || ''),
+        hasSrt: Boolean(d.has_srt),
+        srtName: String(d.srt_name || ''),
       };
       _dsmSyncBookmarksButtonUi();
       const savedPos = Number(d.position || 0);
@@ -13341,21 +13349,63 @@ function dsmCloseBookmarksMenu() {
   if (pop) pop.remove();
 }
 
-function _dsmRenderBookmarksPopoverBody() {
-  const body = document.getElementById('dsm-bm-popover-body');
-  if (!body) return;
+function _dsmHighlightSrtText(text, query) {
+  const safe = escapeHtml(text || '');
+  const terms = String(query || '').trim().split(/\s+/).filter(t => t.length >= 2);
+  if (!terms.length) return safe;
+  const escTerms = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  try {
+    const re = new RegExp('(' + escTerms.join('|') + ')', 'gi');
+    return safe.replace(re, '<mark class="dsm-bm-hl">$1</mark>');
+  } catch (_) {
+    return safe;
+  }
+}
+
+function _dsmRenderBookmarksListOnly() {
+  const listEl = document.getElementById('dsm-bm-list-content');
+  if (!listEl) return;
   const path = _dsmMusic.currentPath || '';
   const { pos } = _dsmGetCurrentAudioPosDur();
   const d = (_dsmMusic.progressData && _dsmMusic.progressData.path === path)
     ? _dsmMusic.progressData
-    : { position: 0, device: '', bookmarks: [], chapters: [] };
+    : { position: 0, device: '', bookmarks: [], chapters: [], chapterSource: '', hasSrt: false };
   const bms = Array.isArray(d.bookmarks) ? d.bookmarks : [];
   const chs = Array.isArray(d.chapters) ? d.chapters : [];
   const curPosFmt = _dsmFmtSec(pos);
-  const savedPos = Number(d.position || 0);
-  const resumeTxt = savedPos >= 10
-    ? `Gemerkt: <strong>${_dsmFmtSec(savedPos)}</strong>${d.device ? ` · ${escapeHtml(d.device)}` : ''}`
-    : 'Fortschritt wird automatisch gespeichert';
+  const q = String(_dsmMusic.srtQuery || '').trim();
+
+  const clearBtn = document.getElementById('dsm-bm-srt-clear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', q.length === 0);
+
+  if (d.hasSrt && q.length >= 2) {
+    if (_dsmMusic.srtLoading) {
+      listEl.innerHTML = '<div class="dsm-bm-empty"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Suche im Hörbuch-Text…</div>';
+      return;
+    }
+    const hits = Array.isArray(_dsmMusic.srtHits) ? _dsmMusic.srtHits : [];
+    const total = Number(_dsmMusic.srtTotal || hits.length);
+    const hdrLabel = total > hits.length
+      ? `Texttreffer (${hits.length} von ${total})`
+      : `Texttreffer (${total})`;
+    let html = `<div class="dsm-bm-section-row">
+      <div class="dsm-bm-section-lbl">${hdrLabel}</div>
+      <button type="button" class="dsm-bm-back-btn" onclick="dsmClearAudioSrtSearch()">Zurück</button>
+    </div>`;
+    if (hits.length === 0) {
+      html += `<div class="dsm-bm-empty">Keine Textstelle für „${escapeHtml(q)}“ gefunden.</div>`;
+    } else {
+      html += hits.map(hit => {
+        const t = Number(hit.time || 0);
+        return `<button type="button" class="dsm-bm-item" onclick="dsmJumpToBookmark(${t})">
+          <span class="dsm-bm-time-pill">${_dsmFmtSec(t)}</span>
+          <span class="dsm-bm-srt-snippet">${_dsmHighlightSrtText(hit.text || '', q)}</span>
+        </button>`;
+      }).join('');
+    }
+    listEl.innerHTML = html;
+    return;
+  }
 
   let listHtml = '';
   if (bms.length > 0) {
@@ -13372,7 +13422,10 @@ function _dsmRenderBookmarksPopoverBody() {
     }).join('');
   }
   if (chs.length > 0) {
-    listHtml += `<div class="dsm-bm-section-lbl">Kapitel (${chs.length})</div>`;
+    const chLbl = (d.chapterSource === 'auto')
+      ? `Abschnitte · 30 Min. (${chs.length})`
+      : `Kapitel (${chs.length})`;
+    listHtml += `<div class="dsm-bm-section-lbl">${chLbl}</div>`;
     listHtml += chs.map((ch, idx) => {
       const st = Number(ch.start || 0);
       const nextSt = (idx + 1 < chs.length) ? Number(chs[idx + 1].start || 0) : Infinity;
@@ -13386,6 +13439,80 @@ function _dsmRenderBookmarksPopoverBody() {
   if (!bms.length && !chs.length) {
     listHtml = '<div class="dsm-bm-empty">Noch keine Marken gesetzt – tippe oben auf <strong>+ ' + curPosFmt + '</strong>, um die aktuelle Stelle auf allen Geräten zu merken.</div>';
   }
+  listEl.innerHTML = listHtml;
+}
+
+function dsmClearAudioSrtSearch() {
+  _dsmMusic.srtQuery = '';
+  _dsmMusic.srtHits = null;
+  _dsmMusic.srtTotal = 0;
+  _dsmMusic.srtLoading = false;
+  if (_dsmMusic._srtSearchTimer) { clearTimeout(_dsmMusic._srtSearchTimer); _dsmMusic._srtSearchTimer = null; }
+  const inp = document.getElementById('dsm-bm-srt-input');
+  if (inp) { inp.value = ''; inp.focus(); }
+  _dsmRenderBookmarksListOnly();
+}
+
+function dsmSearchAudioSrt(val) {
+  const q = String(val || '');
+  _dsmMusic.srtQuery = q;
+  if (_dsmMusic._srtSearchTimer) { clearTimeout(_dsmMusic._srtSearchTimer); _dsmMusic._srtSearchTimer = null; }
+  const trimmed = q.trim();
+  if (trimmed.length < 2) {
+    _dsmMusic.srtHits = null;
+    _dsmMusic.srtTotal = 0;
+    _dsmMusic.srtLoading = false;
+    _dsmRenderBookmarksListOnly();
+    return;
+  }
+  const path = _dsmMusic.currentPath || '';
+  if (!path) return;
+  _dsmMusic.srtLoading = true;
+  _dsmRenderBookmarksListOnly();
+  const seq = (_dsmMusic._srtSearchSeq = (_dsmMusic._srtSearchSeq || 0) + 1);
+  _dsmMusic._srtSearchTimer = setTimeout(() => {
+    fetch('/api/audio-srt-search?path=' + encodeURIComponent(path) + '&q=' + encodeURIComponent(trimmed) + '&limit=40')
+      .then(r => (r && r.ok ? r.json() : null))
+      .then(d => {
+        if (seq !== _dsmMusic._srtSearchSeq || _dsmMusic.currentPath !== path) return;
+        _dsmMusic.srtLoading = false;
+        _dsmMusic.srtHits = (d && Array.isArray(d.hits)) ? d.hits : [];
+        _dsmMusic.srtTotal = (d && typeof d.total === 'number') ? d.total : _dsmMusic.srtHits.length;
+        _dsmRenderBookmarksListOnly();
+      })
+      .catch(() => {
+        if (seq !== _dsmMusic._srtSearchSeq) return;
+        _dsmMusic.srtLoading = false;
+        _dsmMusic.srtHits = [];
+        _dsmMusic.srtTotal = 0;
+        _dsmRenderBookmarksListOnly();
+      });
+  }, 220);
+}
+
+function _dsmRenderBookmarksPopoverBody() {
+  const body = document.getElementById('dsm-bm-popover-body');
+  if (!body) return;
+  const path = _dsmMusic.currentPath || '';
+  const { pos } = _dsmGetCurrentAudioPosDur();
+  const d = (_dsmMusic.progressData && _dsmMusic.progressData.path === path)
+    ? _dsmMusic.progressData
+    : { position: 0, device: '', bookmarks: [], chapters: [], chapterSource: '', hasSrt: false };
+  const curPosFmt = _dsmFmtSec(pos);
+  const savedPos = Number(d.position || 0);
+  const resumeTxt = savedPos >= 10
+    ? `Gemerkt: <strong>${_dsmFmtSec(savedPos)}</strong>${d.device ? ` · ${escapeHtml(d.device)}` : ''}`
+    : 'Fortschritt wird automatisch gespeichert';
+  const qVal = escapeHtml(_dsmMusic.srtQuery || '');
+
+  const srtRowHtml = d.hasSrt ? `
+    <div class="dsm-bm-srt-row">
+      <div class="dsm-bm-srt-wrap">
+        <i class="fa-solid fa-magnifying-glass dsm-bm-srt-ico"></i>
+        <input id="dsm-bm-srt-input" type="text" class="dsm-bm-srt-input" value="${qVal}" placeholder="Im Hörbuch-Text suchen (SRT)…" oninput="dsmSearchAudioSrt(this.value)" onkeydown="event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); dsmClearAudioSrtSearch(); }">
+        <button id="dsm-bm-srt-clear" type="button" class="dsm-bm-srt-clear${qVal ? '' : ' hidden'}" onclick="dsmClearAudioSrtSearch()" title="Suche leeren"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>` : '';
 
   body.innerHTML = `
     <div class="dsm-bm-resume-bar">
@@ -13396,8 +13523,10 @@ function _dsmRenderBookmarksPopoverBody() {
       <input id="dsm-bm-note-input" type="text" class="dsm-bm-input" placeholder="Notiz optional (z. B. Kapitel 5)" onkeydown="event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); dsmAddCurrentBookmark(); }">
       <button type="button" class="dsm-bm-add-btn" onclick="dsmAddCurrentBookmark()" title="Marke an aktueller Stelle setzen">+ ${curPosFmt}</button>
     </div>
-    <div class="dsm-bm-list">${listHtml}</div>
+    ${srtRowHtml}
+    <div id="dsm-bm-list-content" class="dsm-bm-list"></div>
   `;
+  _dsmRenderBookmarksListOnly();
 }
 
 function dsmToggleBookmarksMenu(ev, anchorBtn = null) {
