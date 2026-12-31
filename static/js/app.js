@@ -12280,9 +12280,13 @@ function _dsmAudioDlnaControl(payload) {
     body: JSON.stringify({ ...payload, client_id: _DSM_CLIENT_ID }),
   })
     .then(async (r) => {
+      const d = await r.json().catch(() => ({}));
       if (r && r.status === 409) {
-        const d = await r.json().catch(() => ({}));
         if (d && d.takeover) _dsmReleaseAudioTvOnTakeover(d.master_client_name);
+        return;
+      }
+      if (d && d.mode === 'restart_at') {
+        _dsmMusic.seekHoldUntil = Date.now() + 4000;
       }
     })
     .catch(() => {});
@@ -12419,6 +12423,56 @@ function _dsmSyncDlnaUi() {
     : 'Direkt an Samsung QLED (TV mit 1080p-Cover) oder Q-Series Soundbar (Google Cast) senden';
 }
 
+function _dsmLocalDeviceLabel() {
+  const n = (typeof _dsmGetClientName === 'function') ? String(_dsmGetClientName() || '') : '';
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+  if (/iPhone/i.test(n) || /iPhone/i.test(ua)) return { txt: 'dieses iPhone', icon: 'fa-mobile-screen' };
+  if (/iPad/i.test(n) || /iPad/i.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    return { txt: 'dieses iPad', icon: 'fa-tablet-screen-button' };
+  }
+  if (/Android/i.test(ua)) return { txt: 'dieses Handy', icon: 'fa-mobile-screen' };
+  if (/PC|Windows|Desktop/i.test(n)) return { txt: 'diesen PC', icon: 'fa-desktop' };
+  return { txt: 'dieses Gerät', icon: 'fa-mobile-screen' };
+}
+
+function _dsmRenderDlnaList(loading = false) {
+  const listEl = document.getElementById('dsm-dlna-list');
+  if (!listEl) return;
+  const devs = Array.isArray(_dsmMusic.dlnaDevices) ? _dsmMusic.dlnaDevices : [];
+  let html = '';
+  if (_dsmIsDlnaActive()) {
+    const dev = _dsmLocalDeviceLabel();
+    html += `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmDisconnectDlna()"><i class="fa-solid ${dev.icon}"></i><span>↩ Zurück auf ${dev.txt}</span></button>`;
+  }
+  if (!devs.length) {
+    html += loading
+      ? '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche Geräte…</div>'
+      : '<div class="dsm-dlna-empty">Kein TV / keine Soundbar gefunden.<br>Gerät eingeschaltet &amp; im selben WLAN?</div>';
+  } else {
+    html += devs.map(dev => {
+      const isCur = _dsmIsDlnaActive() && _dsmMusic.dlnaDevice.id === dev.id;
+      const isSpk = dev.kind === 'speaker';
+      const isAtv = dev.protocol === 'airplay';
+      const iconHtml = isSpk
+        ? '<i class="fa-solid fa-volume-high"></i>'
+        : (isAtv ? '<i class="fa-brands fa-apple"></i>' : '<i class="fa-solid fa-tv"></i>');
+      const protoTag = isSpk ? 'Soundbar' : (isAtv ? 'Apple TV' : 'TV');
+      const rightBadge = isCur
+        ? '<i class="fa-solid fa-check text-blue-500"></i>'
+        : (dev.needs_pairing ? '<span class="dsm-dlna-pin-badge">PIN koppeln</span>' : '');
+      return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmSelectDlnaDevice('${escapeJs(dev.id)}')">
+        ${iconHtml}
+        <div class="dsm-dlna-item-txt">
+          <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
+          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${protoTag}</div>
+        </div>
+        ${rightBadge}
+      </button>`;
+    }).join('');
+  }
+  listEl.innerHTML = html;
+}
+
 async function dsmToggleDlnaMenu(ev) {
   if (ev) ev.stopPropagation();
   const existing = document.getElementById('dsm-dlna-popover');
@@ -12430,8 +12484,11 @@ async function dsmToggleDlnaMenu(ev) {
   pop.id = 'dsm-dlna-popover';
   pop.className = 'dsm-dlna-popover';
   pop.onclick = (e) => e.stopPropagation();
-  pop.innerHTML = `<div class="dsm-dlna-hdr"><span aria-hidden="true"></span><span class="dsm-dlna-hdr-title">📺 TV &amp; Soundbar</span><button type="button" onclick="dsmRefreshDlnaDevices()" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div><div id="dsm-dlna-list" class="dsm-dlna-list"><div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche Geräte…</div></div>`;
+  pop.innerHTML = `<div class="dsm-dlna-hdr"><span aria-hidden="true"></span><span class="dsm-dlna-hdr-title">📺 TV &amp; Soundbar</span><button type="button" onclick="dsmRefreshDlnaDevices(true)" title="Neu suchen"><i class="fa-solid fa-arrows-rotate"></i></button></div><div id="dsm-dlna-list" class="dsm-dlna-list"></div>`;
   document.body.appendChild(pop);
+
+  const hasCache = Array.isArray(_dsmMusic.dlnaDevices) && _dsmMusic.dlnaDevices.length > 0;
+  _dsmRenderDlnaList(!hasCache);
 
   const rect = btn.getBoundingClientRect();
   const popW = Math.min(312, window.innerWidth - 20);
@@ -12453,52 +12510,19 @@ async function dsmToggleDlnaMenu(ev) {
   };
   setTimeout(() => document.addEventListener('click', closeHandler), 20);
 
-  await dsmRefreshDlnaDevices(false);
+  dsmRefreshDlnaDevices(false);
 }
 
 async function dsmRefreshDlnaDevices(force = true) {
-  const listEl = document.getElementById('dsm-dlna-list');
-  if (listEl && force) {
-    listEl.innerHTML = '<div class="dsm-dlna-empty"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Suche Geräte…</div>';
-  }
+  if (force) _dsmRenderDlnaList(true);
   try {
     const r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
     const d = await r.json();
     _dsmMusic.dlnaDevices = (d && Array.isArray(d.devices)) ? d.devices : [];
   } catch (_) {
-    _dsmMusic.dlnaDevices = [];
+    if (force) _dsmMusic.dlnaDevices = [];
   }
-  if (!listEl) return;
-  const devs = _dsmMusic.dlnaDevices;
-  let html = '';
-  if (!devs.length) {
-    html = '<div class="dsm-dlna-empty">Kein TV / keine Soundbar gefunden.<br>Gerät eingeschaltet &amp; im selben WLAN?</div>';
-  } else {
-    html = devs.map(dev => {
-      const isCur = _dsmIsDlnaActive() && _dsmMusic.dlnaDevice.id === dev.id;
-      const isSpk = dev.kind === 'speaker';
-      const isAtv = dev.protocol === 'airplay';
-      const iconHtml = isSpk
-        ? '<i class="fa-solid fa-volume-high"></i>'
-        : (isAtv ? '<i class="fa-brands fa-apple"></i>' : '<i class="fa-solid fa-tv"></i>');
-      const protoTag = isSpk ? 'Soundbar' : (isAtv ? 'Apple TV' : 'TV');
-      const rightBadge = isCur
-        ? '<i class="fa-solid fa-check text-blue-500"></i>'
-        : (dev.needs_pairing ? '<span class="dsm-dlna-pin-badge">PIN koppeln</span>' : '');
-      return `<button type="button" class="dsm-dlna-item ${isCur ? 'is-active' : ''}" onclick="dsmSelectDlnaDevice('${escapeJs(dev.id)}')">
-        ${iconHtml}
-        <div class="dsm-dlna-item-txt">
-          <div class="dsm-dlna-item-name">${escapeHtml(dev.name)}</div>
-          <div class="dsm-dlna-item-sub">${escapeHtml(dev.ip || '')}${dev.model ? ' · ' + escapeHtml(dev.model) : ''} · ${protoTag}</div>
-        </div>
-        ${rightBadge}
-      </button>`;
-    }).join('');
-  }
-  if (_dsmIsDlnaActive()) {
-    html += `<button type="button" class="dsm-dlna-item is-stop" onclick="dsmDisconnectDlna()"><i class="fa-solid fa-plug-circle-xmark"></i><span>Wiedergabe beenden (zurück auf PC)</span></button>`;
-  }
-  listEl.innerHTML = html;
+  _dsmRenderDlnaList(false);
 }
 
 async function dsmSelectDlnaDevice(devId) {
@@ -12541,7 +12565,13 @@ async function dsmDisconnectDlna(silent = false) {
   const pop = document.getElementById('dsm-dlna-popover');
   if (pop) pop.remove();
   const prevDev = _dsmMusic.dlnaDevice;
+  const resumePos = Number(_dsmMusic.dlnaPos || 0);
+  const wasPlaying = _dsmMusic.dlnaState === 'PLAYING';
+  const curPath = _dsmMusic.currentPath || '';
+  const allowCloud = Boolean(_dsmMusic.currentAllowCloud);
   _dsmStopDlnaPoll();
+  clearTimeout(_dsmMusic._dlnaSkipTimer);
+  _dsmMusic._dlnaSkipTimer = 0;
   _dsmMusic.dlnaDevice = null;
   _dsmMusic.dlnaState = 'STOPPED';
   _dsmMusic.dlnaSawPlaying = false;
@@ -12553,7 +12583,33 @@ async function dsmDisconnectDlna(silent = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ device_id: prevDev.id, action: 'stop', client_id: _DSM_CLIENT_ID }),
     }).catch(() => {});
-    if (!silent) showToast(`Wiedergabe auf ${prevDev.name} beendet`, 'info');
+  }
+  const audioEl = _dsmAudioEl();
+  if (!silent && curPath && audioEl) {
+    const rawName = curPath.split(/[\\/]/).pop() || 'track.mp3';
+    const localUrl = '/api/media/' + encodeURIComponent(rawName) + '?path=' + encodeURIComponent(curPath) + (allowCloud ? '&allow_cloud=1' : '');
+    const applyResume = () => {
+      if (resumePos > 1 && Number.isFinite(audioEl.duration) && resumePos < audioEl.duration - 1) {
+        try { audioEl.currentTime = resumePos; } catch (_) {}
+      }
+      if (wasPlaying) audioEl.play().catch(() => {});
+      _dsmSyncMusicUi();
+    };
+    const sameSrc = audioEl.getAttribute('src') === localUrl;
+    if (!sameSrc) {
+      audioEl.addEventListener('loadedmetadata', applyResume, { once: true });
+      audioEl.src = localUrl;
+      audioEl.load();
+    } else if (audioEl.readyState >= 1) {
+      applyResume();
+    } else {
+      audioEl.addEventListener('loadedmetadata', applyResume, { once: true });
+    }
+    const devLbl = _dsmLocalDeviceLabel();
+    const posTxt = resumePos > 1 ? ` ab ${_dsmFmtSec(resumePos)}` : '';
+    showToast(`📱 Weiter auf ${devLbl.txt}${posTxt}`, 'info');
+  } else if (!silent && prevDev && prevDev.id) {
+    showToast(`Wiedergabe auf ${prevDev.name} beendet`, 'info');
   }
 }
 

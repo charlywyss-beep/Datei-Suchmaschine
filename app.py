@@ -1537,7 +1537,7 @@ def quicklook_file_route(req_filename):
 
 @app.route("/api/file-preview", methods=["GET"])
 @app.route("/api/preview", methods=["GET"])
-@app.route("/api/media/<path:filename>", methods=["GET"])
+@app.route("/api/media/<path:filename>", methods=["GET", "HEAD"])
 def file_preview(filename=None):
     path = request.args.get("path")
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
@@ -1587,7 +1587,16 @@ def file_preview(filename=None):
         ".wma": "audio/x-ms-wma", ".opus": "audio/opus",
     }
     if ext in audio_mimes:
-        return send_file(path, mimetype=audio_mimes[ext], conditional=True, max_age=3600)
+        try:
+            ss_val = float(request.args.get("ss") or 0)
+        except Exception:
+            ss_val = 0.0
+        if ss_val > 0.5:
+            return _stream_mp4_from_offset(path, ss_val, audio_mimes[ext])
+        resp = send_file(path, mimetype=audio_mimes[ext], conditional=True, max_age=3600)
+        resp.headers["transferMode.dlna.org"] = "Streaming"
+        resp.headers["contentFeatures.dlna.org"] = _DLNA_SEEK_FEATURES
+        return resp
 
     video_mimes = {
         ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
@@ -1597,7 +1606,16 @@ def file_preview(filename=None):
         ".vob": "video/mpeg", ".ts": "video/mp2t", ".m2ts": "video/mp2t", ".3gp": "video/3gpp",
     }
     if ext in video_mimes:
-        return send_file(path, mimetype=video_mimes[ext], conditional=True, max_age=3600)
+        try:
+            ss_val = float(request.args.get("ss") or 0)
+        except Exception:
+            ss_val = 0.0
+        if ss_val > 0.5:
+            return _stream_mp4_from_offset(path, ss_val, video_mimes[ext])
+        resp = send_file(path, mimetype=video_mimes[ext], conditional=True, max_age=3600)
+        resp.headers["transferMode.dlna.org"] = "Streaming"
+        resp.headers["contentFeatures.dlna.org"] = _DLNA_SEEK_FEATURES
+        return resp
 
     # Binary/Other: return file stats
     stat = os.stat(path)
@@ -3997,14 +4015,96 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
                     pass
 
 
-@app.route("/api/airplay-tv/<path:filename>", methods=["GET"])
+_DLNA_SEEK_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01500000000000000000000000000000"
+_DLNA_SEEK_OFFSET = {}
+_DLNA_FULL_DUR = {}
+_DLNA_LAST_STREAM = {}
+
+
+def _build_dlna_didl(title: str, upnp_class: str, mime: str, proto_extra: str, stream_url: str, size_bytes: int = 0, dur_sec: float = 0.0) -> str:
+    from xml.sax.saxutils import escape as xml_escape
+    attrs = [f'protocolInfo="http-get:*:{mime}:{proto_extra}"']
+    if size_bytes and int(size_bytes) > 0:
+        attrs.append(f'size="{int(size_bytes)}"')
+    if dur_sec and float(dur_sec) > 0.5:
+        attrs.append(f'duration="{_dlna_sec_to_hms(float(dur_sec))}.000"')
+    return (
+        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+        '<item id="0" parentID="-1" restricted="1">'
+        f"<dc:title>{xml_escape(title)}</dc:title>"
+        f"<upnp:class>{upnp_class}</upnp:class>"
+        f'<res {" ".join(attrs)}>{xml_escape(stream_url)}</res>'
+        "</item>"
+        "</DIDL-Lite>"
+    )
+
+
+def _stream_mp4_from_offset(src_path: str, ss_sec: float, mime: str = "video/mp4"):
+    import subprocess
+    ff_exe, _ = _find_ffmpeg_and_encoder()
+    if not ff_exe or not os.path.isfile(src_path):
+        return send_file(src_path, mimetype=mime, conditional=True, max_age=3600)
+    fmt = "mp4" if "mp4" in mime else ("mpegts" if "mp2t" in mime else "mp4")
+    cmd = [
+        ff_exe, "-hide_banner", "-loglevel", "error",
+        "-ss", f"{max(0.0, float(ss_sec)):.2f}",
+        "-i", src_path,
+        "-map", "0", "-c", "copy",
+    ]
+    if fmt == "mp4":
+        cmd += ["-movflags", "frag_keyframe+empty_moov+default_base_moof"]
+    cmd += ["-f", fmt, "pipe:1"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
+
+    def _gen():
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+
+    return Response(
+        _gen(),
+        status=200,
+        mimetype=mime,
+        headers={
+            "transferMode.dlna.org": "Streaming",
+            "contentFeatures.dlna.org": "DLNA.ORG_OP=00;DLNA.ORG_CI=0",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.route("/api/airplay-tv/<path:filename>", methods=["GET", "HEAD"])
 def api_airplay_tv(filename=None):
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     rotate = request.args.get("rotate", "1") not in ("0", "false", "no")
+    try:
+        ss_val = float(request.args.get("ss") or 0)
+    except Exception:
+        ss_val = 0.0
     mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate)
     if status == 200 and mp4_path:
-        return send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
+        if ss_val > 0.5 and request.method != "HEAD":
+            return _stream_mp4_from_offset(mp4_path, ss_val, "video/mp4")
+        resp = send_file(mp4_path, mimetype="video/mp4", conditional=True, max_age=3600)
+        resp.headers["transferMode.dlna.org"] = "Streaming"
+        resp.headers["contentFeatures.dlna.org"] = _DLNA_SEEK_FEATURES
+        return resp
     if status == 423:
         return ("Cloud-Datei (kein automatischer Download)", 423)
     if status == 404:
@@ -7105,7 +7205,9 @@ def api_dlna_play():
             return jsonify({"ok": False, "error": f"Soundbar-Cast fehlgeschlagen: {e}"}), 502
 
     upnp_class = "object.item.videoItem"
-    proto_extra = "DLNA.ORG_OP=01;DLNA.ORG_CI=0"
+    proto_extra = _DLNA_SEEK_FEATURES
+    stream_size_bytes = 0
+    stream_dur_sec = 0.0
     if is_image:
         # KONTINUIERLICHER LIVE-FOTOKANAL für Samsung QLED & moderne Smart-TVs:
         # Bildwechsel, Zoom & Drehen tauschen nur das RAM-Frame -> NULL Schwarzbild-Blitzer!
@@ -7177,6 +7279,14 @@ def api_dlna_play():
         raw_fn = urllib.parse.quote(os.path.basename(path))
         stream_url = f"http://{local_ip}:5005/api/media/{raw_fn}?path={q_path}{cloud_q}"
         vid_mime = video_mimes[ext]
+        try:
+            stream_size_bytes = os.path.getsize(path)
+        except Exception:
+            stream_size_bytes = 0
+        try:
+            _, stream_dur_sec = _probe_audio_chapters_and_duration(path)
+        except Exception:
+            stream_dur_sec = 0.0
     else:
         rotate_covers = bool(data.get("rotate_covers", True))
         mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
@@ -7191,18 +7301,29 @@ def api_dlna_play():
         rot_q = "&rotate=1" if rotate_covers else "&rotate=0"
         stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}{rot_q}"
         vid_mime = "video/mp4"
+        try:
+            stream_size_bytes = os.path.getsize(mp4_path)
+        except Exception:
+            stream_size_bytes = 0
+        try:
+            _, stream_dur_sec = _probe_audio_chapters_and_duration(path)
+        except Exception:
+            stream_dur_sec = 0.0
 
-    didl = (
-        '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
-        'xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
-        '<item id="0" parentID="-1" restricted="1">'
-        f"<dc:title>{xml_escape(clean_title)}</dc:title>"
-        f"<upnp:class>{upnp_class}</upnp:class>"
-        f'<res protocolInfo="http-get:*:{vid_mime}:{proto_extra}">{xml_escape(stream_url)}</res>'
-        "</item>"
-        "</DIDL-Lite>"
+    didl = _build_dlna_didl(
+        clean_title, upnp_class, vid_mime, proto_extra, stream_url,
+        size_bytes=stream_size_bytes, dur_sec=stream_dur_sec,
     )
+    _DLNA_SEEK_OFFSET[dev_id] = 0.0
+    if not is_image:
+        _DLNA_FULL_DUR[dev_id] = float(stream_dur_sec or 0.0)
+        _DLNA_LAST_STREAM[dev_id] = {
+            "url": stream_url, "title": clean_title, "mime": vid_mime,
+            "upnp_class": upnp_class, "dur": float(stream_dur_sec or 0.0),
+        }
+    else:
+        _DLNA_FULL_DUR.pop(dev_id, None)
+        _DLNA_LAST_STREAM.pop(dev_id, None)
 
     if not (is_image and skip_stop):
         _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.5)
@@ -7263,6 +7384,9 @@ def api_dlna_control():
 
     if action == "stop":
         _dlna_clear_master(dev_id, client_id)
+        _DLNA_SEEK_OFFSET.pop(dev_id, None)
+        _DLNA_FULL_DUR.pop(dev_id, None)
+        _DLNA_LAST_STREAM.pop(dev_id, None)
 
     if dev.get("protocol") == "airplay":
         try:
@@ -7289,13 +7413,60 @@ def api_dlna_control():
         _stop_photo_live_channel(dev_id)
         ok, res = _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>")
     elif action == "seek":
-        sec = float(data.get("seconds") or 0)
+        sec = max(0.0, float(data.get("seconds") or 0))
+        cur_off = float(_DLNA_SEEK_OFFSET.get(dev_id, 0.0) or 0.0)
         ok, res = _dlna_soap_call(
             dev["av_control"],
             dev["av_type"],
             "Seek",
-            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_dlna_sec_to_hms(sec)}</Target>",
+            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_dlna_sec_to_hms(max(0.0, sec - cur_off))}</Target>",
         )
+        print(f"[DLNA Seek] dev={dev.get('name')} target={sec:.1f}s offset={cur_off:.1f}s ok={ok} res={str(res)[:160]}")
+
+        def _read_rel():
+            ok_p, p_xml = _dlna_soap_call(dev["av_control"], dev["av_type"], "GetPositionInfo", "<InstanceID>0</InstanceID>", timeout=1.5)
+            if not ok_p or p_xml is None or isinstance(p_xml, str):
+                return None
+            for el in p_xml.iter():
+                if el.tag.endswith("}RelTime") or el.tag == "RelTime":
+                    return _dlna_hms_to_sec((el.text or "").strip())
+            return None
+
+        seek_applied = False
+        if ok:
+            deadline = time.time() + 1.5
+            while time.time() < deadline:
+                time.sleep(0.3)
+                rel_now = _read_rel()
+                if rel_now is not None and abs((rel_now + cur_off) - sec) <= 6.0:
+                    seek_applied = True
+                    break
+
+        if not seek_applied and dev_id in _DLNA_LAST_STREAM:
+            from xml.sax.saxutils import escape as _xml_esc
+            info = _DLNA_LAST_STREAM[dev_id]
+            sep = "&" if "?" in info["url"] else "?"
+            base_url = re.sub(r"[&?]ss=[^&]*", "", info["url"])
+            sep = "&" if "?" in base_url else "?"
+            ss_url = f"{base_url}{sep}ss={int(round(sec))}"
+            ss_didl = _build_dlna_didl(
+                info["title"], info["upnp_class"], info["mime"],
+                "DLNA.ORG_OP=00;DLNA.ORG_CI=0", ss_url, dur_sec=info.get("dur", 0.0),
+            )
+            ok_u, res_u = _dlna_soap_call(
+                dev["av_control"], dev["av_type"], "SetAVTransportURI",
+                f"<InstanceID>0</InstanceID><CurrentURI>{_xml_esc(ss_url)}</CurrentURI>"
+                f"<CurrentURIMetaData>{_xml_esc(ss_didl)}</CurrentURIMetaData>",
+                timeout=4.0,
+            )
+            if ok_u:
+                ok_pl, _ = _dlna_soap_call(dev["av_control"], dev["av_type"], "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>", timeout=4.0)
+                if ok_pl:
+                    _DLNA_SEEK_OFFSET[dev_id] = sec
+                    return jsonify({"ok": True, "mode": "restart_at", "error": ""})
+            return jsonify({"ok": False, "error": f"Seek-Fallback fehlgeschlagen: {res_u}"})
+
+        return jsonify({"ok": bool(ok), "mode": "seek" if seek_applied else "unverified", "error": "" if ok else str(res)})
     elif action == "volume":
         if not dev.get("rc_control"):
             return jsonify({"ok": False, "error": "Lautstärke nicht unterstützt"}), 400
@@ -7370,8 +7541,12 @@ def api_dlna_status():
     ok_t, t_xml = _dlna_soap_call(dev["av_control"], dev["av_type"], "GetTransportInfo", "<InstanceID>0</InstanceID>", timeout=2.5)
     ok_p, p_xml = _dlna_soap_call(dev["av_control"], dev["av_type"], "GetPositionInfo", "<InstanceID>0</InstanceID>", timeout=2.5)
     state_txt = _find_tag_text(t_xml, "CurrentTransportState") if ok_t else "UNKNOWN"
-    rel_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "RelTime")) if ok_p else 0
-    dur_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "TrackDuration")) if ok_p else 0
+    raw_rel_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "RelTime")) if ok_p else 0
+    raw_dur_sec = _dlna_hms_to_sec(_find_tag_text(p_xml, "TrackDuration")) if ok_p else 0
+    offset_sec = float(_DLNA_SEEK_OFFSET.get(dev_id, 0.0) or 0.0)
+    rel_sec = int(round(raw_rel_sec + offset_sec))
+    full_dur = float(_DLNA_FULL_DUR.get(dev_id, 0.0) or 0.0)
+    dur_sec = int(round(full_dur)) if full_dur > 0.5 else raw_dur_sec
     vol_val = None
     if dev.get("rc_control"):
         ok_v, v_xml = _dlna_soap_call(
