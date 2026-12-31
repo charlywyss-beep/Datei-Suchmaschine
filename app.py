@@ -6258,23 +6258,77 @@ def api_dlna_devices():
     return jsonify({"ok": True, "devices": out})
 
 
-_DLNA_PLAY_SEQ = {}
+_DLNA_TV_MASTER = {}
+_DLNA_TV_GEN_COUNTER = 0
 _DLNA_PLAY_SEQ_LOCK = threading.Lock()
 
 
-def _dlna_register_play(dev_id: str, play_seq: int):
-    if not play_seq:
-        return
+def _dlna_guess_client_name(req=None) -> str:
+    try:
+        ua = str((req.headers.get("User-Agent") if req is not None else "") or "")
+        ua_low = ua.lower()
+        if "iphone" in ua_low or "ipod" in ua_low:
+            return "iPhone"
+        if "ipad" in ua_low:
+            return "iPad"
+        if "android" in ua_low:
+            return "Android"
+        if req is not None and not _is_remote_request():
+            return "PC"
+    except Exception:
+        pass
+    return "einem anderen Gerät"
+
+
+def _dlna_claim_master(dev_id: str, client_id: str = "", client_name: str = "") -> int:
+    """Registriert den neuesten Start-Auftrag pro TV (serverseitiger Zähler, geräteübergreifend eindeutig)."""
+    global _DLNA_TV_GEN_COUNTER
     with _DLNA_PLAY_SEQ_LOCK:
-        _DLNA_PLAY_SEQ[dev_id] = max(int(_DLNA_PLAY_SEQ.get(dev_id, 0)), int(play_seq))
+        _DLNA_TV_GEN_COUNTER += 1
+        gen = _DLNA_TV_GEN_COUNTER
+        _DLNA_TV_MASTER[dev_id] = {
+            "client_id": (client_id or "").strip(),
+            "client_name": (client_name or "").strip() or "einem anderen Gerät",
+            "gen": gen,
+            "ts": time.time(),
+        }
+        return gen
 
 
-def _dlna_play_superseded(dev_id: str, play_seq: int) -> bool:
-    """True, wenn inzwischen ein neuerer Titel für dasselbe Gerät angefordert wurde (alter Titel darf nicht mehr starten)."""
-    if not play_seq:
+def _dlna_play_superseded(dev_id: str, play_gen: int) -> bool:
+    """True, wenn inzwischen ein neuerer Titel (egal von welchem Gerät) für diesen TV angefordert wurde."""
+    if not play_gen:
         return False
     with _DLNA_PLAY_SEQ_LOCK:
-        return int(_DLNA_PLAY_SEQ.get(dev_id, 0)) > int(play_seq)
+        cur = _DLNA_TV_MASTER.get(dev_id) or {}
+        return int(cur.get("gen", 0)) > int(play_gen)
+
+
+def _dlna_get_master(dev_id: str) -> dict:
+    with _DLNA_PLAY_SEQ_LOCK:
+        cur = _DLNA_TV_MASTER.get(dev_id)
+        return dict(cur) if cur else {}
+
+
+def _dlna_clear_master(dev_id: str, client_id: str = ""):
+    with _DLNA_PLAY_SEQ_LOCK:
+        cur = _DLNA_TV_MASTER.get(dev_id)
+        if not cur:
+            return
+        cid = (client_id or "").strip()
+        if not cid or not cur.get("client_id") or cur.get("client_id") == cid:
+            _DLNA_TV_MASTER.pop(dev_id, None)
+
+
+def _dlna_is_foreign_client(dev_id: str, client_id: str):
+    """Gibt (True, master_dict) zurück, wenn ein anderes Gerät inzwischen Master dieses TVs ist."""
+    cid = (client_id or "").strip()
+    if not cid:
+        return False, {}
+    m = _dlna_get_master(dev_id)
+    if m.get("client_id") and m["client_id"] != cid:
+        return True, m
+    return False, m
 
 
 def _quiet_old_tv_playback(dev: dict):
@@ -6332,11 +6386,9 @@ def api_dlna_play():
     rotate_deg = int(data.get("rotate_deg") or 0) % 360
     crop_param = str(data.get("crop") or "").strip()
     skip_stop = bool(data.get("skip_stop"))
-    try:
-        play_seq = int(data.get("play_seq") or 0)
-    except Exception:
-        play_seq = 0
-    _dlna_register_play(dev_id, play_seq)
+    client_id = (data.get("client_id") or "").strip()
+    client_name = (data.get("client_name") or "").strip() or _dlna_guess_client_name(request)
+    play_gen = _dlna_claim_master(dev_id, client_id=client_id, client_name=client_name)
 
     # Bei Wechsel von Fotos auf Video oder Audio eventuellen Live-Fotokanal sauber beenden
     if not is_image:
@@ -6420,8 +6472,9 @@ def api_dlna_play():
             else:
                 rotate_covers = bool(data.get("rotate_covers", True))
                 mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
-                if _dlna_play_superseded(dev_id, play_seq):
-                    return jsonify({"ok": False, "superseded": True, "error": "Durch neueren Titel ersetzt"}), 409
+                if _dlna_play_superseded(dev_id, play_gen):
+                    m = _dlna_get_master(dev_id)
+                    return jsonify({"ok": False, "superseded": True, "master_client_id": m.get("client_id", ""), "master_client_name": m.get("client_name", ""), "error": "Durch neueren Titel ersetzt"}), 409
                 if status == 423:
                     return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
                 if status != 200 or not mp4_path:
@@ -6539,8 +6592,9 @@ def api_dlna_play():
     else:
         rotate_covers = bool(data.get("rotate_covers", True))
         mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
-        if _dlna_play_superseded(dev_id, play_seq):
-            return jsonify({"ok": False, "superseded": True, "error": "Durch neueren Titel ersetzt"}), 409
+        if _dlna_play_superseded(dev_id, play_gen):
+            m = _dlna_get_master(dev_id)
+            return jsonify({"ok": False, "superseded": True, "master_client_id": m.get("client_id", ""), "master_client_name": m.get("client_name", ""), "error": "Durch neueren Titel ersetzt"}), 409
         if status == 423:
             return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
         if status != 200 or not mp4_path:
@@ -6603,9 +6657,24 @@ def api_dlna_control():
     data = request.get_json(silent=True) or {}
     dev_id = (data.get("device_id") or "").strip()
     action = (data.get("action") or "").strip().lower()
+    client_id = (data.get("client_id") or "").strip()
     dev = _dlna_get_device(dev_id)
     if not dev:
         return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
+
+    is_foreign, master = _dlna_is_foreign_client(dev_id, client_id)
+    if is_foreign:
+        m_name = master.get("client_name") or "einem anderen Gerät"
+        return jsonify({
+            "ok": False,
+            "takeover": True,
+            "master_client_id": master.get("client_id", ""),
+            "master_client_name": m_name,
+            "error": f"Wiedergabe wurde von {m_name} übernommen.",
+        }), 409
+
+    if action == "stop":
+        _dlna_clear_master(dev_id, client_id)
 
     if dev.get("protocol") == "airplay":
         try:
@@ -6658,21 +6727,47 @@ def api_dlna_control():
 @app.route("/api/dlna/status", methods=["GET"])
 def api_dlna_status():
     dev_id = (request.args.get("device_id") or "").strip()
+    client_id = (request.args.get("client_id") or "").strip()
     dev = _dlna_get_device(dev_id)
     if not dev:
         return jsonify({"ok": False, "error": "Gerät nicht gefunden"}), 404
 
+    is_foreign, master = _dlna_is_foreign_client(dev_id, client_id)
+    if is_foreign:
+        m_name = master.get("client_name") or "einem anderen Gerät"
+        return jsonify({
+            "ok": True,
+            "takeover": True,
+            "master_client_id": master.get("client_id", ""),
+            "master_client_name": m_name,
+            "state": "STOPPED",
+            "position": 0,
+            "duration": 0,
+        })
+
+    master_meta = {
+        "takeover": False,
+        "master_client_id": master.get("client_id", ""),
+        "master_client_name": master.get("client_name", ""),
+    }
+
     if dev.get("protocol") == "airplay":
         try:
             sess = _atv_get_session(dev)
-            return jsonify(_atv_run(sess.get_status(), timeout=6.0))
+            st = _atv_run(sess.get_status(), timeout=6.0)
+            if isinstance(st, dict):
+                st.update(master_meta)
+            return jsonify(st)
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 502
 
     if dev.get("protocol") == "cast":
         try:
             sess = _cast_get_session(dev)
-            return jsonify(sess.get_status())
+            st = sess.get_status()
+            if isinstance(st, dict):
+                st.update(master_meta)
+            return jsonify(st)
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 502
 
@@ -6709,6 +6804,7 @@ def api_dlna_status():
         "position": rel_sec,
         "duration": dur_sec,
         "volume": vol_val,
+        **master_meta,
     })
 
 

@@ -12180,6 +12180,59 @@ function dsmMusicToggleKeepAwake() {
   _dsmSyncWakeLock();
 }
 
+const _DSM_CLIENT_ID = (() => {
+  try {
+    let cid = sessionStorage.getItem('dsm_tv_client_id');
+    if (!cid) {
+      cid = 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem('dsm_tv_client_id', cid);
+    }
+    return cid;
+  } catch (_) {
+    return 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+})();
+
+function _dsmGetClientName() {
+  try {
+    if (typeof isRemoteClient === 'function' && !isRemoteClient()) return 'PC';
+    const ua = navigator.userAgent || '';
+    if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+    if (/iPhone|iPod/i.test(ua)) return 'iPhone';
+    if (/Android/i.test(ua)) return 'Android';
+  } catch (_) {}
+  return 'Browser';
+}
+
+function _dsmReleaseAudioTvOnTakeover(masterName = '') {
+  if (!_dsmIsDlnaActive()) return;
+  _dsmStopDlnaPoll();
+  _dsmMusic.dlnaDevice = null;
+  _dsmMusic.dlnaState = 'STOPPED';
+  _dsmMusic.dlnaSawPlaying = false;
+  _dsmMusic.dlnaPlayPending = false;
+  _dsmSyncDlnaUi();
+  _dsmSyncMusicUi();
+  const who = (masterName || '').trim() || 'einem anderen Gerät';
+  showToast(`📺 Wiedergabe wurde von ${who} übernommen`, 'info');
+}
+
+function _dsmAudioDlnaControl(payload) {
+  if (!_dsmIsDlnaActive()) return;
+  return fetch('/api/dlna/control', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, client_id: _DSM_CLIENT_ID }),
+  })
+    .then(async (r) => {
+      if (r && r.status === 409) {
+        const d = await r.json().catch(() => ({}));
+        if (d && d.takeover) _dsmReleaseAudioTvOnTakeover(d.master_client_name);
+      }
+    })
+    .catch(() => {});
+}
+
 function _dsmIsDlnaActive() {
   return Boolean(_dsmMusic.dlnaDevice && _dsmMusic.dlnaDevice.id);
 }
@@ -12198,10 +12251,17 @@ function _dsmStartDlnaPoll() {
     if (!_dsmIsDlnaActive()) { _dsmStopDlnaPoll(); return; }
     if (_dsmMusic.dlnaPlayPending) return;
     try {
-      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(_dsmMusic.dlnaDevice.id));
+      const r = await fetch(
+        '/api/dlna/status?device_id=' + encodeURIComponent(_dsmMusic.dlnaDevice.id)
+        + '&client_id=' + encodeURIComponent(_DSM_CLIENT_ID)
+      );
       if (!r || !r.ok) return;
       const d = await r.json();
       if (!d || !d.ok || !_dsmIsDlnaActive()) return;
+      if (d.takeover) {
+        _dsmReleaseAudioTvOnTakeover(d.master_client_name);
+        return;
+      }
       const prevState = _dsmMusic.dlnaState;
       _dsmMusic.dlnaState = d.state || 'STOPPED';
       _dsmMusic.dlnaPos = Number(d.position || 0);
@@ -12244,10 +12304,18 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
         seek_sec: seekSec || 0,
         rotate_covers: Boolean(_dsmMusic.coverAutoRotate),
         play_seq: playSeq,
+        client_id: _DSM_CLIENT_ID,
+        client_name: _dsmGetClientName(),
       }),
     });
     const d = await r.json().catch(() => ({}));
-    if (playSeq !== _dsmMusic.dlnaPlaySeq || (d && d.superseded)) {
+    if (d && d.superseded) {
+      if (d.master_client_id && d.master_client_id !== _DSM_CLIENT_ID) {
+        _dsmReleaseAudioTvOnTakeover(d.master_client_name);
+      }
+      return false;
+    }
+    if (playSeq !== _dsmMusic.dlnaPlaySeq) {
       return false;
     }
     if (r.status === 401 && d && d.pairing_required && _dsmMusic.dlnaDevice) {
@@ -12395,7 +12463,7 @@ async function dsmSelectDlnaDevice(devId) {
     fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: prevDev.id, action: 'stop' }),
+      body: JSON.stringify({ device_id: prevDev.id, action: 'stop', client_id: _DSM_CLIENT_ID }),
     }).catch(() => {});
   }
   _dsmMusic.dlnaDevice = dev;
@@ -12425,7 +12493,7 @@ async function dsmDisconnectDlna(silent = false) {
     fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: prevDev.id, action: 'stop' }),
+      body: JSON.stringify({ device_id: prevDev.id, action: 'stop', client_id: _DSM_CLIENT_ID }),
     }).catch(() => {});
     if (!silent) showToast(`Wiedergabe auf ${prevDev.name} beendet`, 'info');
   }
@@ -12882,11 +12950,7 @@ function dsmMusicTogglePlay() {
     const act = isPlaying ? 'pause' : 'play';
     _dsmMusic.dlnaState = isPlaying ? 'PAUSED_PLAYBACK' : 'PLAYING';
     _dsmSyncMusicUi();
-    fetch('/api/dlna/control', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmMusic.dlnaDevice.id, action: act }),
-    }).catch(() => {});
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: act });
     return;
   }
   const el = _dsmAudioEl();
@@ -13088,11 +13152,7 @@ function dsmMusicSkip(sec) {
     const nextSec = Math.max(0, dur > 0 ? Math.min(dur, _dsmMusic.dlnaPos + sec) : (_dsmMusic.dlnaPos + sec));
     _dsmMusic.dlnaPos = nextSec;
     _dsmSyncMusicUi();
-    fetch('/api/dlna/control', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: nextSec }),
-    }).catch(() => {});
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: nextSec });
     return;
   }
   const el = _dsmAudioEl();
@@ -13198,11 +13258,7 @@ function dsmMusicSeek(val) {
     if (seek) seek.value = String(Math.round((nextSec / dur) * 1000));
     const cEl = document.getElementById('dsm-mp-cur');
     if (cEl) cEl.textContent = _dsmFmtSec(nextSec);
-    fetch('/api/dlna/control', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: nextSec }),
-    }).catch(() => {});
+    _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'seek', seconds: nextSec });
     return;
   }
   const el = _dsmAudioEl();
@@ -13230,11 +13286,7 @@ function dsmMusicSetVol(val) {
     clearTimeout(_dsmMusic.dlnaVolTimer);
     _dsmMusic.dlnaVolTimer = setTimeout(() => {
       if (!_dsmIsDlnaActive()) return;
-      fetch('/api/dlna/control', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: _dsmMusic.dlnaDevice.id, action: 'volume', volume: vPct }),
-      }).catch(() => {});
+      _dsmAudioDlnaControl({ device_id: _dsmMusic.dlnaDevice.id, action: 'volume', volume: vPct });
     }, 120);
     return;
   }
@@ -16284,7 +16336,7 @@ function dsmToggleImageSlideshow(stayInPlayer = false, fromTvRemote = false) {
     fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmPhotoCast.dlnaDevice.id, action: 'play' }),
+      body: JSON.stringify({ device_id: _dsmPhotoCast.dlnaDevice.id, action: 'play', client_id: _DSM_CLIENT_ID }),
     }).catch(() => {});
     _dsmSyncPhotoCastUi();
   }
@@ -16683,10 +16735,19 @@ function _dsmStartPhotoTvPoll() {
     const dev = _dsmPhotoCast.dlnaDevice;
     if (!dev || dev.protocol !== 'airplay') { _dsmStopPhotoTvPoll(); return; }
     try {
-      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(dev.id));
+      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(dev.id) + '&client_id=' + encodeURIComponent(_DSM_CLIENT_ID));
       if (!r || !r.ok) return;
       const d = await r.json();
       if (!d || !d.ok || !_dsmPhotoCast.dlnaDevice || _dsmPhotoCast.dlnaDevice.id !== dev.id) return;
+      if (d.takeover) {
+        _dsmStopPhotoTvPoll();
+        _dsmPhotoCast.dlnaDevice = null;
+        _dsmPhotoCast.dlnaPath = '';
+        _dsmPhotoCast.dlnaPending = null;
+        _dsmSyncPhotoCastUi();
+        showToast(`📺 TV-Wiedergabe wurde von ${d.master_client_name || 'einem anderen Gerät'} übernommen`, 'info');
+        return;
+      }
       const st = d.state || 'STOPPED';
       if (st === 'PLAYING') _dsmPhotoCast.tvSawPlaying = true;
       if (st === 'TRANSITIONING') {
@@ -16771,6 +16832,8 @@ async function _dsmPushPhotoToDlna(path, allowCloud = false, rot = 0, skipStop =
         skip_stop: Boolean(skipStop),
         next_path: nextPath,
         next_allow_cloud: nextAllowCloud,
+        client_id: _DSM_CLIENT_ID,
+        client_name: _dsmGetClientName(),
       }),
     });
     const d = await r.json().catch(() => ({}));
@@ -16991,7 +17054,7 @@ async function dsmStopPhotoDlna(silent = false) {
       await fetch('/api/dlna/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: dev.id, action: 'stop' }),
+        body: JSON.stringify({ device_id: dev.id, action: 'stop', client_id: _DSM_CLIENT_ID }),
       });
     } catch (_) {}
   }
@@ -17628,9 +17691,18 @@ function _dsmVidTvStartPoll() {
   _dsmVidTv.pollTimer = setInterval(async () => {
     if (!_dsmVidTv.device) { _dsmVidTvStopPoll(); return; }
     try {
-      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(_dsmVidTv.device.id));
+      const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(_dsmVidTv.device.id) + '&client_id=' + encodeURIComponent(_DSM_CLIENT_ID));
       const d = await r.json();
       if (!d || !d.ok) return;
+      if (d.takeover) {
+        _dsmVidTvStopPoll();
+        _dsmVidTv.device = null;
+        _dsmVidTv.state = 'STOPPED';
+        _dsmVidTv.sawPlaying = false;
+        _dsmVidTvSyncUi();
+        showToast(`📺 TV-Wiedergabe wurde von ${d.master_client_name || 'einem anderen Gerät'} übernommen`, 'info');
+        return;
+      }
       const st = d.state || 'PLAYING';
       _dsmVidTv.state = st;
       if (st === 'PLAYING') _dsmVidTv.sawPlaying = true;
@@ -17760,6 +17832,8 @@ async function dsmStartVideoOnTv(deviceId, deviceName, overridePath = '', needsP
         path,
         allow_cloud: !!_dsmLiveVideoState.allowCloud,
         seek_sec: curPos > 2 ? curPos : 0,
+        client_id: _DSM_CLIENT_ID,
+        client_name: _dsmGetClientName(),
       }),
     });
     const d = await r.json().catch(() => ({}));
@@ -17797,11 +17871,23 @@ async function dsmVidTvControl(action, value = null) {
     val = Math.max(0, (_dsmVidTv.pos || 0) + Number(value || 0));
   }
   try {
-    await fetch('/api/dlna/control', {
+    const r = await fetch('/api/dlna/control', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: act, value: val, seconds: val, volume: val }),
+      body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: act, value: val, seconds: val, volume: val, client_id: _DSM_CLIENT_ID }),
     });
+    if (r && r.status === 409) {
+      const d = await r.json().catch(() => ({}));
+      if (d && d.takeover) {
+        _dsmVidTvStopPoll();
+        _dsmVidTv.device = null;
+        _dsmVidTv.state = 'STOPPED';
+        _dsmVidTv.sawPlaying = false;
+        _dsmVidTvSyncUi();
+        showToast(`📺 TV-Wiedergabe wurde von ${d.master_client_name || 'einem anderen Gerät'} übernommen`, 'info');
+        return;
+      }
+    }
     if (act === 'pause') _dsmVidTv.state = 'PAUSED_PLAYBACK';
     else if (act === 'play') _dsmVidTv.state = 'PLAYING';
     else if (act === 'seek' && Number.isFinite(Number(val))) _dsmVidTv.pos = Number(val);
@@ -17817,7 +17903,7 @@ async function dsmStopVideoOnTv() {
       await fetch('/api/dlna/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: 'stop' }),
+        body: JSON.stringify({ device_id: _dsmVidTv.device.id, action: 'stop', client_id: _DSM_CLIENT_ID }),
       });
     } catch (_) {}
   }
