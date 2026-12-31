@@ -6258,6 +6258,42 @@ def api_dlna_devices():
     return jsonify({"ok": True, "devices": out})
 
 
+_DLNA_PLAY_SEQ = {}
+_DLNA_PLAY_SEQ_LOCK = threading.Lock()
+
+
+def _dlna_register_play(dev_id: str, play_seq: int):
+    if not play_seq:
+        return
+    with _DLNA_PLAY_SEQ_LOCK:
+        _DLNA_PLAY_SEQ[dev_id] = max(int(_DLNA_PLAY_SEQ.get(dev_id, 0)), int(play_seq))
+
+
+def _dlna_play_superseded(dev_id: str, play_seq: int) -> bool:
+    """True, wenn inzwischen ein neuerer Titel für dasselbe Gerät angefordert wurde (alter Titel darf nicht mehr starten)."""
+    if not play_seq:
+        return False
+    with _DLNA_PLAY_SEQ_LOCK:
+        return int(_DLNA_PLAY_SEQ.get(dev_id, 0)) > int(play_seq)
+
+
+def _quiet_old_tv_playback(dev: dict):
+    """Pausiert/stoppt den bisherigen Titel SOFORT, während der neue Titel noch aufbereitet wird (kein Weiterlaufen des alten Songs)."""
+    try:
+        proto = dev.get("protocol")
+        if proto == "airplay":
+            sess = _atv_get_session(dev)
+            if sess._is_alive() and not getattr(sess, "is_photo", False):
+                _atv_run(sess.control("pause"), timeout=2.5)
+        elif proto == "cast":
+            sess = _cast_get_session(dev)
+            sess.control("pause")
+        else:
+            _dlna_soap_call(dev["av_control"], dev["av_type"], "Stop", "<InstanceID>0</InstanceID>", timeout=2.0)
+    except Exception:
+        pass
+
+
 @app.route("/api/dlna/play", methods=["POST"])
 def api_dlna_play():
     import time
@@ -6296,10 +6332,17 @@ def api_dlna_play():
     rotate_deg = int(data.get("rotate_deg") or 0) % 360
     crop_param = str(data.get("crop") or "").strip()
     skip_stop = bool(data.get("skip_stop"))
+    try:
+        play_seq = int(data.get("play_seq") or 0)
+    except Exception:
+        play_seq = 0
+    _dlna_register_play(dev_id, play_seq)
 
     # Bei Wechsel von Fotos auf Video oder Audio eventuellen Live-Fotokanal sauber beenden
     if not is_image:
         _stop_photo_live_channel(dev_id)
+        if not is_video:
+            _quiet_old_tv_playback(dev)
 
     # Apple TV Direkt-AirPlay vom PC (lokales HTTP :5005 -> Apple TV, klappt auch über HTTPS-App!)
     if dev.get("protocol") == "airplay":
@@ -6377,6 +6420,8 @@ def api_dlna_play():
             else:
                 rotate_covers = bool(data.get("rotate_covers", True))
                 mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+                if _dlna_play_superseded(dev_id, play_seq):
+                    return jsonify({"ok": False, "superseded": True, "error": "Durch neueren Titel ersetzt"}), 409
                 if status == 423:
                     return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
                 if status != 200 or not mp4_path:
@@ -6494,6 +6539,8 @@ def api_dlna_play():
     else:
         rotate_covers = bool(data.get("rotate_covers", True))
         mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+        if _dlna_play_superseded(dev_id, play_seq):
+            return jsonify({"ok": False, "superseded": True, "error": "Durch neueren Titel ersetzt"}), 409
         if status == 423:
             return jsonify({"ok": False, "error": "Cloud-Datei (erst lokal laden)"}), 423
         if status != 200 or not mp4_path:

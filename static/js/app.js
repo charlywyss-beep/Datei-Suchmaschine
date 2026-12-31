@@ -12196,6 +12196,7 @@ function _dsmStartDlnaPoll() {
   if (!_dsmIsDlnaActive()) return;
   _dsmMusic.dlnaPollTimer = setInterval(async () => {
     if (!_dsmIsDlnaActive()) { _dsmStopDlnaPoll(); return; }
+    if (_dsmMusic.dlnaPlayPending) return;
     try {
       const r = await fetch('/api/dlna/status?device_id=' + encodeURIComponent(_dsmMusic.dlnaDevice.id));
       if (!r || !r.ok) return;
@@ -12228,6 +12229,8 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
   _dsmMusic.dlnaSawPlaying = false;
   _dsmMusic.dlnaState = 'TRANSITIONING';
   _dsmMusic.dlnaPos = seekSec || 0;
+  const playSeq = (_dsmMusic.dlnaPlaySeq = (_dsmMusic.dlnaPlaySeq || 0) + 1);
+  _dsmMusic.dlnaPlayPending = true;
   _dsmSyncMusicUi();
   _dsmSyncDlnaUi();
   try {
@@ -12240,9 +12243,13 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
         allow_cloud: !!allowCloud,
         seek_sec: seekSec || 0,
         rotate_covers: Boolean(_dsmMusic.coverAutoRotate),
+        play_seq: playSeq,
       }),
     });
     const d = await r.json().catch(() => ({}));
+    if (playSeq !== _dsmMusic.dlnaPlaySeq || (d && d.superseded)) {
+      return false;
+    }
     if (r.status === 401 && d && d.pairing_required && _dsmMusic.dlnaDevice) {
       const pid = _dsmMusic.dlnaDevice.id;
       const pname = _dsmMusic.dlnaDevice.name || 'Apple TV';
@@ -12255,6 +12262,7 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
     }
     _dsmMusic.dlnaState = 'PLAYING';
     _dsmMusic.dlnaSawPlaying = true;
+    _dsmMusic.dlnaPlayPending = false;
     _dsmStartDlnaPoll();
     if (_dsmMusic.dlnaDevice && _dsmMusic.dlnaDevice.protocol !== 'cast') {
       _dsmPrewarmNextAirplayTv();
@@ -12265,6 +12273,8 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
   } catch (e) {
     showToast('📺 TV-Verbindungsfehler', 'error');
     return false;
+  } finally {
+    if (playSeq === _dsmMusic.dlnaPlaySeq) _dsmMusic.dlnaPlayPending = false;
   }
 }
 
