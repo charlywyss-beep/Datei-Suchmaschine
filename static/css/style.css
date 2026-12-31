@@ -11742,4 +11742,30 @@ html.light .dsm-bm-del:hover {
   padding: 12px 8px;
 }
 
+/* iPhone Hochformat: Transport-Buttons auf volle Fortschrittsbalken-Breite verteilen (Auto-Bedienung) */
+@media (max-width: 600px) and (orientation: portrait) {
+  .dsm-mp-controls {
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-content: space-between !important;
+    gap: 0 !important;
+    box-sizing: border-box;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-controls .dsm-mp-btn {
+    width: 42px !important;
+    height: 42px !important;
+  }
+  #preview-pane.dsm-fullscreen .dsm-mp-controls .dsm-mp-play {
+    width: 58px !important;
+    height: 58px !important;
+  }
+  .dsm-ipo-ctrls {
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-content: space-between !important;
+    gap: 0 !important;
+    box-sizing: border-box;
+  }
+}
+
 

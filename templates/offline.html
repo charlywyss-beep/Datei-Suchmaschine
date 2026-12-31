@@ -1271,6 +1271,18 @@
       }
     }
 
+    /* iPhone Hochformat: Transport-Buttons auf volle Fortschrittsbalken-Breite verteilen (Auto-Bedienung) */
+    @media (max-width: 600px) and (orientation: portrait) {
+      .controls,
+      body.player-open .controls,
+      body.is-fullscreen .controls {
+        width: 100% !important;
+        justify-content: space-between !important;
+        gap: 0 !important;
+        box-sizing: border-box;
+      }
+    }
+
     @media (orientation: landscape) and (max-height: 330px) {
       body.player-open .player-right { padding: 4px 0 4px !important; gap: 5px !important; }
       body.player-open .land-top-bar { margin-bottom: 0 !important; }
