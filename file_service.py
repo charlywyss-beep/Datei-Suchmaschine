@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.37"
+APP_VERSION = "v2.0.39"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -539,6 +539,7 @@ def get_system_locations():
         {"id": "downloads", "name": "Downloads", "path": os.path.join(user_home, "Downloads"), "icon": "download", "exists": os.path.exists(os.path.join(user_home, "Downloads"))},
         {"id": "desktop", "name": "Desktop", "path": os.path.join(user_home, "Desktop"), "icon": "monitor", "exists": os.path.exists(os.path.join(user_home, "Desktop"))},
         {"id": "pictures", "name": "Bilder", "path": os.path.join(user_home, "Pictures"), "icon": "image", "exists": os.path.exists(os.path.join(user_home, "Pictures"))},
+        {"id": "music", "name": "Musik", "path": os.path.join(user_home, "Music"), "icon": "music", "exists": os.path.exists(os.path.join(user_home, "Music"))},
         {"id": "c_drive", "name": "Festplatte (C:)", "path": "C:\\", "icon": "hard-drive", "exists": os.path.exists("C:\\")},
     ])
 

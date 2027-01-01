@@ -8408,8 +8408,8 @@ html.light #btn-choose-target-folder.dsm-has-selection .dsm-count-pill {
 }
 @media (max-width: 768px) {
   #results-bulk-actions {
-    width: 100%;
-    flex-wrap: nowrap !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
     gap: 6px !important;
   }
   #results-bulk-actions .dsm-lbl-full {
@@ -8418,12 +8418,33 @@ html.light #btn-choose-target-folder.dsm-has-selection .dsm-count-pill {
   #results-bulk-actions .dsm-lbl-short {
     display: inline !important;
   }
-  #results-bulk-actions.has-icloud-epubs {
-    flex-wrap: wrap !important;
+  #results-bulk-actions #btn-choose-target-folder {
+    order: 1;
+  }
+  #results-bulk-actions #btn-delete-selected {
+    order: 2;
+  }
+  #results-bulk-actions #btn-handoff-seven-folder {
+    order: 2;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 36px !important;
+    justify-content: center !important;
+    padding: 6px 8px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    overflow: hidden !important;
+  }
+  #results-bulk-actions.has-icloud-epubs #btn-handoff-seven-folder {
+    order: 3;
+    flex: 1 1 100% !important;
+    width: 100% !important;
   }
   #results-bulk-actions.has-icloud-epubs #dsm-icloud-epubs-split:not(.hidden) {
     flex: 1 1 100% !important;
-    order: 3;
+    width: 100% !important;
+    order: 4;
     display: flex !important;
     min-width: 0 !important;
   }
@@ -8446,13 +8467,15 @@ html.light #btn-choose-target-folder.dsm-has-selection .dsm-count-pill {
   }
   #btn-choose-target-folder,
   #btn-delete-selected {
-    flex: 1 1 0% !important;
-    min-width: 0 !important;
+    flex: 1 1 calc(50% - 3px) !important;
+    min-width: 120px !important;
+    max-width: 100% !important;
     min-height: 36px !important;
     justify-content: center !important;
-    padding: 6px 10px !important;
+    padding: 6px 8px !important;
     border-radius: 8px !important;
-    font-size: 12.5px !important;
+    font-size: 12px !important;
+    overflow: hidden !important;
   }
 }
 
@@ -10982,7 +11005,6 @@ html.light #dsm-iphone-action-bar {
   #location-shortcuts > .loc-btn,
   #location-shortcuts > .loc-chip-wrap,
   #btn-add-network,
-  #btn-handoff-folder-seven,
   #category-filter-group .cat-pill,
   #explorer-nav-bar .dsm-addr-btn:not(.hidden),
   #explorer-nav-bar .dsm-nav-arrow:not(.hidden),
@@ -11008,7 +11030,6 @@ html.light #dsm-iphone-action-bar {
   #cloud-shortcuts > .loc-btn:not(.hidden),
   #location-shortcuts > .loc-btn:not(.hidden),
   #btn-add-network:not(.hidden),
-  #btn-handoff-folder-seven:not(.hidden),
   #explorer-nav-bar .dsm-addr-btn:not(.hidden) {
     padding: 0 12px !important;
     display: inline-flex !important;
@@ -11273,8 +11294,7 @@ html.light #dsm-iphone-action-bar {
   #cloud-shortcuts > .loc-chip-wrap,
   #location-shortcuts > .loc-btn,
   #location-shortcuts > .loc-chip-wrap,
-  #btn-add-network,
-  #btn-handoff-folder-seven:not(.hidden) {
+  #btn-add-network {
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
@@ -11293,8 +11313,7 @@ html.light #dsm-iphone-action-bar {
   #remote-pc-scope-row .scope-btn,
   #cloud-shortcuts > .loc-btn,
   #location-shortcuts > .loc-btn,
-  #btn-add-network,
-  #btn-handoff-folder-seven:not(.hidden) {
+  #btn-add-network {
     display: flex !important;
     align-items: center !important;
     justify-content: flex-start !important;
@@ -11306,8 +11325,7 @@ html.light #dsm-iphone-action-bar {
   #remote-pc-scope-row .scope-btn > i,
   #cloud-shortcuts > .loc-btn > i,
   #location-shortcuts > .loc-btn > i,
-  #btn-add-network > i,
-  #btn-handoff-folder-seven > i {
+  #btn-add-network > i {
     width: 15px !important;
     text-align: center !important;
     flex-shrink: 0 !important;
@@ -11317,8 +11335,7 @@ html.light #dsm-iphone-action-bar {
   #remote-pc-scope-row .scope-btn > span,
   #cloud-shortcuts > .loc-btn > span,
   #location-shortcuts > .loc-btn > span,
-  #btn-add-network > span,
-  #btn-handoff-folder-seven > span {
+  #btn-add-network > span {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
@@ -12023,5 +12040,738 @@ html.light #modal-settings .dsm-cover-sec-input {
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
+
+/* Such-History & Favoriten-Chips: niemals vertikal stauchen/abschneiden, immer sauber einzeilig */
+#recent-searches-row .recent-searches-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+#recent-searches-row .recent-searches-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+#recent-searches-row .recent-searches-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+#recent-searches-row .recent-searches-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+}
+#recent-searches-row .recent-searches-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+html.light #recent-searches-row .recent-searches-scroll {
+  scrollbar-color: rgba(100, 116, 139, 0.38) transparent;
+}
+html.light #recent-searches-row .recent-searches-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+}
+#recent-searches-list {
+  flex-shrink: 0 !important;
+}
+#recent-searches-list > div {
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+#recent-searches-list > div > button,
+#recent-searches-list > div > button span {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  line-height: 1.2 !important;
+}
+#unified-favorites-list > .loc-chip-wrap {
+  max-width: 100%;
+  white-space: nowrap !important;
+}
+#unified-favorites-list > .loc-chip-wrap > button:first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap !important;
+}
+#unified-favorites-list > .loc-chip-wrap > button:first-child span {
+  white-space: nowrap !important;
+  line-height: 1.2 !important;
+}
+#unified-favorites-list > .loc-chip-wrap > button:first-child span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#unified-favorites-list > .loc-chip-wrap > button:not(:first-child) {
+  flex-shrink: 0 !important;
+}
+@media (min-width: 769px) {
+  #recent-searches-row {
+    align-items: flex-start !important;
+  }
+  #recent-searches-row > .recent-searches-label {
+    height: 28px !important;
+    min-height: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-right: 2px !important;
+  }
+  #recent-searches-row .recent-searches-scroll {
+    padding-bottom: 4px !important;
+  }
+  #recent-searches-row > button {
+    height: 28px !important;
+    min-height: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+  }
+}
+@media (max-width: 768px) {
+  #recent-searches-row {
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    row-gap: 6px !important;
+    column-gap: 8px !important;
+  }
+  #recent-searches-row > .recent-searches-label {
+    order: 1 !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-right: 0 !important;
+  }
+  #recent-searches-row > button {
+    order: 2 !important;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 10px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    border: 1px solid #334155 !important;
+    background-color: rgba(15, 23, 42, 0.7) !important;
+    color: #94a3b8 !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+  }
+  html.light #recent-searches-row > button {
+    background-color: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #475569 !important;
+  }
+  #recent-searches-row .recent-searches-scroll {
+    order: 3 !important;
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    padding-bottom: 5px !important;
+  }
+}
+
+/* Cloud-Quellen mit Zahnrad (OneDrive Geschäft, Google Drive): neutral wie OneDrive Privat & iCloud Drive */
+html.dark #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc),
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc) {
+  background-color: rgba(15, 23, 42, 0.75) !important;
+  border: 1px solid #334155 !important;
+  color: #e2e8f0 !important;
+}
+html.dark #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc):hover,
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc):hover {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+}
+html.dark #cloud-shortcuts > .loc-chip-wrap > button:first-child,
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap > button:first-child {
+  color: #e2e8f0 !important;
+}
+html.dark #cloud-shortcuts > .loc-chip-wrap > button:last-child,
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap > button:last-child {
+  color: #94a3b8 !important;
+}
+html.dark #cloud-shortcuts > .loc-chip-wrap > button:last-child:hover,
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap > button:last-child:hover {
+  color: #ffffff !important;
+  background-color: rgba(148, 163, 184, 0.16) !important;
+}
+html.dark #cloud-shortcuts > .loc-chip-wrap.is-active-loc,
+html:not(.light) #cloud-shortcuts > .loc-chip-wrap.is-active-loc {
+  background-color: rgba(37, 99, 235, 0.22) !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc) {
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap:not(.is-active-loc):hover {
+  background-color: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap > button:first-child,
+html.light #cloud-shortcuts > .loc-chip-wrap > button:first-child span {
+  color: #0f172a !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap > button:first-child i.fa-building {
+  color: #7c3aed !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap > button:first-child i.fa-google-drive {
+  color: #059669 !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap > button:last-child {
+  color: #64748b !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap > button:last-child:hover {
+  color: #0f172a !important;
+  background-color: #f1f5f9 !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap.is-active-loc {
+  background: #eff6ff !important;
+  border: 1.5px solid #2563eb !important;
+  color: #1d4ed8 !important;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.14) !important;
+}
+html.light #cloud-shortcuts > .loc-chip-wrap.is-active-loc > button:first-child,
+html.light #cloud-shortcuts > .loc-chip-wrap.is-active-loc > button:first-child span {
+  color: #1d4ed8 !important;
+}
+
+/* Netzwerk-Pfad +, gespeicherte Netzwerk-Chips & Header-Button „7-Ordner-Pro“: einheitlich neutral */
+html.dark #btn-add-network,
+html:not(.light) #btn-add-network,
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc),
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc) {
+  background-color: rgba(15, 23, 42, 0.75) !important;
+  border: 1px solid #334155 !important;
+  color: #e2e8f0 !important;
+}
+html.dark #btn-add-network:hover,
+html:not(.light) #btn-add-network:hover,
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc):hover,
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc):hover {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #ffffff !important;
+}
+html.dark #btn-add-network i,
+html:not(.light) #btn-add-network i,
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child i,
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child i {
+  color: #34d399 !important;
+}
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child,
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child {
+  color: #e2e8f0 !important;
+}
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child,
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child {
+  color: #94a3b8 !important;
+}
+html.dark #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child:hover,
+html:not(.light) #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child:hover {
+  color: #f87171 !important;
+  background-color: rgba(239, 68, 68, 0.16) !important;
+}
+html.light #btn-add-network,
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc) {
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+html.light #btn-add-network:hover,
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"]:not(.is-active-loc):hover {
+  background-color: #eff6ff !important;
+  border-color: #2563eb !important;
+  color: #1d4ed8 !important;
+}
+html.light #btn-add-network i,
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child i {
+  color: #059669 !important;
+}
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child,
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:first-child span {
+  color: #0f172a !important;
+}
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child {
+  color: #64748b !important;
+}
+html.light #location-shortcuts > .loc-chip-wrap[data-loc-kind="network"] > button:last-child:hover {
+  color: #dc2626 !important;
+  background-color: #fef2f2 !important;
+}
+
+/* Navigations-Button „7-Ordner-Pro“ in #main-header-nav (im selben .tab-btn Stil) */
+html.dark #main-header-nav #btn-handoff-folder-seven,
+html:not(.light) #main-header-nav #btn-handoff-folder-seven {
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  color: #cbd5e1 !important;
+  box-shadow: none !important;
+}
+html.dark #main-header-nav #btn-handoff-folder-seven:hover,
+html:not(.light) #main-header-nav #btn-handoff-folder-seven:hover {
+  background-color: rgba(51, 65, 85, 0.55) !important;
+  color: #ffffff !important;
+}
+html.dark #main-header-nav #btn-handoff-folder-seven i,
+html:not(.light) #main-header-nav #btn-handoff-folder-seven i {
+  color: #2dd4bf !important;
+}
+html.light #main-header-nav #btn-handoff-folder-seven {
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  color: #475569 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+html.light #main-header-nav #btn-handoff-folder-seven:hover {
+  background-color: rgba(255, 255, 255, 0.5) !important;
+  color: #0f172a !important;
+}
+html.light #main-header-nav #btn-handoff-folder-seven i {
+  color: #0d9488 !important;
+}
+@media (max-width: 768px) {
+  html:not(.is-remote-client) #main-header-nav {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 3px !important;
+    overflow-x: visible !important;
+  }
+  html:not(.is-remote-client) #main-header-nav .tab-btn,
+  html:not(.is-remote-client) #main-header-nav button#btn-handoff-folder-seven:not(.hidden) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 8px !important;
+    justify-content: center !important;
+    font-size: 11px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+  html:not(.is-remote-client) #header-right-actions {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 5px !important;
+  }
+  html:not(.is-remote-client) #header-right-actions > * {
+    margin-left: 0 !important;
+  }
+  html:not(.is-remote-client) #header-right-actions > #btn-git-update,
+  html:not(.is-remote-client) #header-right-actions > #view-preset-wrap {
+    margin-left: auto !important;
+  }
+  html:not(.is-remote-client) #header-right-actions > #btn-mobile-sync,
+  html:not(.is-remote-client) #header-right-actions > #btn-git-update,
+  html:not(.is-remote-client) #header-right-actions #btn-view-preset-menu {
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 7px !important;
+    font-size: 11px !important;
+    gap: 4px !important;
+    border-radius: 8px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+  html:not(.is-remote-client) #header-right-actions > #btn-local-reset-reload {
+    width: 30px !important;
+    min-width: 30px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+/* iPhone Querformat (852–874px) & iPad Air 11" Hochformat (820px): alle 6 Quellen-Buttons (inkl. Google Drive) in 1 Zeile */
+@media (min-width: 769px) and (max-width: 960px) {
+  #scope-selector-group {
+    gap: 5px !important;
+  }
+  #scope-selector-group > .scope-btn,
+  #cloud-shortcuts > .loc-btn {
+    padding: 0 8px !important;
+    gap: 4px !important;
+    font-size: 11.5px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child {
+    padding: 0 5px 0 8px !important;
+    gap: 4px !important;
+    font-size: 11.5px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:last-child {
+    padding: 0 6px !important;
+  }
+}
+@media (min-width: 769px) and (max-width: 840px) {
+  #scope-selector-group {
+    gap: 4px !important;
+  }
+  #scope-selector-group > .scope-btn,
+  #cloud-shortcuts > .loc-btn {
+    padding: 0 6px !important;
+    font-size: 11px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child {
+    padding: 0 4px 0 6px !important;
+    font-size: 11px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:last-child {
+    padding: 0 5px !important;
+  }
+}
+
+/* Split-Pille „Nur Netzwerk | +“ (kombiniert Scope „Nur Netzwerk“ + „Netzwerk-Pfad +“) */
+#scope-btn-network.scope-network-split {
+  padding: 0 !important;
+  gap: 0 !important;
+  display: inline-flex !important;
+  align-items: stretch !important;
+  overflow: hidden !important;
+}
+#scope-btn-network.scope-network-split > .scope-net-main {
+  height: 100% !important;
+  padding: 0 8px 0 11px !important;
+  gap: 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: inherit !important;
+  font-size: inherit !important;
+  font-weight: inherit !important;
+  cursor: pointer;
+}
+#scope-btn-network.scope-network-split > .scope-net-add {
+  height: 100% !important;
+  padding: 0 8px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.25) !important;
+  cursor: pointer;
+  flex-shrink: 0 !important;
+}
+html.dark #scope-btn-network.scope-network-split > .scope-net-add,
+html:not(.light) #scope-btn-network.scope-network-split > .scope-net-add {
+  color: #34d399 !important;
+}
+html.dark #scope-btn-network.scope-network-split > .scope-net-add:hover,
+html:not(.light) #scope-btn-network.scope-network-split > .scope-net-add:hover {
+  color: #ffffff !important;
+  background-color: rgba(16, 185, 129, 0.22) !important;
+}
+html.light #scope-btn-network.scope-network-split > .scope-net-add {
+  border-left-color: #cbd5e1 !important;
+  color: #059669 !important;
+}
+html.light #scope-btn-network.scope-network-split > .scope-net-add:hover {
+  background-color: #d1fae5 !important;
+  color: #047857 !important;
+}
+html.light #scope-btn-network.scope-network-split.active > .scope-net-add {
+  border-left-color: rgba(37, 99, 235, 0.3) !important;
+}
+@media (min-width: 769px) and (max-width: 960px) {
+  #scope-btn-network.scope-network-split {
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-main {
+    padding: 0 5px 0 7px !important;
+    gap: 4px !important;
+    font-size: 11px !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-add {
+    padding: 0 5px !important;
+  }
+  #scope-selector-group > .scope-btn:not(.scope-network-split),
+  #cloud-shortcuts > .loc-btn {
+    padding: 0 7px !important;
+    gap: 4px !important;
+    font-size: 11px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:first-child {
+    padding: 0 4px 0 7px !important;
+    gap: 4px !important;
+    font-size: 11px !important;
+  }
+  #cloud-shortcuts > .loc-chip-wrap > button:last-child {
+    padding: 0 5px !important;
+  }
+}
+@media (min-width: 769px) and (max-width: 840px) {
+  #scope-btn-network.scope-network-split > .scope-net-main {
+    padding: 0 4px 0 6px !important;
+    font-size: 11px !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-add {
+    padding: 0 5px !important;
+  }
+}
+@media (max-width: 768px) {
+  #scope-btn-network.scope-network-split {
+    display: flex !important;
+    width: 100% !important;
+    padding: 0 !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-main {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    justify-content: flex-start !important;
+    padding: 0 4px 0 10px !important;
+    gap: 7px !important;
+    overflow: hidden !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-main > span {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  #scope-btn-network.scope-network-split > .scope-net-add {
+    flex: 0 0 28px !important;
+    width: 28px !important;
+    padding: 0 !important;
+  }
+  #location-shortcuts > .loc-btn[data-loc-kind="drive"]:not(:first-child) {
+    grid-column-start: 1 !important;
+  }
+}
+
+/* Zeilenumbruch zwischen Laufwerksgruppen (C: oben, D: sauber darunter auf eigener Zeile in Querformat & Tablet) */
+#location-shortcuts > .dsm-drive-break {
+  display: none;
+}
+@media (min-width: 769px) and (max-width: 1024px) {
+  #location-shortcuts {
+    gap: 6px !important;
+  }
+  #location-shortcuts > .dsm-drive-break {
+    display: block !important;
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    height: 0 !important;
+    margin: -3px 0 !important;
+    padding: 0 !important;
+    pointer-events: none !important;
+  }
+  #location-shortcuts > .loc-btn {
+    padding: 0 10px !important;
+    gap: 5px !important;
+    font-size: 11.5px !important;
+  }
+}
+
+/* iPhone Querformat & iPad (769–1280px): „iPad & iPhone“ linksbündig unter dem Logo, Rest sauber rechts */
+@media (min-width: 769px) and (max-width: 1280px) {
+  html:not(.is-remote-client) #header-right-actions {
+    flex: 1 1 auto !important;
+    margin-left: 0 !important;
+  }
+  html:not(.is-remote-client) #header-right-actions > #btn-git-update {
+    margin-left: auto !important;
+  }
+}
+
+/* iPhone Hochformat: 3 Pfeiltasten (← → ↑) exakt auf Breite der oberen Button-Zeile (Spalten · Vorschau · Liste/Kacheln) verteilen */
+@media (max-width: 559px) {
+  #dsm-results-controls-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+  }
+  #dsm-results-controls-row #results-preview-bar {
+    order: 1 !important;
+    margin-left: 0 !important;
+    width: auto !important;
+    max-width: 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+  }
+  #dsm-results-controls-row #dsm-mobile-nav-arrows {
+    order: 2 !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+  }
+  #dsm-results-controls-row #dsm-mobile-nav-arrows .dsm-nav-arrow {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+/* Querformat / Tablet / Desktop: gleiche Pfeiltasten-Größe (89×34px, gesamt 283px) wie im Hochformat */
+@media (min-width: 620px) {
+  #dsm-mobile-nav-arrows .dsm-nav-arrow {
+    width: 89px !important;
+    height: 34px !important;
+  }
+}
+
+/* Tabs & Album-Tags direkt im Cover-Modal (#modal-cover-search) */
+.dsm-cov-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: rgba(30, 41, 59, 0.7);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.dsm-cov-tab-btn:hover {
+  background: #334155;
+  color: #ffffff;
+}
+.dsm-cov-tab-btn.is-active {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 700;
+}
+.dsm-cur-cov-embed-btn {
+  margin-top: 3px;
+  width: 100%;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  background: rgba(37, 99, 235, 0.16);
+  color: #93c5fd;
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dsm-cur-cov-embed-btn:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+html.light #cover-modal-tabs {
+  background-color: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+html.light .dsm-cov-tab-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+html.light .dsm-cov-tab-btn.is-active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+html.light #cover-tab-pane-album .dsm-album-input {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+html.light #cover-tab-pane-album #album-edit-audio-badge {
+  background-color: #f1f5f9 !important;
+  color: #334155 !important;
+}
+html.light .dsm-cur-cov-embed-btn {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+/* Album-Banner-Buttons (Abspielen · An iTunes · Album-Cover): klarer Abstand nach Abspielen & einheitliche Höhe */
+.dsm-banner-actions-wrap > button {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  box-sizing: border-box !important;
+}
+.dsm-banner-actions-wrap > button:first-child:not(:last-child) {
+  margin-right: 20px !important;
+}
+
+/* iPhone Hochformat (lokal): Favorit als kompakter Stern (★) rechtsbündig direkt unter dem Stift-Button in derselben Zeile */
+@media (max-width: 559px) {
+  html:not(.is-remote-client) #dsm-explorer-actions-group {
+    width: 100% !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+  }
+  html:not(.is-remote-client) #dsm-explorer-actions-group .dsm-addr-btn:not(#btn-nav-save-fav) {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+    gap: 5px !important;
+    white-space: nowrap !important;
+  }
+  html:not(.is-remote-client) #dsm-explorer-actions-group #btn-nav-save-fav {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    margin-left: auto !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+  html:not(.is-remote-client) #dsm-explorer-actions-group #btn-nav-save-fav > span {
+    display: none !important;
+  }
+
+  /* iPhone Hochformat: Abspielen links, An iTunes + Album & Cover rechtsbündig */
+  #results-media-banner .dsm-banner-actions-wrap {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    justify-content: flex-start !important;
+  }
+  #results-media-banner .dsm-banner-actions-wrap > button:first-child:not(:last-child) {
+    margin-right: auto !important;
+  }
+}
+
+/* Einklappbares Treffer-Feld (#results-toolbar) */
+#btn-toggle-results-toolbar {
+  cursor: pointer !important;
+}
+#btn-toggle-results-toolbar:hover {
+  border-color: rgba(96, 165, 250, 0.55) !important;
+}
+html.light #btn-toggle-results-toolbar:hover {
+  border-color: #93c5fd !important;
+  background-color: #f8fafc !important;
+}
+html.light #results-toolbar-chevron {
+  color: #475569 !important;
+}
+#results-toolbar.is-collapsed #btn-toggle-results-toolbar {
+  width: 100% !important;
+}
+@media (max-width: 768px) {
+  #results-toolbar .ui-status-readout {
+    width: 100% !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+  }
+}
+
 
 

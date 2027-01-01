@@ -85,6 +85,10 @@
         <span>Massen-Umbenennung</span>
         <span id="badge-rename-count" class="hidden text-xs bg-indigo-500/30 text-indigo-300 px-1.5 py-0.2 rounded-full font-bold">0</span>
       </button>
+      <button type="button" id="btn-handoff-folder-seven" onclick="sendFolderToSevenFolder()" class="tab-btn px-3 lg:px-4 py-1.5 rounded-lg text-xs lg:text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap" title="Aktuellen Ordner in 7-Ordner-Pro sortieren (startet 7-Ordner-Pro automatisch)">
+        <i class="fa-solid fa-folder-tree text-teal-400"></i>
+        <span>7-Ordner-Pro</span>
+      </button>
     </nav>
 
     <!-- Header Right Quick Actions -->
@@ -101,6 +105,11 @@
         <span id="header-version-tag">{{ version or 'v1.9.35' }}</span>
       </button>
 
+      <!-- App komplett neu starten & alles zurücksetzen (direkt neben Version) -->
+      <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="App komplett neu starten, lokale Version aktualisieren &amp; Filter/Spalten/Cache zurücksetzen">
+        <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
+      </button>
+
       <!-- Offline-Musik Button (NUR auf iPhone / iPad / Remote-Clients sichtbar!) -->
       <button id="btn-remote-offline" type="button" onclick="dsmOpenOfflineMusicModal()" class="hidden px-2.5 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap" title="Gespeicherte Offline-Musik verwalten &amp; ohne WLAN abspielen">
         <i class="fa-solid fa-cloud-arrow-down text-blue-400"></i>
@@ -113,7 +122,7 @@
         <span id="remote-version-tag">{{ version or 'v1.9.35' }}</span>
       </button>
 
-      <!-- Ansicht, 100%-Zoom & Lieblings-Standardansicht -->
+      <!-- Ansicht, 100%-Zoom & Lieblings-Standardansicht (bleibt rechts!) -->
       <div class="relative inline-block" id="view-preset-wrap">
         <button id="btn-view-preset-menu" type="button" onclick="toggleViewPresetPopover(event)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Zoom auf 100% zurücksetzen &amp; eigene Standardansicht speichern/laden">
           <i class="fa-solid fa-sliders text-blue-400 text-[11px]"></i>
@@ -149,11 +158,6 @@
           </div>
         </div>
       </div>
-
-      <!-- App komplett neu starten & alles zurücksetzen -->
-      <button id="btn-local-reset-reload" onclick="restartAndResetLocalApp()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shadow-sm shrink-0" title="App komplett neu starten, lokale Version aktualisieren &amp; Filter/Spalten/Cache zurücksetzen">
-        <i class="fa-solid fa-arrows-rotate text-blue-400"></i>
-      </button>
     </div>
 
     <!-- Dark Modus & Einstellungen: auf iPhone/Handy direkt oben rechts auf der Header-Zeile! -->
@@ -236,12 +240,12 @@
         <div id="search-history-panel" class="hidden pt-2.5 border-t border-slate-800/60">
           <!-- Such-History (Letzte Suchbegriffe – einzeilig kompakt, per ★ in Favoriten anpinnbar) -->
           <div id="recent-searches-row" class="hidden flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto pb-0.5">
-              <span class="ui-readout-label text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mr-1 shrink-0">
-                <i class="fa-solid fa-clock-rotate-left text-indigo-400"></i>
-                <span>Such-History:</span>
-              </span>
-              <div id="recent-searches-list" class="flex flex-nowrap items-center gap-1.5"></div>
+            <span class="recent-searches-label ui-readout-label text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 shrink-0">
+              <i class="fa-solid fa-clock-rotate-left text-indigo-400"></i>
+              <span>Such-History:</span>
+            </span>
+            <div class="recent-searches-scroll flex items-center flex-1 min-w-0 overflow-x-auto">
+              <div id="recent-searches-list" class="flex flex-nowrap items-center gap-1.5 shrink-0"></div>
             </div>
             <button
               type="button"
@@ -298,11 +302,16 @@
             <span class="font-bold">Ganzer PC</span>
           </button>
 
-          <!-- 2. Nur Netzwerk -->
-          <button type="button" id="scope-btn-network" onclick="setSearchScope('network')" class="scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben">
-            <i class="fa-solid fa-network-wired text-emerald-400 text-xs"></i>
-            <span class="font-bold">Nur Netzwerk</span>
-          </button>
+          <!-- 2. Nur Netzwerk + Netzwerkpfad hinzufügen (Split-Pille) -->
+          <div id="scope-btn-network" class="scope-btn scope-network-split ui-action-btn h-9 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs inline-flex items-stretch transition whitespace-nowrap overflow-hidden">
+            <button type="button" onclick="setSearchScope('network')" class="scope-net-main flex items-center gap-1.5 px-2.5 h-full text-inherit transition whitespace-nowrap" title="Netzlaufwerke &amp; Freigaben durchsuchen">
+              <i class="fa-solid fa-network-wired text-emerald-400 text-xs"></i>
+              <span class="font-bold">Nur Netzwerk</span>
+            </button>
+            <button type="button" id="btn-add-network-inline" onclick="event.stopPropagation(); openAddNetworkModal();" class="scope-net-add px-2 h-full text-emerald-400 hover:text-white hover:bg-slate-700/60 transition flex items-center justify-center shrink-0" title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)">
+              <i class="fa-solid fa-plus text-[11px]"></i>
+            </button>
+          </div>
 
           <!-- 3. Cloud-Quellen (OneDrive Privat, OneDrive Geschäft, iCloud Drive, Google Drive) — dynamisch via renderLocationShortcuts() -->
           <div id="cloud-shortcuts" class="contents"></div>
@@ -315,16 +324,6 @@
           <div class="flex flex-wrap items-start justify-between gap-2" id="location-shortcuts-row">
             <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px]" id="location-shortcuts">
               <!-- Dynamisch via renderLocationShortcuts() (Laufwerke & PC-Ordner) -->
-            </div>
-            <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0" id="location-shortcuts-actions">
-              <button type="button" id="btn-add-network" onclick="openAddNetworkModal()" class="ui-action-btn h-7 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Netzwerkpfad hinzufügen (z.B. \\NAS\Freigabe oder Z:\)">
-                <i class="fa-solid fa-network-wired text-emerald-400"></i>
-                <span>Netzwerk-Pfad +</span>
-              </button>
-              <button type="button" id="btn-handoff-folder-seven" onclick="sendFolderToSevenFolder()" class="ui-action-btn h-7 px-2.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm whitespace-nowrap" title="Aktuellen Ordner in 7-Ordner-Pro sortieren (startet 7-Ordner-Pro automatisch)">
-                <i class="fa-solid fa-folder-tree text-teal-400"></i>
-                <span>In 7-Ordner-Pro sortieren</span>
-              </button>
             </div>
           </div>
           <!-- EINE gemeinsame Favoriten-Zeile für Ordner-Favoriten & gespeicherte Suchen -->
@@ -542,20 +541,30 @@
 
       <!-- Ergebnis-Toolbar & Massen-Aktionen (scrollt beim Herunterscrollen weg) -->
       <div id="results-toolbar" class="hidden flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/95 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-slate-800 shadow-xl transition-all">
-        <!-- Result Stats (Reine Anzeige – deutlich als Info-Feld und nicht als Button gestaltet) -->
-        <div class="ui-status-readout flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs text-slate-300 whitespace-nowrap shrink-0 select-none cursor-default" title="Ergebnis-Anzeige (nur Information)">
-          <span class="inline-flex items-center gap-1.5 font-bold text-slate-100 whitespace-nowrap">
-            <i class="fa-solid fa-circle-info text-slate-400 text-[11px]"></i>
-            <span id="stat-count">0</span>
-            <span>Treffer</span>
+        <!-- Result Stats (klickbarer Ein-/Ausklapp-Kopf für die Massen-Aktionen) -->
+        <button
+          type="button"
+          id="btn-toggle-results-toolbar"
+          onclick="toggleResultsToolbarCard()"
+          aria-expanded="true"
+          class="ui-status-readout flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-lg text-xs text-slate-300 whitespace-nowrap shrink-0 text-left transition"
+          title="Massen-Aktionen ein- oder ausklappen"
+        >
+          <span class="ui-status-readout-items flex items-center flex-wrap gap-2 min-w-0">
+            <span class="inline-flex items-center gap-1.5 font-bold text-slate-100 whitespace-nowrap">
+              <i class="fa-solid fa-circle-info text-slate-400 text-[11px]"></i>
+              <span id="stat-count">0</span>
+              <span>Treffer</span>
+            </span>
+            <span class="ui-readout-sep text-slate-500">|</span>
+            <span id="stat-size" class="font-medium text-slate-300 whitespace-nowrap">0 MB</span>
+            <span class="ui-readout-sep text-slate-500">|</span>
+            <span id="stat-time" class="text-slate-400 whitespace-nowrap">0.00s</span>
+            <span class="ui-readout-sep text-slate-500">|</span>
+            <span id="selected-counter" class="text-indigo-400 font-semibold whitespace-nowrap">0 ausgewählt</span>
           </span>
-          <span class="ui-readout-sep text-slate-500">|</span>
-          <span id="stat-size" class="font-medium text-slate-300 whitespace-nowrap">0 MB</span>
-          <span class="ui-readout-sep text-slate-500">|</span>
-          <span id="stat-time" class="text-slate-400 whitespace-nowrap">0.00s</span>
-          <span class="ui-readout-sep text-slate-500">|</span>
-          <span id="selected-counter" class="text-indigo-400 font-semibold whitespace-nowrap">0 ausgewählt</span>
-        </div>
+          <i id="results-toolbar-chevron" class="fa-solid fa-chevron-down text-[11px] text-slate-400 transition-transform shrink-0 ml-1" style="transform: rotate(180deg);"></i>
+        </button>
 
         <!-- Massen-Aktionen Buttons -->
         <div id="results-bulk-actions" class="flex flex-wrap items-center gap-1.5">
@@ -2552,6 +2561,15 @@
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
+      <div id="cover-modal-tabs" class="hidden dsm-cov-tabs-bar px-4 py-1.5 border-b border-slate-800/80 bg-slate-950/40 flex items-center gap-1.5">
+        <button type="button" id="btn-cov-tab-covers" onclick="dsmSwitchCoverModalTab('covers')" class="dsm-cov-tab-btn is-active">
+          <i class="fa-regular fa-image text-[11px]"></i><span>Cover &amp; Einbetten</span>
+        </button>
+        <button type="button" id="btn-cov-tab-album" onclick="dsmSwitchCoverModalTab('album')" class="dsm-cov-tab-btn">
+          <i class="fa-solid fa-pen-to-square text-[11px]"></i><span>Album &amp; Tags</span>
+        </button>
+      </div>
+      <div id="cover-tab-pane-covers" class="flex-1 min-h-0 flex flex-col overflow-hidden">
       <div id="cover-search-scope-bar" class="hidden dsm-cov-scope-bar px-4 py-2 border-b border-slate-800/80 bg-slate-950/35 flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5 min-w-0">
           <span class="text-[11px] font-semibold text-slate-400 mr-1 dsm-cov-scope-lbl">Ziel:</span>
@@ -2602,6 +2620,59 @@
           <button type="button" id="btn-apply-covers" onclick="dsmApplySelectedCovers()" disabled class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
             <i class="fa-solid fa-check"></i><span>Übernehmen</span>
           </button>
+        </div>
+      </div>
+      </div>
+      <div id="cover-tab-pane-album" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-pen-to-square text-blue-400"></i> Ordnername &amp; ID3-Tags
+            </span>
+            <span id="album-edit-audio-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold">—</span>
+          </div>
+          <div class="space-y-2.5">
+            <div>
+              <label for="album-edit-folder" class="block text-[11px] font-semibold text-slate-400 mb-1">Ordnername</label>
+              <input id="album-edit-folder" type="text" class="dsm-album-input w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 text-xs focus:outline-none focus:border-blue-500">
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="album-edit-album" class="text-[11px] font-semibold text-slate-400">Album-Titel (ID3-Tag)</label>
+                <button type="button" onclick="dsmAlbumCopyFolderToTitle()" class="text-[10.5px] font-semibold text-blue-400 hover:text-blue-300 transition">= Ordnername</button>
+              </div>
+              <input id="album-edit-album" type="text" placeholder="Album-Titel eingeben…" class="dsm-album-input w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 text-xs focus:outline-none focus:border-blue-500">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div class="sm:col-span-2">
+                <label for="album-edit-artist" class="block text-[11px] font-semibold text-slate-400 mb-1">Interpret / Album-Interpret</label>
+                <input id="album-edit-artist" type="text" placeholder="Optional…" class="dsm-album-input w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 text-xs focus:outline-none focus:border-blue-500">
+              </div>
+              <div>
+                <label for="album-edit-year" class="block text-[11px] font-semibold text-slate-400 mb-1">Jahr</label>
+                <input id="album-edit-year" type="text" maxlength="4" placeholder="z. B. 2020" class="dsm-album-input w-full h-9 px-3 rounded-lg border border-slate-700 bg-slate-950 text-slate-100 text-xs font-mono focus:outline-none focus:border-blue-500">
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-300">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="album-edit-do-rename" type="checkbox" checked class="rounded border-slate-600 text-blue-600">
+              <span>Ordner umbenennen</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="album-edit-do-tags" type="checkbox" checked class="rounded border-slate-600 text-blue-600">
+              <span>ID3-Tags in allen Songs aktualisieren</span>
+            </label>
+          </div>
+        </div>
+        <div class="dsm-cover-modal-ftr shrink-0 px-4 py-2.5 sm:py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <span id="album-edit-status" class="text-[11px] text-slate-400 truncate">Bereit</span>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="dsmCloseCoverSearchModal()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Schließen</button>
+            <button type="button" id="btn-album-save-meta" onclick="dsmSaveAlbumEdit()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+              <i class="fa-solid fa-floppy-disk"></i><span>Speichern</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

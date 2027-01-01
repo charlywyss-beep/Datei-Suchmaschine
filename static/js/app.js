@@ -948,9 +948,12 @@ function setSearchScope(scope, silent = false) {
   const btnNet = document.getElementById('scope-btn-network');
   const btnFold = document.getElementById('scope-btn-folder');
 
-  // Alle zurücksetzen (kompakte 36px 1-Zeilen-Leiste)
+  // Alle zurücksetzen (kompakte 36px 1-Zeilen-Leiste; Split-Pille „Nur Netzwerk | +“ bleibt split!)
   [btnPc, btnOd, btnNet, btnFold].forEach(b => {
-    if (b) {
+    if (!b) return;
+    if (b === btnNet && b.classList.contains('scope-network-split')) {
+      b.className = 'scope-btn scope-network-split ui-action-btn h-9 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs inline-flex items-stretch transition whitespace-nowrap overflow-hidden';
+    } else {
       b.className = 'scope-btn ui-action-btn h-9 px-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 font-semibold text-xs flex items-center gap-2 transition whitespace-nowrap';
     }
   });
@@ -986,7 +989,13 @@ function setSearchScope(scope, silent = false) {
       executeSearch();
     }
   } else if (scope === 'network') {
-    if (btnNet) btnNet.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
+    if (btnNet) {
+      if (btnNet.classList.contains('scope-network-split')) {
+        btnNet.className = 'scope-btn scope-network-split ui-action-btn active h-9 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs inline-flex items-stretch transition shadow-sm whitespace-nowrap overflow-hidden';
+      } else {
+        btnNet.className = 'scope-btn ui-action-btn active h-9 px-3 rounded-xl border border-emerald-500/50 bg-emerald-500/20 text-white font-bold text-xs flex items-center gap-2 transition shadow-sm whitespace-nowrap';
+      }
+    }
     if (dirInput) dirInput.value = 'Netzwerk (Freigaben)';
     if (!silent) {
       if (typeof _dsmNav !== 'undefined') { _dsmNav.curDir = ''; _dsmNav.rootDir = ''; }
@@ -1043,19 +1052,56 @@ function renderLocationShortcuts() {
     }
   });
 
-  // 1a. Alle lokalen Laufwerke (Festplatte C:, Laufwerk D:, Laufwerk E:, ...)
-  driveLocs.forEach(loc => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'loc-btn flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition';
-    btn.setAttribute('data-loc-path', loc.path || '');
-    btn.setAttribute('data-loc-kind', 'drive');
-    btn.innerHTML = `<i class="fa-solid fa-hard-drive text-slate-400"></i><span>${loc.name}</span>`;
-    btn.onclick = () => setLocation(loc.path, false);
-    container.appendChild(btn);
+  // 1a. Alle lokalen Laufwerke + PC-Ordner nach Laufwerksbuchstabe gruppieren (zuerst C: komplett, dann D:, ...)
+  const getDriveKey = (p) => {
+    const m = /^([A-Za-z]):/.exec(String(p || '').trim());
+    return m ? `${m[1].toUpperCase()}:` : '';
+  };
+  const driveKeys = Array.from(new Set(
+    [...driveLocs, ...pcFolderLocs].map(l => getDriveKey(l.path))
+  )).sort((a, b) => {
+    if (!a && !b) return 0;
+    if (!a) return 1;
+    if (!b) return -1;
+    return a.localeCompare(b);
   });
 
-  // 1b. Dynamischer USB_Stick Schnell-Button direkt neben den Laufwerken
+  driveKeys.forEach((dk, dkIdx) => {
+    if (dkIdx > 0) {
+      const brk = document.createElement('span');
+      brk.className = 'dsm-drive-break';
+      brk.setAttribute('aria-hidden', 'true');
+      container.appendChild(brk);
+    }
+    driveLocs.filter(l => getDriveKey(l.path) === dk).forEach(loc => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'loc-btn flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition';
+      btn.setAttribute('data-loc-path', loc.path || '');
+      btn.setAttribute('data-loc-kind', 'drive');
+      btn.innerHTML = `<i class="fa-solid fa-hard-drive text-slate-400"></i><span>${loc.name}</span>`;
+      btn.onclick = () => setLocation(loc.path, false);
+      container.appendChild(btn);
+    });
+    pcFolderLocs.filter(l => getDriveKey(l.path) === dk).forEach(loc => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'loc-btn flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition';
+      btn.setAttribute('data-loc-path', loc.path || '');
+      btn.setAttribute('data-loc-kind', 'folder');
+      let iconHtml = '<i class="fa-solid fa-folder text-blue-400"></i>';
+      if (loc.icon === 'download') iconHtml = '<i class="fa-solid fa-download text-emerald-400"></i>';
+      if (loc.icon === 'monitor') iconHtml = '<i class="fa-solid fa-desktop text-blue-400"></i>';
+      if (loc.icon === 'image') iconHtml = '<i class="fa-solid fa-image text-purple-400"></i>';
+      if (loc.icon === 'music') iconHtml = '<i class="fa-solid fa-music text-pink-400"></i>';
+
+      btn.innerHTML = `${iconHtml}<span>${loc.name}</span>`;
+      btn.onclick = () => setLocation(loc.path, false);
+      container.appendChild(btn);
+    });
+  });
+
+  // 1b. Dynamischer USB_Stick Schnell-Button direkt nach den lokalen Laufwerken
   if (state.usbStickDir) {
     const driveLabel = state.usbStickDir.slice(0, 2);
     const btn = document.createElement('button');
@@ -1072,35 +1118,18 @@ function renderLocationShortcuts() {
     container.appendChild(btn);
   }
 
-  // 1c. Lokale PC-Ordner (Dokumente, Downloads, Desktop, Bilder)
-  pcFolderLocs.forEach(loc => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'loc-btn flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition';
-    btn.setAttribute('data-loc-path', loc.path || '');
-    btn.setAttribute('data-loc-kind', 'folder');
-    let iconHtml = '<i class="fa-solid fa-folder text-blue-400"></i>';
-    if (loc.icon === 'download') iconHtml = '<i class="fa-solid fa-download text-emerald-400"></i>';
-    if (loc.icon === 'monitor') iconHtml = '<i class="fa-solid fa-desktop text-blue-400"></i>';
-    if (loc.icon === 'image') iconHtml = '<i class="fa-solid fa-image text-purple-400"></i>';
-
-    btn.innerHTML = `${iconHtml}<span>${loc.name}</span>`;
-    btn.onclick = () => setLocation(loc.path, false);
-    container.appendChild(btn);
-  });
-
   // 2. Netzwerk-Pfade
   (state.networkPaths || []).forEach(net => {
     const wrap = document.createElement('div');
-    wrap.className = 'loc-chip-wrap inline-flex items-center rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-0.5 shadow-sm group';
+    wrap.className = 'loc-chip-wrap inline-flex items-center rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700/80 transition p-0.5 shadow-sm group';
     wrap.setAttribute('data-loc-path', net.path || '');
     wrap.setAttribute('data-loc-kind', 'network');
     wrap.innerHTML = `
-      <button type="button" class="flex items-center gap-1 px-2 py-0.5 text-xs font-bold text-emerald-200 hover:text-white transition" title="${net.path}">
+      <button type="button" class="flex items-center gap-1 px-2 py-0.5 text-xs font-semibold text-slate-200 hover:text-white transition" title="${net.path}">
         <i class="fa-solid fa-network-wired text-emerald-400 text-[11px]"></i>
         <span>${net.name}</span>
       </button>
-      <button type="button" class="px-1.5 py-0.5 text-[11px] text-emerald-400 hover:text-red-400 hover:bg-red-500/20 rounded transition" title="Diesen Netzwerkpfad löschen">
+      <button type="button" class="px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-red-400 hover:bg-red-500/20 rounded transition" title="Diesen Netzwerkpfad löschen">
         <i class="fa-solid fa-xmark"></i>
       </button>
     `;
@@ -1126,15 +1155,15 @@ function renderLocationShortcuts() {
   const odBiz = state.onedriveInfo?.business;
   const bizPath = odBiz?.path || '';
   const bizWrapper = document.createElement('div');
-  bizWrapper.className = 'loc-chip-wrap inline-flex rounded-lg border border-purple-800/80 bg-purple-950/60 p-0.5';
+  bizWrapper.className = 'loc-chip-wrap dsm-cloud-chip inline-flex items-center rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700/80 transition p-0.5';
   bizWrapper.setAttribute('data-loc-path', odBiz?.exists ? bizPath : '');
   bizWrapper.setAttribute('data-loc-kind', 'cloud');
   bizWrapper.innerHTML = `
-    <button type="button" class="flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-purple-300 hover:text-white transition" title="Geschäftliches OneDrive">
+    <button type="button" class="flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-slate-200 hover:text-white transition" title="Geschäftliches OneDrive">
       <i class="fa-solid fa-building text-purple-400"></i>
       <span>OneDrive Geschäft</span>
     </button>
-    <button type="button" onclick="openOneDriveSettingsModal()" class="px-1.5 py-0.5 text-[11px] text-purple-400 hover:text-white hover:bg-purple-900/50 rounded transition" title="Geschäftlichen Pfad anpassen">
+    <button type="button" onclick="openOneDriveSettingsModal()" class="px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/70 rounded transition" title="Geschäftlichen Pfad anpassen">
       <i class="fa-solid fa-gear"></i>
     </button>
   `;
@@ -1163,15 +1192,15 @@ function renderLocationShortcuts() {
 
   const gdrive = state.onedriveInfo?.gdrive || state.systemLocations?.find(l => l.id === 'gdrive');
   const gdriveWrapper = document.createElement('div');
-  gdriveWrapper.className = 'loc-chip-wrap inline-flex items-center rounded-lg border border-emerald-500/40 bg-emerald-950/50 p-0.5 shadow-sm group';
+  gdriveWrapper.className = 'loc-chip-wrap dsm-cloud-chip inline-flex items-center rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700/80 transition p-0.5 group';
   if (gdrive?.path) gdriveWrapper.setAttribute('data-loc-path', gdrive.path);
   gdriveWrapper.setAttribute('data-loc-kind', 'cloud');
   gdriveWrapper.innerHTML = `
-    <button type="button" class="flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-emerald-300 hover:text-white transition" title="${gdrive?.exists ? 'Google Drive durchsuchen: ' + gdrive.path : 'Google Drive Pfad einrichten'}">
+    <button type="button" class="flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-slate-200 hover:text-white transition" title="${gdrive?.exists ? 'Google Drive durchsuchen: ' + gdrive.path : 'Google Drive Pfad einrichten'}">
       <i class="fa-brands fa-google-drive text-emerald-400"></i>
       <span>Google Drive</span>
     </button>
-    <button type="button" onclick="openGdriveSettingsModal()" class="px-1.5 py-0.5 text-[11px] text-emerald-400 hover:text-white hover:bg-emerald-900/50 rounded transition" title="Google Drive Pfad anpassen">
+    <button type="button" onclick="openGdriveSettingsModal()" class="px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/70 rounded transition" title="Google Drive Pfad anpassen">
       <i class="fa-solid fa-gear"></i>
     </button>
   `;
@@ -2526,21 +2555,21 @@ function renderSearchHistoryAndSaved() {
       const scopeLabel = getScopeBadgeLabel(item.directory, item.scope);
 
       const chip = document.createElement('div');
-      chip.className = 'inline-flex items-center rounded-lg border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 transition overflow-hidden';
+      chip.className = 'inline-flex items-center shrink-0 whitespace-nowrap rounded-lg border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 transition overflow-hidden';
 
       const btnRun = document.createElement('button');
       btnRun.type = 'button';
-      btnRun.className = 'flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white transition';
+      btnRun.className = 'flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white transition whitespace-nowrap shrink-0';
       btnRun.title = `Erneut suchen: "${item.query}"${item.directory ? ' in ' + item.directory : ''}`;
-      btnRun.innerHTML = `<i class="fa-solid fa-magnifying-glass text-slate-500 text-[10px]"></i><span>${escapeHtml(item.query)}</span>` +
-        (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold">${escapeHtml(scopeLabel)}</span>` : '') +
-        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-semibold">${escapeHtml(catLabel)}</span>` : '');
+      btnRun.innerHTML = `<i class="fa-solid fa-magnifying-glass text-slate-500 text-[10px] shrink-0"></i><span class="whitespace-nowrap shrink-0">${escapeHtml(item.query)}</span>` +
+        (scopeLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-semibold whitespace-nowrap shrink-0">${escapeHtml(scopeLabel)}</span>` : '') +
+        (catLabel ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-semibold whitespace-nowrap shrink-0">${escapeHtml(catLabel)}</span>` : '');
       btnRun.onclick = () => applySavedOrHistorySearch(item.query, item.category || 'all', item.directory || '', item.scope || '', { scrollToResults: true });
       chip.appendChild(btnRun);
 
       const btnPin = document.createElement('button');
       btnPin.type = 'button';
-      btnPin.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-amber-400 hover:bg-amber-950/40 border-l border-slate-800 transition';
+      btnPin.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-amber-400 hover:bg-amber-950/40 border-l border-slate-800 transition shrink-0';
       btnPin.title = 'In Favoriten anpinnen (bleibt auch bei „Verlauf leeren“ erhalten)';
       btnPin.innerHTML = '<i class="fa-regular fa-star"></i>';
       btnPin.onclick = (e) => {
@@ -2551,7 +2580,7 @@ function renderSearchHistoryAndSaved() {
 
       const btnDel = document.createElement('button');
       btnDel.type = 'button';
-      btnDel.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-red-400 hover:bg-red-950/40 border-l border-slate-800 transition';
+      btnDel.className = 'px-1.5 py-1 text-[10px] text-slate-500 hover:text-red-400 hover:bg-red-950/40 border-l border-slate-800 transition shrink-0';
       btnDel.title = 'Aus Such-History entfernen';
       btnDel.innerHTML = '<i class="fa-solid fa-xmark"></i>';
       btnDel.onclick = (e) => {
@@ -9424,6 +9453,38 @@ function toggleSizeDateFilterCard(forceOpen) {
   if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
 }
 
+function toggleResultsToolbarCard(forceOpen) {
+  const toolbar = document.getElementById('results-toolbar');
+  const body = document.getElementById('results-bulk-actions');
+  const btn = document.getElementById('btn-toggle-results-toolbar');
+  const chev = document.getElementById('results-toolbar-chevron');
+  if (!toolbar || !body) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : body.classList.contains('hidden');
+  body.classList.toggle('hidden', !open);
+  toolbar.classList.toggle('is-collapsed', !open);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
+  try {
+    localStorage.setItem('dsm_results_toolbar_collapsed', open ? '0' : '1');
+  } catch (e) {}
+  if (typeof updateStickyHeaderPositions === 'function') updateStickyHeaderPositions();
+}
+
+(function initResultsToolbarCollapseState() {
+  const apply = () => {
+    try {
+      if (localStorage.getItem('dsm_results_toolbar_collapsed') === '1') {
+        toggleResultsToolbarCard(false);
+      }
+    } catch (e) {}
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', apply);
+  } else {
+    apply();
+  }
+})();
+
 function toggleQuickFiltersPanel(forceOpen) {
   const panel = document.getElementById('fluent-quick-filters');
   const chev = document.getElementById('quick-filters-chevron');
@@ -10863,8 +10924,8 @@ function dsmRenderMediaBanner(displayList) {
     }
 
     const albumCoverBtnHtml = (!isParentMusicDir && bannerDir)
-      ? `<button type="button" onclick="dsmOpenCoverSearchModal('${escapeJs(bannerDir)}', true, '${escapeJs(curName)}')" class="dsm-dup-pill px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="Album-Cover für diesen Ordner suchen oder zuweisen">
-          <i class="fa-regular fa-image text-blue-500"></i><span>Album-Cover</span>
+      ? `<button type="button" onclick="dsmOpenCoverSearchModal('${escapeJs(bannerDir)}', true, '${escapeJs(curName)}')" class="dsm-dup-pill px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/70 text-xs font-semibold transition flex items-center gap-1.5 shrink-0" title="Album-Cover, eingebettete Cover, Ordnername &amp; ID3-Tags bearbeiten">
+          <i class="fa-regular fa-image text-blue-500"></i><span>Album &amp; Cover</span>
         </button>`
       : '';
 
@@ -14549,7 +14610,21 @@ function _dsmApplyCoverSearchTarget() {
     artistInp.closest('.dsm-cov-field-wrap')?.classList.toggle('hidden', isVideo);
   }
   if (inp) inp.value = titleOrAlbum;
-  if (embWrap) embWrap.classList.toggle('hidden', isDir || isVideo);
+  if (embWrap) {
+    embWrap.classList.toggle('hidden', isVideo);
+    const embLbl = document.getElementById('cover-embed-opt-label');
+    if (embLbl) {
+      embLbl.textContent = isDir
+        ? 'Cover #1 in alle Songs dieses Albums einbetten'
+        : 'Cover #1 zusätzlich in Song-Datei einbetten (überschreibt eingebettetes Cover)';
+    }
+  }
+  const tabsBar = document.getElementById('cover-modal-tabs');
+  if (tabsBar) tabsBar.classList.toggle('hidden', !(isDir && !isVideo));
+  if (isDir && !isVideo) {
+    _dsmAlbumEditState.path = path;
+  }
+  dsmSwitchCoverModalTab('covers');
 
   if (scopeBar) {
     const canSwitch = Boolean(!isVideo && _dsmCoverSearch.songPath && _dsmCoverSearch.folderPath);
@@ -14733,13 +14808,16 @@ async function dsmLoadCurrentCoversStrip() {
       const isRo = Boolean(cov.read_only);
       const badgeLabel = cov.label || (isEmb ? 'Eingebettet (Album)' : `Cover ${idx + 1}`);
       const tip = isRo
-        ? 'Gemeinsam eingebettetes Album-Cover aus den Audiodateien (Nr. 1)'
+        ? 'Eingebettetes Cover aus allen Songs dieses Albums entfernen'
         : (isEmb
           ? 'Eingebettetes Cover aus Audiodatei entfernen'
           : `Album-Cover-Datei entfernen (Papierkorb): ${cov.file_path || cov.label}`);
       const delBtnHtml = isRo
-        ? `<span class="dsm-cur-cov-badge-folder">Eingebettet</span>`
+        ? `<span class="dsm-cur-cov-badge-folder">Eingebettet</span><button type="button" class="dsm-cur-cov-del" onclick="dsmRemoveAssignedCover('', true)" title="${escapeHtml(tip)}"><i class="fa-solid fa-xmark"></i></button>`
         : `<button type="button" class="dsm-cur-cov-del" onclick="dsmRemoveAssignedCover('${escFp}', ${isEmb ? 'true' : 'false'})" title="${escapeHtml(tip)}"><i class="fa-solid fa-xmark"></i></button>`;
+      const embedBtnHtml = (!isEmb && isDir && cov.file_path)
+        ? `<button type="button" class="dsm-cur-cov-embed-btn" onclick="event.stopPropagation(); dsmEmbedSingleFolderCover('${escFp}')" title="Dieses Cover in alle Songs dieses Albums einbetten"><i class="fa-solid fa-file-import"></i> Einbetten</button>`
+        : '';
       return `<div class="dsm-cur-cov-card${isRo ? ' is-inherited' : ''}" title="${escapeHtml(cov.file_path || badgeLabel)}">
         <div class="dsm-cur-cov-thumb">
           <img src="${escapeHtml(imgUrl)}" alt="">
@@ -14747,6 +14825,7 @@ async function dsmLoadCurrentCoversStrip() {
           ${delBtnHtml}
         </div>
         <div class="dsm-cur-cov-lbl">${escapeHtml(badgeLabel)}</div>
+        ${embedBtnHtml}
       </div>`;
     }).join('');
     strip.innerHTML = `
@@ -14767,6 +14846,9 @@ async function dsmRemoveAssignedCover(filePath, isEmbedded) {
   const path = _dsmCoverSearch.targetPath;
   const isDir = _dsmCoverSearch.isDir;
   if (!path) return;
+  if (isDir && isEmbedded && !confirm('Eingebettetes Cover aus allen MP3/M4A-Dateien dieses Albums entfernen?')) {
+    return;
+  }
   const audioState = _dsmPauseAudioBeforeEmbed(path, isDir, Boolean(isEmbedded));
   try {
     const r = await fetch('/api/cover-remove', {
@@ -19370,4 +19452,163 @@ async function restartAndResetLocalApp() {
       location.replace(targetUrl);
     }
   }, 1100);
+}
+
+// ============================================================================
+// ALBUM & TAGS IM COVER-MODAL (ORDNERNAME, ID3-TAGS, COVER IN ALLE SONGS EINBETTEN)
+// ============================================================================
+let _dsmAlbumEditState = { path: '', folderName: '' };
+
+function dsmSetAlbumEditStatus(msg, tone = 'muted') {
+  const el = document.getElementById('album-edit-status');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'text-[11px] truncate ' + (
+    tone === 'ok' ? 'text-emerald-400 font-semibold' :
+    tone === 'err' ? 'text-red-400 font-semibold' :
+    tone === 'busy' ? 'text-blue-400 font-semibold' : 'text-slate-400'
+  );
+}
+
+function dsmSwitchCoverModalTab(tab) {
+  const isAlbum = tab === 'album';
+  const paneCov = document.getElementById('cover-tab-pane-covers');
+  const paneAlb = document.getElementById('cover-tab-pane-album');
+  const btnCov = document.getElementById('btn-cov-tab-covers');
+  const btnAlb = document.getElementById('btn-cov-tab-album');
+  if (paneCov) paneCov.classList.toggle('hidden', isAlbum);
+  if (paneAlb) paneAlb.classList.toggle('hidden', !isAlbum);
+  if (btnCov) btnCov.classList.toggle('is-active', !isAlbum);
+  if (btnAlb) btnAlb.classList.toggle('is-active', isAlbum);
+  if (isAlbum && _dsmCoverSearch.targetPath && _dsmCoverSearch.isDir) {
+    dsmLoadAlbumEditInfo(_dsmCoverSearch.targetPath);
+  }
+}
+
+async function dsmLoadAlbumEditInfo(dirPath) {
+  const folderInp = document.getElementById('album-edit-folder');
+  const albumInp = document.getElementById('album-edit-album');
+  const artistInp = document.getElementById('album-edit-artist');
+  const yearInp = document.getElementById('album-edit-year');
+  const audioBadge = document.getElementById('album-edit-audio-badge');
+  dsmSetAlbumEditStatus('Lade Album-Infos…', 'busy');
+  try {
+    const r = await fetch(`/api/album-info?path=${encodeURIComponent(dirPath)}&_=${Date.now()}`, { cache: 'no-store' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      dsmSetAlbumEditStatus(d.error || 'Album-Infos konnten nicht geladen werden', 'err');
+      return;
+    }
+    _dsmAlbumEditState.path = d.path;
+    _dsmAlbumEditState.folderName = d.folder_name || '';
+    if (folderInp) folderInp.value = d.folder_name || '';
+    if (albumInp) albumInp.value = (d.tags && d.tags.album) || '';
+    if (artistInp) artistInp.value = (d.tags && d.tags.artist) || '';
+    if (yearInp) yearInp.value = (d.tags && d.tags.year) || '';
+    if (audioBadge) {
+      audioBadge.textContent = d.cloud_audio_count > 0
+        ? `${d.local_audio_count} lokal · ${d.cloud_audio_count} Cloud`
+        : `${d.local_audio_count} Audio-Dateien`;
+    }
+    dsmSetAlbumEditStatus('Bereit', 'muted');
+  } catch (err) {
+    dsmSetAlbumEditStatus(`Fehler: ${err.message || err}`, 'err');
+  }
+}
+
+function dsmAlbumCopyFolderToTitle() {
+  const folderInp = document.getElementById('album-edit-folder');
+  const albumInp = document.getElementById('album-edit-album');
+  if (folderInp && albumInp) albumInp.value = folderInp.value.trim();
+}
+
+async function dsmSaveAlbumEdit() {
+  const path = _dsmAlbumEditState.path || _dsmCoverSearch.targetPath;
+  if (!path) return;
+  const doRename = Boolean(document.getElementById('album-edit-do-rename')?.checked);
+  const doTags = Boolean(document.getElementById('album-edit-do-tags')?.checked);
+  const newFolder = document.getElementById('album-edit-folder')?.value.trim() || '';
+  const album = document.getElementById('album-edit-album')?.value ?? '';
+  const artist = document.getElementById('album-edit-artist')?.value ?? '';
+  const year = document.getElementById('album-edit-year')?.value.trim() || '';
+
+  if (!doRename && !doTags) {
+    dsmSetAlbumEditStatus('Bitte mindestens eine Option aktivieren.', 'err');
+    return;
+  }
+  const btn = document.getElementById('btn-album-save-meta');
+  if (btn) btn.disabled = true;
+  dsmSetAlbumEditStatus('Speichere Änderungen…', 'busy');
+
+  try {
+    const r = await fetch('/api/album-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path,
+        rename_folder: doRename,
+        update_tags: doTags,
+        new_folder_name: newFolder,
+        album,
+        artist,
+        year,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      dsmSetAlbumEditStatus(d.error || 'Speichern fehlgeschlagen', 'err');
+      showToast(d.error || 'Album konnte nicht gespeichert werden', 'error');
+      return;
+    }
+    const parts = [];
+    if (d.renamed) parts.push(`Ordner → „${d.new_folder_name}“`);
+    if (doTags) parts.push(`${d.tags_updated}/${d.total_local} Tags aktualisiert`);
+    const summary = parts.join(' · ') || 'Keine Änderung nötig';
+    dsmSetAlbumEditStatus(summary, 'ok');
+    showToast(`✅ ${summary}`, 'success');
+
+    const newPath = d.new_path || path;
+    _dsmAlbumEditState.path = newPath;
+    _dsmCoverSearch.targetPath = newPath;
+    _dsmCoverSearch.folderPath = newPath;
+    _dsmCoverSearch.targetName = d.new_folder_name || _dsmCoverSearch.targetName;
+    _dsmCoverSearch.folderName = d.new_folder_name || _dsmCoverSearch.folderName;
+    const lbl = document.getElementById('cover-search-target-label');
+    if (lbl) lbl.textContent = 'Ordner / Album: ' + _dsmCoverSearch.targetName;
+
+    if (d.renamed && typeof _dsmNav !== 'undefined') {
+      _dsmNav.curDir = newPath;
+      const ti = document.getElementById('target-directory');
+      if (ti) ti.value = newPath;
+    }
+    if (typeof dsmNavigateToDir === 'function') {
+      await dsmNavigateToDir(newPath);
+    }
+    await dsmLoadAlbumEditInfo(newPath);
+  } catch (err) {
+    dsmSetAlbumEditStatus(`Fehler: ${err.message || err}`, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function dsmEmbedSingleFolderCover(coverFilePath) {
+  const path = _dsmCoverSearch.targetPath;
+  if (!path || !coverFilePath) return;
+  try {
+    const r = await fetch('/api/album-covers-embed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, cover_file: coverFilePath, save_folder_cover: false }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showToast(d.error || 'Einbetten fehlgeschlagen', 'error');
+      return;
+    }
+    showToast(`✅ Cover in ${d.embedded}/${d.total} Songs eingebettet`, 'success');
+    await dsmLoadCurrentCoversStrip();
+  } catch (_) {
+    showToast('Fehler beim Einbetten des Covers', 'error');
+  }
 }

@@ -8194,6 +8194,7 @@ def _embed_cover_into_audio_file(audio_path: str, cover_jpg: str) -> bool:
         "-i", cover_jpg,
         "-map", "0:a:0", "-map", "1:v:0",
         "-c:a", "copy", "-c:v", "copy",
+        "-map_metadata", "0",
         "-disposition:v:0", "attached_pic",
     ]
     if ext == ".mp3":
@@ -8340,6 +8341,7 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
     existing_hashes = _existing_dir_hashes()
     saved_files = []
     embedded = False
+    embedded_count = 0
     for idx, src in enumerate(sources[:3], start=1):
         try:
             kind, payload = src
@@ -8382,6 +8384,17 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
                         except Exception:
                             pass
                 embedded = _embed_cover_into_audio_file(path, out_path)
+                embedded_count = 1 if embedded else 0
+            elif idx == 1 and is_dir and embed_primary:
+                album_targets = [
+                    p for p in _list_album_audio_files(target_dir)
+                    if os.path.splitext(p)[1].lower() in _ALBUM_EDIT_COVER_EXTS
+                    and not file_service.is_cloud_placeholder_or_stream(p)
+                ]
+                for ap in album_targets:
+                    if _embed_cover_into_audio_file(ap, out_path):
+                        embedded_count += 1
+                embedded = embedded_count > 0
         except Exception as e:
             if idx == 1:
                 return {"ok": False, "error": f"Cover konnte nicht verarbeitet werden: {e}"}
@@ -8393,6 +8406,7 @@ def _save_cover_images_for_target(path: str, sources: list, embed_primary: bool 
         "count": len(saved_files),
         "saved_files": saved_files,
         "embedded": embedded,
+        "embedded_count": embedded_count,
         "song_only": False,
     }
 
@@ -8511,6 +8525,19 @@ def api_cover_remove():
     is_embedded = bool(data.get("is_embedded", False))
 
     if is_embedded:
+        if target_path and os.path.isdir(target_path):
+            candidates = [
+                p for p in _list_album_audio_files(target_path)
+                if os.path.splitext(p)[1].lower() in _ALBUM_EDIT_COVER_EXTS
+                and not file_service.is_cloud_placeholder_or_stream(p)
+            ]
+            stripped = 0
+            for p in candidates:
+                if _strip_embedded_cover_from_audio_file(p):
+                    stripped += 1
+            if not candidates:
+                return jsonify({"ok": False, "error": "Keine lokalen MP3/M4A-Dateien im Ordner gefunden"}), 400
+            return jsonify({"ok": True, "removed": "embedded_album", "stripped": stripped, "total": len(candidates)})
         if not target_path or not os.path.isfile(target_path):
             return jsonify({"ok": False, "error": "Audiodatei nicht gefunden"}), 404
         if file_service.is_cloud_placeholder_or_stream(target_path):
@@ -8553,6 +8580,340 @@ def api_cover_assign_upload():
 
     res = _save_cover_images_for_target(path, sources, embed_primary=embed_primary, song_only=song_only)
     return jsonify(res), (200 if res.get("ok") else 400)
+
+
+# ============================================================================
+# ALBUM BEARBEITEN (ORDNERNAME, ID3-TAGS, EINGEBETTETE COVER LÖSCHEN & EINBETTEN)
+# ============================================================================
+_ALBUM_EDIT_AUDIO_EXTS = {".mp3", ".m4a", ".mp4", ".m4b", ".flac", ".ogg", ".opus", ".wav", ".wma", ".aac"}
+_ALBUM_EDIT_COVER_EXTS = {".mp3", ".m4a", ".mp4", ".m4b"}
+_WIN_ILLEGAL_NAME_RE = re.compile(r'[<>:"/\\|?*]')
+
+
+def _list_album_audio_files(dir_path: str) -> list[str]:
+    if not dir_path or not os.path.isdir(dir_path):
+        return []
+    out = []
+    try:
+        for ent in os.scandir(dir_path):
+            if not ent.is_file():
+                continue
+            ext = os.path.splitext(ent.name)[1].lower()
+            if ext in _ALBUM_EDIT_AUDIO_EXTS and not ent.name.startswith("._"):
+                out.append(ent.path)
+    except Exception:
+        pass
+    out.sort(key=lambda p: os.path.basename(p).lower())
+    return out
+
+
+def _update_audio_file_tags(audio_path: str, album=None, artist=None, year=None) -> bool:
+    """Aktualisiert Album/Interpret/Jahr verlustfrei (-c copy, behält Cover!) via FFmpeg."""
+    import subprocess
+
+    ext = os.path.splitext(audio_path)[1].lower()
+    if ext not in _ALBUM_EDIT_AUDIO_EXTS:
+        return False
+    ff_exe, _ = _find_ffmpeg_and_encoder()
+    if not ff_exe:
+        return False
+
+    orig_size = os.path.getsize(audio_path)
+    tmp_out = f"{audio_path}.dsm_tag_tmp_{os.getpid()}{ext}"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmd = [
+        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", audio_path,
+        "-map", "0",
+        "-c", "copy",
+        "-map_metadata", "0",
+    ]
+    if album is not None:
+        cmd += ["-metadata", f"album={album}"]
+    if artist is not None and str(artist).strip():
+        cmd += ["-metadata", f"artist={artist}", "-metadata", f"album_artist={artist}"]
+    if year is not None and str(year).strip():
+        cmd += ["-metadata", f"date={year}"]
+    if ext == ".mp3":
+        cmd += ["-id3v2_version", "3"]
+    cmd.append(tmp_out)
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=25, creationflags=flags)
+        if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) >= max(4096, int(orig_size * 0.7)):
+            os.replace(tmp_out, audio_path)
+            return True
+    except Exception:
+        pass
+    finally:
+        try:
+            if os.path.isfile(tmp_out):
+                os.remove(tmp_out)
+        except Exception:
+            pass
+    return False
+
+
+@app.route("/api/album-info", methods=["GET"])
+def api_album_info():
+    path = (request.args.get("path") or "").strip()
+    if not path or not os.path.isdir(path):
+        return jsonify({"ok": False, "error": "Ordner nicht gefunden"}), 404
+    norm_p = os.path.normpath(os.path.abspath(path))
+    if re.match(r"^[A-Za-z]:\\?$", norm_p):
+        return jsonify({"ok": False, "error": "Laufwerks-Root kann nicht als Album bearbeitet werden"}), 400
+
+    audio_files = _list_album_audio_files(norm_p)
+    local_audio = [p for p in audio_files if not file_service.is_cloud_placeholder_or_stream(p)]
+    cloud_count = len(audio_files) - len(local_audio)
+
+    embedded_count = 0
+    sample_emb_path = ""
+    tags = {"album": "", "artist": "", "year": ""}
+    for p in local_audio:
+        try:
+            if not tags["album"] and not tags["artist"]:
+                t = _extract_audio_basic_tags(p)
+                if t.get("album"):
+                    tags["album"] = t["album"]
+                if t.get("artist"):
+                    tags["artist"] = t["artist"]
+        except Exception:
+            pass
+        try:
+            emb_data, _ = _extract_embedded_cover_bytes(p)
+            if emb_data:
+                embedded_count += 1
+                if not sample_emb_path:
+                    sample_emb_path = p
+        except Exception:
+            pass
+
+    folder_name = os.path.basename(norm_p.rstrip("\\/"))
+    if not tags["year"]:
+        ym = re.search(r"\b(19\d{2}|20\d{2})\b", folder_name)
+        if ym:
+            tags["year"] = ym.group(1)
+
+    folder_covers = []
+    for img_p in _list_dir_cover_images(norm_p):
+        try:
+            if file_service.is_cloud_placeholder_or_stream(img_p):
+                continue
+        except Exception:
+            pass
+        folder_covers.append({
+            "path": img_p,
+            "name": os.path.basename(img_p),
+            "url": "/api/preview?path=" + urllib.parse.quote(img_p),
+        })
+
+    return jsonify({
+        "ok": True,
+        "path": norm_p,
+        "folder_name": folder_name,
+        "audio_count": len(audio_files),
+        "local_audio_count": len(local_audio),
+        "cloud_audio_count": cloud_count,
+        "embedded_cover_count": embedded_count,
+        "sample_embedded_url": (
+            "/api/audio-cover?path=" + urllib.parse.quote(sample_emb_path) + "&embedded=1&t=" + str(int(time.time()))
+            if sample_emb_path else ""
+        ),
+        "tags": tags,
+        "folder_covers": folder_covers,
+    })
+
+
+@app.route("/api/album-update", methods=["POST"])
+def api_album_update():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    if not path or not os.path.isdir(path):
+        return jsonify({"ok": False, "error": "Ordner nicht gefunden"}), 404
+    norm_p = os.path.normpath(os.path.abspath(path))
+    if re.match(r"^[A-Za-z]:\\?$", norm_p):
+        return jsonify({"ok": False, "error": "Laufwerks-Root kann nicht bearbeitet werden"}), 400
+
+    rename_folder = bool(data.get("rename_folder", False))
+    update_tags = bool(data.get("update_tags", False))
+    new_folder_name = (data.get("new_folder_name") or "").strip()
+    album = data.get("album")
+    artist = data.get("artist")
+    year = data.get("year")
+
+    if rename_folder:
+        if not new_folder_name:
+            return jsonify({"ok": False, "error": "Bitte einen gültigen Ordnernamen eingeben"}), 400
+        if _WIN_ILLEGAL_NAME_RE.search(new_folder_name):
+            return jsonify({"ok": False, "error": 'Ordnername darf keines dieser Zeichen enthalten: < > : " / \\ | ? *'}), 400
+        if new_folder_name in (".", "..") or new_folder_name.endswith((".", " ")):
+            return jsonify({"ok": False, "error": "Ordnername darf nicht mit Punkt oder Leerzeichen enden"}), 400
+
+    tags_updated = 0
+    tags_failed = 0
+    local_audio = [p for p in _list_album_audio_files(norm_p) if not file_service.is_cloud_placeholder_or_stream(p)]
+    if update_tags and local_audio:
+        alb_val = str(album).strip() if album is not None else None
+        art_val = str(artist).strip() if artist is not None else None
+        yr_val = str(year).strip() if year is not None else None
+        for p in local_audio:
+            if _update_audio_file_tags(p, album=alb_val, artist=art_val, year=yr_val):
+                tags_updated += 1
+            else:
+                tags_failed += 1
+
+    old_path = norm_p
+    new_path = norm_p
+    renamed = False
+    cur_name = os.path.basename(norm_p.rstrip("\\/"))
+    if rename_folder and new_folder_name and new_folder_name != cur_name:
+        parent_dir = os.path.dirname(norm_p.rstrip("\\/"))
+        target_path = os.path.join(parent_dir, new_folder_name)
+        try:
+            if new_folder_name.lower() == cur_name.lower():
+                tmp_path = os.path.join(parent_dir, f".__dsm_rn_{os.getpid()}_{cur_name}")
+                os.rename(norm_p, tmp_path)
+                os.rename(tmp_path, target_path)
+            else:
+                if os.path.exists(target_path):
+                    return jsonify({"ok": False, "error": f"Ein Ordner „{new_folder_name}“ existiert bereits"}), 409
+                os.rename(norm_p, target_path)
+            new_path = target_path
+            renamed = True
+            # Gespeicherte Favoriten-Pfade in config.json aktualisieren
+            try:
+                cfg = file_service.load_config() or {}
+                saved_paths = cfg.get("saved_paths") or []
+                old_low = os.path.normcase(old_path)
+                changed = False
+                for sp in saved_paths:
+                    sp_p = os.path.normpath(sp.get("path") or "")
+                    if not sp_p:
+                        continue
+                    sp_low = os.path.normcase(sp_p)
+                    if sp_low == old_low:
+                        sp["path"] = new_path
+                        if sp.get("name") == cur_name:
+                            sp["name"] = new_folder_name
+                        changed = True
+                    elif sp_low.startswith(old_low + os.sep):
+                        sp["path"] = new_path + sp_p[len(old_path):]
+                        changed = True
+                if changed:
+                    cfg["saved_paths"] = saved_paths
+                    file_service.save_config(cfg)
+            except Exception:
+                pass
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"Ordner konnte nicht umbenannt werden: {e}"}), 500
+
+    return jsonify({
+        "ok": True,
+        "old_path": old_path,
+        "new_path": new_path,
+        "new_folder_name": os.path.basename(new_path.rstrip("\\/")),
+        "renamed": renamed,
+        "tags_updated": tags_updated,
+        "tags_failed": tags_failed,
+        "total_local": len(local_audio),
+    })
+
+
+@app.route("/api/album-covers-strip", methods=["POST"])
+def api_album_covers_strip():
+    data = request.get_json(silent=True) or {}
+    path = (data.get("path") or "").strip()
+    if not path or not os.path.isdir(path):
+        return jsonify({"ok": False, "error": "Ordner nicht gefunden"}), 404
+    norm_p = os.path.normpath(os.path.abspath(path))
+    candidates = [
+        p for p in _list_album_audio_files(norm_p)
+        if os.path.splitext(p)[1].lower() in _ALBUM_EDIT_COVER_EXTS
+        and not file_service.is_cloud_placeholder_or_stream(p)
+    ]
+    stripped = 0
+    failed = 0
+    for p in candidates:
+        if _strip_embedded_cover_from_audio_file(p):
+            stripped += 1
+        else:
+            failed += 1
+    return jsonify({"ok": True, "stripped": stripped, "failed": failed, "total": len(candidates)})
+
+
+@app.route("/api/album-covers-embed", methods=["POST"])
+def api_album_covers_embed():
+    from io import BytesIO
+    from PIL import Image
+
+    if request.content_type and "multipart/form-data" in request.content_type:
+        path = (request.form.get("path") or "").strip()
+        save_folder_cover = (request.form.get("save_folder_cover") or "1").lower() in ("1", "true", "yes")
+        up = request.files.get("file")
+        raw_bytes = up.read() if up else b""
+        cover_file = ""
+    else:
+        data = request.get_json(silent=True) or {}
+        path = (data.get("path") or "").strip()
+        save_folder_cover = bool(data.get("save_folder_cover", True))
+        cover_file = (data.get("cover_file") or "").strip()
+        raw_bytes = b""
+
+    if not path or not os.path.isdir(path):
+        return jsonify({"ok": False, "error": "Ordner nicht gefunden"}), 404
+    norm_p = os.path.normpath(os.path.abspath(path))
+
+    candidates = [
+        p for p in _list_album_audio_files(norm_p)
+        if os.path.splitext(p)[1].lower() in _ALBUM_EDIT_COVER_EXTS
+        and not file_service.is_cloud_placeholder_or_stream(p)
+    ]
+    if not candidates:
+        return jsonify({"ok": False, "error": "Keine lokalen MP3/M4A-Dateien im Ordner gefunden"}), 400
+
+    try:
+        if raw_bytes:
+            im = Image.open(BytesIO(raw_bytes)).convert("RGB")
+        elif cover_file and os.path.isfile(cover_file):
+            im = Image.open(cover_file).convert("RGB")
+        else:
+            return jsonify({"ok": False, "error": "Bitte zuerst ein Cover-Bild auswählen oder hochladen"}), 400
+        if max(im.size) > 1400:
+            im.thumbnail((1400, 1400), Image.LANCZOS)
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Bild konnte nicht verarbeitet werden: {e}"}), 400
+
+    tmp_jpg = os.path.join(norm_p, f".__dsm_cov_embed_{os.getpid()}.jpg")
+    saved_cover_path = ""
+    embedded = 0
+    failed = 0
+    try:
+        im.save(tmp_jpg, format="JPEG", quality=93)
+        for p in candidates:
+            if _embed_cover_into_audio_file(p, tmp_jpg):
+                embedded += 1
+            else:
+                failed += 1
+        if save_folder_cover:
+            target_cov = os.path.join(norm_p, "cover.jpg")
+            shutil.copy2(tmp_jpg, target_cov)
+            saved_cover_path = target_cov
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Einbetten fehlgeschlagen: {e}"}), 500
+    finally:
+        try:
+            if os.path.isfile(tmp_jpg):
+                os.remove(tmp_jpg)
+        except Exception:
+            pass
+
+    return jsonify({
+        "ok": True,
+        "embedded": embedded,
+        "failed": failed,
+        "total": len(candidates),
+        "saved_cover_path": saved_cover_path,
+    })
 
 
 # ============================================================================
