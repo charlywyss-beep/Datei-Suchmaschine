@@ -7077,6 +7077,7 @@ function togglePreviewPane(forceState = null, skipAutoLoad = false) {
     if (pane) {
       pane.classList.remove('dsm-fullscreen', 'dsm-img-fs', 'dsm-slideshow-active', 'dsm-ss-hud-hidden');
       document.documentElement.classList.remove('dsm-preview-fs-active');
+      if (typeof dsmToggleNormalLandList === 'function') dsmToggleNormalLandList(false);
       ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
         const node = document.getElementById(id);
         if (node) node.style.removeProperty('display');
@@ -11864,6 +11865,7 @@ function dsmTogglePreviewFullscreen(forceClose = false) {
   document.documentElement.classList.toggle('dsm-preview-fs-active', next);
   const mpCard = document.getElementById('dsm-mp-card');
   if (!next && mpCard) mpCard.classList.remove('show-land-list');
+  if (typeof dsmToggleNormalLandList === 'function') dsmToggleNormalLandList(false);
   ['preview-pane-header', 'preview-pane-meta', 'dsm-mp-playlist'].forEach((id) => {
     const node = document.getElementById(id);
     if (!node) return;
@@ -12974,6 +12976,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
           <div class="dsm-mp-land-right-btns flex items-center">
             ${audioList.length > 0 ? `<button type="button" id="dsm-mp-land-list-btn" class="dsm-ipo-btn dsm-ipo-btn-primary" onclick="dsmToggleOnlineLandList()">Liste</button>` : ''}
             <button type="button" class="dsm-ipo-btn dsm-ipo-btn-icon" onclick="toggleTheme()" title="Hell / Dunkel" aria-label="Hell / Dunkel"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+            <button type="button" id="dsm-mp-land-exit-fs" class="dsm-ipo-btn dsm-ipo-btn-primary dsm-ipo-btn-icon" onclick="dsmTogglePreviewFullscreen(true)" title="Verkleinern (Vollbild beenden)" aria-label="Verkleinern"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
           </div>
         </div>
         <div class="dsm-mp-meta">
@@ -13179,6 +13182,21 @@ function dsmToggleOnlineLandList(forceState = null) {
       const activeRow = scrollEl && scrollEl.querySelector('.dsm-ipo-row.is-cur');
       if (scrollEl && activeRow) _dsmScrollRowToTopSlot(scrollEl, activeRow, false);
     });
+  }
+}
+
+function dsmToggleNormalLandList(forceState = null) {
+  const pane = document.getElementById('preview-pane');
+  if (!pane) return;
+  const next = typeof forceState === 'boolean' ? forceState : !pane.classList.contains('show-normal-land-list');
+  pane.classList.toggle('show-normal-land-list', next);
+  const btn = document.getElementById('btn-preview-land-list');
+  if (btn) {
+    btn.textContent = next ? '✕ Liste' : 'Liste';
+    btn.classList.toggle('is-open', next);
+  }
+  if (next) {
+    requestAnimationFrame(() => dsmScrollActivePlaylistRow(false));
   }
 }
 

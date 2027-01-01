@@ -814,7 +814,7 @@
                 <span class="preview-pane-title text-xs font-bold text-slate-100 whitespace-nowrap">Dateivorschau</span>
                 <span id="preview-pane-badge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-semibold border border-blue-500/30 truncate"></span>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
+              <div class="dsm-preview-hdr-actions flex items-center gap-1 shrink-0">
                 <button type="button" id="btn-preview-rotate" onclick="dsmRotatePreview(90)" class="hidden dsm-preview-hdr-btn" title="Vorschau um 90° drehen (Taste R)">
                   <i class="fa-solid fa-rotate-right text-[11px]"></i>
                 </button>
@@ -828,8 +828,12 @@
                 <button type="button" id="btn-preview-fullscreen" onclick="dsmTogglePreviewFullscreen()" class="dsm-preview-hdr-btn ml-1" title="Vorschau im Vollbild (Esc zum Beenden)">
                   <i class="fa-solid fa-expand text-[11px]"></i>
                 </button>
-                <button type="button" onclick="togglePreviewPane(false)" class="dsm-preview-hdr-btn" title="Vorschau schließen">
+                <button type="button" id="btn-preview-close" onclick="togglePreviewPane(false)" class="dsm-preview-hdr-btn" title="Vorschau schließen">
                   <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+                <button type="button" id="btn-preview-land-list" onclick="dsmToggleNormalLandList()" class="dsm-preview-land-list-btn" title="Songliste ein- oder ausblenden">Liste</button>
+                <button type="button" id="btn-preview-back" onclick="togglePreviewPane(false)" class="dsm-preview-back-btn" title="Zurück zur Auswahl">
+                  <i class="fa-solid fa-arrow-left"></i><span>Zurück</span>
                 </button>
               </div>
             </div>
