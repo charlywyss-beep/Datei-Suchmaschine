@@ -12518,9 +12518,13 @@ async function dsmRefreshDlnaDevices(force = true) {
   try {
     const r = await fetch('/api/dlna/devices' + (force ? '?refresh=1' : ''));
     const d = await r.json();
-    _dsmMusic.dlnaDevices = (d && Array.isArray(d.devices)) ? d.devices : [];
+    const list = (d && Array.isArray(d.devices)) ? d.devices : [];
+    if (_dsmIsDlnaActive() && !list.some(x => x && x.id === _dsmMusic.dlnaDevice.id)) {
+      list.unshift(_dsmMusic.dlnaDevice);
+    }
+    _dsmMusic.dlnaDevices = list;
   } catch (_) {
-    if (force) _dsmMusic.dlnaDevices = [];
+    if (force) _dsmMusic.dlnaDevices = _dsmIsDlnaActive() ? [_dsmMusic.dlnaDevice] : [];
   }
   _dsmRenderDlnaList(false);
 }

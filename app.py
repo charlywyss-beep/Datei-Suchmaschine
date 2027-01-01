@@ -4015,7 +4015,7 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
                     pass
 
 
-_DLNA_SEEK_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01500000000000000000000000000000"
+_DLNA_SEEK_FEATURES = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 _DLNA_SEEK_OFFSET = {}
 _DLNA_FULL_DUR = {}
 _DLNA_LAST_STREAM = {}
@@ -4041,51 +4041,77 @@ def _build_dlna_didl(title: str, upnp_class: str, mime: str, proto_extra: str, s
     )
 
 
-def _stream_mp4_from_offset(src_path: str, ss_sec: float, mime: str = "video/mp4"):
+def _build_seek_mp4(src_path: str, ss_sec: float) -> str:
+    """Erstellt per Stream-Copy (-c copy +faststart) eine reguläre suchbare MP4-Datei ab ss_sec für Samsung QLED DLNA."""
+    import hashlib
     import subprocess
+    import tempfile
+
     ff_exe, _ = _find_ffmpeg_and_encoder()
     if not ff_exe or not os.path.isfile(src_path):
-        return send_file(src_path, mimetype=mime, conditional=True, max_age=3600)
-    fmt = "mp4" if "mp4" in mime else ("mpegts" if "mp2t" in mime else "mp4")
+        return ""
+    ss_int = max(0, int(round(float(ss_sec))))
+    try:
+        st = os.stat(src_path)
+        sig = f"s1|{os.path.abspath(src_path)}|{st.st_mtime_ns}|{st.st_size}|{ss_int}"
+    except Exception:
+        sig = f"s1|{os.path.abspath(src_path)}|{ss_int}"
+    key = hashlib.sha256(sig.encode("utf-8", "replace")).hexdigest()[:12]
+    cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
+    os.makedirs(cache_dir, exist_ok=True)
+    out_mp4 = os.path.join(cache_dir, f"seek_{key}_{ss_int}.mp4")
+    if os.path.isfile(out_mp4) and os.path.getsize(out_mp4) > 1024:
+        return out_mp4
+    tmp_mp4 = os.path.join(cache_dir, f"seek_{key}_{ss_int}_{os.getpid()}.tmp.mp4")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     cmd = [
-        ff_exe, "-hide_banner", "-loglevel", "error",
-        "-ss", f"{max(0.0, float(ss_sec)):.2f}",
+        ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+        "-ss", f"{ss_int:.2f}",
         "-i", src_path,
         "-map", "0", "-c", "copy",
+        "-movflags", "+faststart",
+        tmp_mp4,
     ]
-    if fmt == "mp4":
-        cmd += ["-movflags", "frag_keyframe+empty_moov+default_base_moof"]
-    cmd += ["-f", fmt, "pipe:1"]
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
-
-    def _gen():
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=20, creationflags=flags)
+        if res.returncode != 0 or not os.path.isfile(tmp_mp4) or os.path.getsize(tmp_mp4) < 1024:
+            return ""
+        os.replace(tmp_mp4, out_mp4)
+        # Maximal 4 Seek-Kopien im Temp-Cache behalten
         try:
-            while True:
-                chunk = proc.stdout.read(65536)
-                if not chunk:
-                    break
-                yield chunk
-        finally:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            try:
-                proc.stdout.close()
-            except Exception:
-                pass
+            seeks = [
+                os.path.join(cache_dir, fn)
+                for fn in os.listdir(cache_dir)
+                if fn.startswith("seek_") and fn.endswith(".mp4") and ".tmp." not in fn
+            ]
+            if len(seeks) > 4:
+                seeks.sort(key=lambda p: os.path.getmtime(p))
+                for old_p in seeks[:-4]:
+                    try:
+                        os.remove(old_p)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return out_mp4
+    except Exception:
+        return ""
+    finally:
+        try:
+            if os.path.isfile(tmp_mp4):
+                os.remove(tmp_mp4)
+        except Exception:
+            pass
 
-    return Response(
-        _gen(),
-        status=200,
-        mimetype=mime,
-        headers={
-            "transferMode.dlna.org": "Streaming",
-            "contentFeatures.dlna.org": "DLNA.ORG_OP=00;DLNA.ORG_CI=0",
-            "Cache-Control": "no-store",
-        },
-    )
+
+def _stream_mp4_from_offset(src_path: str, ss_sec: float, mime: str = "video/mp4"):
+    """Liefert eine fertige faststart-MP4 ab ss_sec per send_file (mit Content-Length, Accept-Ranges & DLNA-Headern)."""
+    seek_mp4 = _build_seek_mp4(src_path, ss_sec)
+    target = seek_mp4 if seek_mp4 else src_path
+    resp = send_file(target, mimetype=mime, conditional=True, max_age=3600)
+    resp.headers["transferMode.dlna.org"] = "Streaming"
+    resp.headers["contentFeatures.dlna.org"] = _DLNA_SEEK_FEATURES
+    return resp
 
 
 @app.route("/api/airplay-tv/<path:filename>", methods=["GET", "HEAD"])
@@ -5155,7 +5181,7 @@ def _dlna_discover_devices(force_refresh: bool = False):
             "\r\n"
         ).encode("utf-8")
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-        sock.settimeout(1.8)
+        sock.settimeout(2.2)
         try:
             if local_ip and local_ip != "127.0.0.1":
                 sock.bind((local_ip, 0))
@@ -5180,12 +5206,29 @@ def _dlna_discover_devices(force_refresh: bool = False):
             except Exception:
                 pass
 
+    # Bekannte DLNA-Geräte aus Cache & config.json mitprüfen (schützt gegen verlorene SSDP-Multicast-Pakete!)
+    with _DLNA_LOCK:
+        for cached_d in _DLNA_CACHE["devices"].values():
+            c_loc = str(cached_d.get("location") or "").strip()
+            c_ip = str(cached_d.get("ip") or "").strip()
+            if c_loc:
+                locs.setdefault(c_loc, c_ip)
+    try:
+        cfg_dlna = file_service.load_config() or {}
+        for item in (cfg_dlna.get("known_dlna_locations") or []):
+            if isinstance(item, dict) and item.get("location"):
+                locs.setdefault(str(item["location"]).strip(), str(item.get("ip") or "").strip())
+            elif isinstance(item, str) and item.startswith("http"):
+                locs.setdefault(item.strip(), urllib.parse.urlparse(item).hostname or "")
+    except Exception:
+        pass
+
     devices = {}
     ns = {"u": "urn:schemas-upnp-org:device-1-0"}
     for loc, ip in sorted(locs.items()):
         try:
             req = urllib.request.Request(loc, headers={"User-Agent": "Datei-Suchmaschine-Pro/1.9"})
-            xml_raw = urllib.request.urlopen(req, timeout=2.5).read()
+            xml_raw = urllib.request.urlopen(req, timeout=2.0).read()
             root = ET.fromstring(xml_raw)
             parsed = urllib.parse.urlparse(loc)
             base_url = f"{parsed.scheme}://{parsed.netloc}"
@@ -5225,6 +5268,27 @@ def _dlna_discover_devices(force_refresh: bool = False):
             }
         except Exception:
             continue
+
+    if devices:
+        try:
+            cfg_save = file_service.load_config() or {}
+            known = []
+            seen_locs = set()
+            for dv in devices.values():
+                lc = str(dv.get("location") or "").strip()
+                if lc and lc not in seen_locs:
+                    seen_locs.add(lc)
+                    known.append({"location": lc, "ip": str(dv.get("ip") or "")})
+            for prev in (cfg_save.get("known_dlna_locations") or []):
+                lc = str(prev.get("location") if isinstance(prev, dict) else prev).strip()
+                if lc and lc not in seen_locs and len(known) < 8:
+                    seen_locs.add(lc)
+                    known.append(prev if isinstance(prev, dict) else {"location": lc, "ip": ""})
+            if known != (cfg_save.get("known_dlna_locations") or []):
+                cfg_save["known_dlna_locations"] = known[:8]
+                file_service.save_config(cfg_save)
+        except Exception:
+            pass
 
     with _DLNA_LOCK:
         _DLNA_CACHE["ts"] = time.time()
@@ -5867,13 +5931,13 @@ def _atv_discover_devices(force_refresh: bool = False):
 
     async def _scan():
         import asyncio
-        return await pyatv.scan(asyncio.get_running_loop(), timeout=2.5, protocol=Protocol.AirPlay)
+        return await pyatv.scan(asyncio.get_running_loop(), timeout=3.8, protocol=Protocol.AirPlay)
 
     try:
-        found = _atv_run(_scan(), timeout=6.0) or []
+        found = _atv_run(_scan(), timeout=7.5) or []
     except Exception as e:
         logger.debug(f"pyatv scan fehlgeschlagen: {e}")
-        return []
+        found = []
 
     creds_map = _atv_load_creds_map()
     discovered = {}
@@ -5927,6 +5991,26 @@ def _atv_discover_devices(force_refresh: bool = False):
             }
         except Exception:
             continue
+
+    # Falls mDNS ein bekanntes Apple TV kurzzeitig verpasst hat: TCP-Port prüfen und im Cache behalten!
+    with _ATV_LOCK:
+        prev_atv_map = dict(_ATV_CACHE["devices"])
+    for p_id, p_dev in prev_atv_map.items():
+        if p_id in discovered:
+            continue
+        p_ip = str(p_dev.get("ip") or "").strip()
+        p_port = int(p_dev.get("port") or 7000)
+        if not p_ip:
+            continue
+        try:
+            import socket as _sock
+            with _sock.create_connection((p_ip, p_port), timeout=1.0):
+                has_cred = bool(creds_map.get(p_dev.get("identifier")) or creds_map.get(p_ip))
+                p_dev["paired"] = has_cred
+                p_dev["needs_pairing"] = bool(p_dev.get("pairing_mandatory") and not has_cred)
+                discovered[p_id] = p_dev
+        except Exception:
+            pass
 
     with _ATV_LOCK:
         _ATV_CACHE["ts"] = time.time()
@@ -7320,6 +7404,7 @@ def api_dlna_play():
         _DLNA_LAST_STREAM[dev_id] = {
             "url": stream_url, "title": clean_title, "mime": vid_mime,
             "upnp_class": upnp_class, "dur": float(stream_dur_sec or 0.0),
+            "src_path": path if is_video else mp4_path,
         }
     else:
         _DLNA_FULL_DUR.pop(dev_id, None)
@@ -7335,6 +7420,16 @@ def api_dlna_play():
         f"<CurrentURIMetaData>{xml_escape(didl)}</CurrentURIMetaData>",
         timeout=5.0,
     )
+    if not ok_uri:
+        time.sleep(0.5)
+        ok_uri, res_uri = _dlna_soap_call(
+            dev["av_control"],
+            dev["av_type"],
+            "SetAVTransportURI",
+            f"<InstanceID>0</InstanceID><CurrentURI>{xml_escape(stream_url)}</CurrentURI>"
+            f"<CurrentURIMetaData>{xml_escape(didl)}</CurrentURIMetaData>",
+            timeout=5.0,
+        )
     if not ok_uri:
         return jsonify({"ok": False, "error": f"SetAVTransportURI fehlgeschlagen: {res_uri}"}), 502
 
@@ -7415,11 +7510,12 @@ def api_dlna_control():
     elif action == "seek":
         sec = max(0.0, float(data.get("seconds") or 0))
         cur_off = float(_DLNA_SEEK_OFFSET.get(dev_id, 0.0) or 0.0)
+        rel_target_hms = _dlna_sec_to_hms(max(0.0, sec - cur_off))
         ok, res = _dlna_soap_call(
             dev["av_control"],
             dev["av_type"],
             "Seek",
-            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{_dlna_sec_to_hms(max(0.0, sec - cur_off))}</Target>",
+            f"<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{rel_target_hms}</Target>",
         )
         print(f"[DLNA Seek] dev={dev.get('name')} target={sec:.1f}s offset={cur_off:.1f}s ok={ok} res={str(res)[:160]}")
 
@@ -7434,7 +7530,7 @@ def api_dlna_control():
 
         seek_applied = False
         if ok:
-            deadline = time.time() + 1.5
+            deadline = time.time() + 1.2
             while time.time() < deadline:
                 time.sleep(0.3)
                 rel_now = _read_rel()
@@ -7442,16 +7538,42 @@ def api_dlna_control():
                     seek_applied = True
                     break
 
+        # Samsung-Spezialaktion X_DLNA_REL_TIME testen, falls REL_TIME ignoriert wurde
+        if not seek_applied:
+            ok_x, res_x = _dlna_soap_call(
+                dev["av_control"],
+                dev["av_type"],
+                "Seek",
+                f"<InstanceID>0</InstanceID><Unit>X_DLNA_REL_TIME</Unit><Target>{rel_target_hms}</Target>",
+            )
+            if ok_x:
+                deadline_x = time.time() + 0.9
+                while time.time() < deadline_x:
+                    time.sleep(0.3)
+                    rel_now = _read_rel()
+                    if rel_now is not None and abs((rel_now + cur_off) - sec) <= 6.0:
+                        seek_applied = True
+                        ok = True
+                        break
+
         if not seek_applied and dev_id in _DLNA_LAST_STREAM:
             from xml.sax.saxutils import escape as _xml_esc
             info = _DLNA_LAST_STREAM[dev_id]
-            sep = "&" if "?" in info["url"] else "?"
             base_url = re.sub(r"[&?]ss=[^&]*", "", info["url"])
             sep = "&" if "?" in base_url else "?"
-            ss_url = f"{base_url}{sep}ss={int(round(sec))}"
+            ss_int = int(round(sec))
+            ss_url = f"{base_url}{sep}ss={ss_int}"
+            ss_size = 0
+            if info.get("src_path"):
+                built_seek = _build_seek_mp4(info["src_path"], sec)
+                if built_seek and os.path.isfile(built_seek):
+                    try:
+                        ss_size = os.path.getsize(built_seek)
+                    except Exception:
+                        ss_size = 0
             ss_didl = _build_dlna_didl(
                 info["title"], info["upnp_class"], info["mime"],
-                "DLNA.ORG_OP=00;DLNA.ORG_CI=0", ss_url, dur_sec=info.get("dur", 0.0),
+                _DLNA_SEEK_FEATURES, ss_url, size_bytes=ss_size, dur_sec=max(0.0, float(info.get("dur", 0.0)) - sec),
             )
             ok_u, res_u = _dlna_soap_call(
                 dev["av_control"], dev["av_type"], "SetAVTransportURI",
