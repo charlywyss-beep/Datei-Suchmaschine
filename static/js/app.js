@@ -631,6 +631,10 @@ async function initSystemInfo() {
     state.mobileSetupUrl = data.mobile_setup_url || '';
     dsmUpdateConnModeUI();
     state.emailClient = data.email_client || 'thunderbird';
+    const covSec = Math.max(3, Math.min(120, Number(data.cover_rotate_sec) || 7));
+    state.coverRotateSec = covSec;
+    if (typeof _dsmMusic !== 'undefined') _dsmMusic.coverRotateSec = covSec;
+    if (typeof updateCoverRotateSecUI === 'function') updateCoverRotateSecUI();
     state.usbStickDir = data.usb_stick_dir || '';
     state.usbDrives = data.usb_drives || [];
     state.sevenFolderOptions = data.seven_folder_options || [];
@@ -4477,6 +4481,51 @@ async function setEmailClient(client, showNotice = true) {
   }
 }
 
+function updateCoverRotateSecUI() {
+  const sec = Math.max(3, Math.min(120, Math.round(Number(state.coverRotateSec || (typeof _dsmMusic !== 'undefined' && _dsmMusic.coverRotateSec) || 7))));
+  const badge = document.getElementById('settings-cover-sec-badge');
+  if (badge) badge.textContent = `alle ${sec} Sek.`;
+  const inp = document.getElementById('input-cover-rotate-sec');
+  if (inp) inp.value = String(sec);
+  document.querySelectorAll('#settings-cover-sec-presets .dsm-cover-sec-btn').forEach(btn => {
+    btn.classList.toggle('is-active', Number(btn.dataset.coverSec) === sec);
+  });
+  const rotBtn = document.getElementById('dsm-mp-cover-rot');
+  if (rotBtn) rotBtn.title = `Automatisches Wechseln zwischen Front-, Back- & Booklet-Covern (alle ${sec} Sek.)`;
+}
+
+async function setCoverRotateSec(seconds, showNotice = true) {
+  const num = Number(seconds);
+  const val = Math.max(3, Math.min(120, Number.isFinite(num) ? Math.round(num) : 7));
+  state.coverRotateSec = val;
+  if (typeof _dsmMusic !== 'undefined') _dsmMusic.coverRotateSec = val;
+  updateCoverRotateSecUI();
+  if (typeof _dsmSyncCoverTimer === 'function') _dsmSyncCoverTimer();
+  try {
+    const res = await fetch('/api/set-cover-rotate-sec', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seconds: val })
+    });
+    const d = await res.json();
+    if (d && d.success && showNotice) {
+      showToast(`Cover-Wechsel: alle ${val} Sek. (Player & TV)`, 'info');
+    }
+  } catch (err) {
+    console.error('Fehler beim Speichern der Cover-Wechsel-Zeit:', err);
+  }
+}
+
+function applyCustomCoverRotateSec() {
+  const inp = document.getElementById('input-cover-rotate-sec');
+  const raw = inp ? parseInt(inp.value, 10) : 7;
+  if (!Number.isFinite(raw)) {
+    showToast('Bitte eine Zahl zwischen 3 und 120 Sekunden eingeben.', 'warning');
+    return;
+  }
+  setCoverRotateSec(raw, true);
+}
+
 // ==========================================
 // MODAL: TEILEN & VERSENDEN
 // ==========================================
@@ -5936,6 +5985,7 @@ function toggleTheme() {
 
 function openSettingsModal() {
   updateSettingsThemeBtns();
+  updateCoverRotateSecUI();
   dsmUpdateConnModeUI();
   const odEl = document.getElementById('settings-onedrive-personal-path');
   if (odEl && state.onedriveInfo?.personal?.path) {
@@ -9444,6 +9494,7 @@ const _dsmMusic = {
   covers: [],
   coverIdx: 0,
   coverAutoRotate: true,
+  coverRotateSec: 7,
   coverTimer: 0,
   shuffle: false,
   repeat: 'off', // 'off' | 'all' | 'one'
@@ -12031,13 +12082,15 @@ function _dsmAirplayTvUrl(path, allowCloud = false) {
   const baseName = (path || '').split('\\').pop() || 'track';
   const stem = baseName.replace(/\.[^.]+$/, '') || 'track';
   const rot = _dsmMusic.coverAutoRotate ? '1' : '0';
-  return '/api/airplay-tv/' + encodeURIComponent(stem + '.mp4') + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot;
+  const sec = Math.max(3, Math.min(120, Math.round(Number(_dsmMusic.coverRotateSec) || 7)));
+  return '/api/airplay-tv/' + encodeURIComponent(stem + '.mp4') + '?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot + '&sec=' + sec;
 }
 
 function _dsmPrewarmAirplayTv(path, allowCloud = false) {
   if (!path) return;
   const rot = _dsmMusic.coverAutoRotate ? '1' : '0';
-  fetch('/api/airplay-tv-prepare?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot).catch(() => {});
+  const sec = Math.max(3, Math.min(120, Math.round(Number(_dsmMusic.coverRotateSec) || 7)));
+  fetch('/api/airplay-tv-prepare?path=' + encodeURIComponent(path) + (allowCloud ? '&allow_cloud=1' : '') + '&rotate=' + rot + '&sec=' + sec).catch(() => {});
 }
 
 function _dsmPrewarmNextAirplayTv() {
@@ -12139,6 +12192,7 @@ function _dsmSyncCoverTimer() {
   const el = document.getElementById('dsm-global-audio');
   if (!el || el.paused || el.ended) return;
   if (!document.getElementById('dsm-mp-card')) return;
+  const intervalMs = Math.max(3, Math.min(120, Math.round(Number(_dsmMusic.coverRotateSec) || 7))) * 1000;
   _dsmMusic.coverTimer = setInterval(() => {
     const a = document.getElementById('dsm-global-audio');
     if (!a || a.paused || a.ended || !document.getElementById('dsm-mp-card')) {
@@ -12146,7 +12200,7 @@ function _dsmSyncCoverTimer() {
       return;
     }
     dsmMusicStepCover(1, false);
-  }, 7000);
+  }, intervalMs);
 }
 
 function _dsmShowCoverAtIndex(idx) {
@@ -12367,6 +12421,7 @@ async function _dsmDlnaPlayPath(path, allowCloud = false, seekSec = 0) {
         allow_cloud: !!allowCloud,
         seek_sec: seekSec || 0,
         rotate_covers: Boolean(_dsmMusic.coverAutoRotate),
+        cover_rotate_sec: Math.max(3, Math.min(120, Math.round(Number(_dsmMusic.coverRotateSec) || 7))),
         play_seq: playSeq,
         client_id: _DSM_CLIENT_ID,
         client_name: _dsmGetClientName(),
@@ -13010,7 +13065,7 @@ function dsmRenderAudioPreview(stage, path, fileObj, reqSeq, allowCloud = false)
           </div>
           <div class="dsm-mp-extras-group dsm-mp-extras-modes">
             <button id="dsm-mp-bookmarks-btn" type="button" class="dsm-mp-mini dsm-mp-bm-btn hidden" onclick="dsmToggleBookmarksMenu(event, this)" title="Kapitel &amp; Lesezeichen (PC, iPhone &amp; iPad synchron)"><i class="fa-solid fa-bookmark text-[10px]"></i><span id="dsm-mp-bm-label">Marken</span></button>
-            <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle 7 Sek.)">🖼 Cover</button>
+            <button id="dsm-mp-cover-rot" type="button" class="dsm-mp-mini dsm-mp-state-toggle hidden ${_dsmMusic.coverAutoRotate ? 'on' : 'off'}" onclick="dsmMusicToggleCoverRotate()" title="Automatisches Wechseln zwischen Front-, Back- &amp; Booklet-Covern (alle ${Math.max(3, Math.min(120, Math.round(Number(_dsmMusic.coverRotateSec) || 7)))} Sek.)">🖼 Cover</button>
             <button id="dsm-mp-autonext" type="button" class="dsm-mp-mini dsm-mp-state-toggle ${_dsmMusic.autoNext ? 'on' : 'off'}" onclick="dsmMusicToggleAutoNext()" title="Automatisch zum nächsten Titel wechseln">⏭ Auto-Weiter</button>
           </div>
           ${(/iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? '' : `<div class="inline-flex items-center gap-1.5 ml-1">

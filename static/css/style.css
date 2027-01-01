@@ -11946,4 +11946,48 @@ html.light .dsm-bm-del:hover {
   }
 }
 
+/* Cover-Wechsel-Geschwindigkeit in Einstellungen (Dark & Light Fluent) */
+.dsm-cover-sec-btn.is-active {
+  background: #2563eb !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.32);
+}
+html.light #settings-cover-speed-card {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+html.light #settings-cover-sec-badge {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html.light #modal-settings #settings-cover-sec-presets .dsm-cover-sec-btn {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+html.light #modal-settings #settings-cover-sec-presets .dsm-cover-sec-btn:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html.light #modal-settings #settings-cover-sec-presets .dsm-cover-sec-btn.is-active,
+html.light #modal-settings #settings-cover-sec-presets .dsm-cover-sec-btn.is-active:hover {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.32) !important;
+}
+html.light #modal-settings #settings-cover-speed-card button[onclick*="applyCustomCoverRotateSec"] {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+html.light #modal-settings .dsm-cover-sec-input {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
 

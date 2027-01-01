@@ -15,7 +15,7 @@ from datetime import datetime
 from send2trash import send2trash
 
 logger = logging.getLogger("file_service")
-APP_VERSION = "v2.0.35"
+APP_VERSION = "v2.0.36"
 
 def _get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -3061,6 +3061,27 @@ def set_email_client(client):
     cfg["email_client"] = client
     save_config(cfg)
     return {"success": True, "email_client": client}
+
+def get_cover_rotate_sec() -> int:
+    """Gibt das konfigurierte Intervall (in Sekunden, 3–120) für den automatischen Cover-Wechsel zurück."""
+    cfg = load_config()
+    try:
+        val = int(round(float(cfg.get("cover_rotate_sec", 7))))
+    except Exception:
+        val = 7
+    return max(3, min(120, val))
+
+def set_cover_rotate_sec(seconds):
+    """Speichert das Cover-Wechsel-Intervall (3–120 Sek.) dauerhaft in config.json."""
+    try:
+        val = int(round(float(seconds)))
+    except Exception:
+        val = 7
+    val = max(3, min(120, val))
+    cfg = load_config()
+    cfg["cover_rotate_sec"] = val
+    save_config(cfg)
+    return {"success": True, "cover_rotate_sec": val}
 
 import ctypes
 from ctypes import wintypes

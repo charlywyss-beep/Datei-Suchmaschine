@@ -2274,6 +2274,38 @@
           </div>
         </div>
 
+        <!-- 1a. Cover-Wechsel-Geschwindigkeit (Player & TV) -->
+        <div id="settings-cover-speed-card" class="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-regular fa-images text-blue-400"></i>
+              <span>Cover-Wechsel-Geschwindigkeit</span>
+            </span>
+            <span id="settings-cover-sec-badge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30 tabular-nums">alle 7 Sek.</span>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5" id="settings-cover-sec-presets">
+            <button type="button" data-cover-sec="5" onclick="setCoverRotateSec(5)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">5 s</button>
+            <button type="button" data-cover-sec="7" onclick="setCoverRotateSec(7)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">7 s</button>
+            <button type="button" data-cover-sec="10" onclick="setCoverRotateSec(10)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">10 s</button>
+            <button type="button" data-cover-sec="15" onclick="setCoverRotateSec(15)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">15 s</button>
+            <button type="button" data-cover-sec="20" onclick="setCoverRotateSec(20)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">20 s</button>
+            <button type="button" data-cover-sec="30" onclick="setCoverRotateSec(30)" class="dsm-cover-sec-btn py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition tabular-nums">30 s</button>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap pt-0.5">
+            <label for="input-cover-rotate-sec" class="text-[11px] text-slate-400 font-medium">Eigene Zeit (3–120 Sek.):</label>
+            <div class="flex items-center gap-1.5 ml-auto">
+              <input id="input-cover-rotate-sec" type="number" min="3" max="120" step="1" value="7"
+                onkeydown="if (event.key === 'Enter') { event.preventDefault(); applyCustomCoverRotateSec(); }"
+                class="dsm-cover-sec-input w-20 h-8 px-2.5 rounded-lg border border-slate-700 bg-slate-900 text-xs font-semibold text-white text-center tabular-nums focus:outline-none focus:border-blue-500">
+              <span class="text-[11px] text-slate-400 font-medium">Sek.</span>
+              <button type="button" onclick="applyCustomCoverRotateSec()" class="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition shadow-sm">Übernehmen</button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Gilt dauerhaft &amp; synchron für PC, iPhone, iPad sowie TV-Wiedergabe (QLED &amp; Apple TV) bei Alben/Songs mit mehreren Covern.
+          </p>
+        </div>
+
         <!-- 1b. Verbindungs-Modus HTTP :5005 <-> HTTPS :5443 (iPhone & iPad) -->
         <div id="settings-https-card" class="hidden p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">

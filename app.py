@@ -478,6 +478,7 @@ def system_info():
         "search_history": search_history,
         "saved_searches": saved_searches,
         "email_client": file_service.get_email_client(),
+        "cover_rotate_sec": file_service.get_cover_rotate_sec(),
         "usb_stick_dir": file_service.find_usb_stick_data_dir(),
         "usb_drives": file_service.list_usb_drives(),
         "seven_folder_options": file_service.get_seven_folder_options(),
@@ -1102,6 +1103,13 @@ def set_email_client_route():
     data = request.get_json() or {}
     client = data.get("client", "thunderbird")
     res = file_service.set_email_client(client)
+    return jsonify(res)
+
+@app.route("/api/set-cover-rotate-sec", methods=["POST"])
+def set_cover_rotate_sec_route():
+    data = request.get_json() or {}
+    sec = data.get("seconds", data.get("cover_rotate_sec", 7))
+    res = file_service.set_cover_rotate_sec(sec)
     return jsonify(res)
 
 @app.route("/api/send-email", methods=["POST"])
@@ -3858,8 +3866,8 @@ def _render_airplay_tv_poster(audio_path: str, out_img: str, cover_img=None):
     canvas.convert("RGB").save(out_img, format="BMP")
 
 
-def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_covers: bool = True):
-    """Erstellt (oder liefert gecacht) ein universelles 1920x1080 Full-HD H.264+AAC MP4 mit seidigem Cover-Hintergrund (inkl. automatischem Cover-Wechsel alle 10 Sek.) für Samsung Neo QLED & Apple TV."""
+def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_covers: bool = True, cover_sec: int = None):
+    """Erstellt (oder liefert gecacht) ein universelles 1920x1080 Full-HD H.264+AAC MP4 mit seidigem Cover-Hintergrund (inkl. einstellbarem Cover-Wechsel) für Samsung Neo QLED & Apple TV."""
     import hashlib
     import re
     import subprocess
@@ -3875,10 +3883,16 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
         return None, 501
     acodec = _FFMPEG_CACHE.get("acodec") or "aac"
 
+    try:
+        slide_sec = int(round(float(cover_sec))) if cover_sec is not None else file_service.get_cover_rotate_sec()
+    except Exception:
+        slide_sec = file_service.get_cover_rotate_sec()
+    slide_sec = max(3, min(120, slide_sec))
+
     cover_imgs, cover_sig = _load_tv_cover_pil_images(audio_path, max_covers=(6 if rotate_covers else 1))
     use_multi = bool(rotate_covers and len(cover_imgs) >= 2)
     st = os.stat(audio_path)
-    key_raw = f"v7|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|{cover_sig}"
+    key_raw = f"v7|{os.path.abspath(audio_path)}|{st.st_mtime_ns}|{st.st_size}|rot={1 if use_multi else 0}|sec={slide_sec if use_multi else 0}|{cover_sig}"
     key = hashlib.sha256(key_raw.encode("utf-8", "replace")).hexdigest()[:16]
 
     cache_dir = os.path.join(tempfile.gettempdir(), "dsm_airplay_tv")
@@ -3927,7 +3941,6 @@ def _build_airplay_tv_mp4(audio_path: str, allow_cloud: bool = False, rotate_cov
                 use_multi = False
 
             if use_multi:
-                slide_sec = 10
                 slide_bmps = []
                 for idx_c, cimg in enumerate(cover_imgs):
                     sbmp = os.path.join(cache_dir, f"poster_{key}_{os.getpid()}_{idx_c}.bmp")
@@ -4119,11 +4132,13 @@ def api_airplay_tv(filename=None):
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     rotate = request.args.get("rotate", "1") not in ("0", "false", "no")
+    sec_raw = (request.args.get("sec") or "").strip()
+    cover_sec = int(sec_raw) if sec_raw.isdigit() else None
     try:
         ss_val = float(request.args.get("ss") or 0)
     except Exception:
         ss_val = 0.0
-    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate)
+    mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate, cover_sec=cover_sec)
     if status == 200 and mp4_path:
         if ss_val > 0.5 and request.method != "HEAD":
             return _stream_mp4_from_offset(mp4_path, ss_val, "video/mp4")
@@ -4144,13 +4159,15 @@ def api_airplay_tv_prepare():
     path = request.args.get("path") or ""
     allow_cloud = request.args.get("allow_cloud") in ("1", "true", "yes")
     rotate = request.args.get("rotate", "1") not in ("0", "false", "no")
+    sec_raw = (request.args.get("sec") or "").strip()
+    cover_sec = int(sec_raw) if sec_raw.isdigit() else None
     if not path or not os.path.isfile(path):
         return jsonify({"ok": False}), 404
     if not allow_cloud and file_service.is_cloud_placeholder_or_stream(path):
         return jsonify({"ok": False, "cloud": True}), 423
     threading.Thread(
         target=_build_airplay_tv_mp4,
-        args=(path, allow_cloud, rotate),
+        args=(path, allow_cloud, rotate, cover_sec),
         daemon=True,
     ).start()
     return jsonify({"ok": True})
@@ -7243,7 +7260,12 @@ def api_dlna_play():
 
             else:
                 rotate_covers = bool(data.get("rotate_covers", True))
-                mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+                raw_sec = data.get("cover_rotate_sec")
+                try:
+                    cover_sec = max(3, min(120, int(round(float(raw_sec))))) if raw_sec is not None else file_service.get_cover_rotate_sec()
+                except Exception:
+                    cover_sec = file_service.get_cover_rotate_sec()
+                mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers, cover_sec=cover_sec)
                 if _dlna_play_superseded(dev_id, play_gen):
                     m = _dlna_get_master(dev_id)
                     return jsonify({"ok": False, "superseded": True, "master_client_id": m.get("client_id", ""), "master_client_name": m.get("client_name", ""), "error": "Durch neueren Titel ersetzt"}), 409
@@ -7252,7 +7274,7 @@ def api_dlna_play():
                 if status != 200 or not mp4_path:
                     return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
                 safe_fn = urllib.parse.quote(clean_title + ".mp4")
-                rot_q = "&rotate=1" if rotate_covers else "&rotate=0"
+                rot_q = f"&rotate=1&sec={cover_sec}" if rotate_covers else "&rotate=0"
                 stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}{rot_q}"
                 _atv_run(sess.play_url(stream_url, seek_sec=seek_sec), timeout=18.0)
                 return jsonify({"ok": True, "device_name": dev["name"], "stream_url": stream_url})
@@ -7373,7 +7395,12 @@ def api_dlna_play():
             stream_dur_sec = 0.0
     else:
         rotate_covers = bool(data.get("rotate_covers", True))
-        mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers)
+        raw_sec = data.get("cover_rotate_sec")
+        try:
+            cover_sec = max(3, min(120, int(round(float(raw_sec))))) if raw_sec is not None else file_service.get_cover_rotate_sec()
+        except Exception:
+            cover_sec = file_service.get_cover_rotate_sec()
+        mp4_path, status = _build_airplay_tv_mp4(path, allow_cloud=allow_cloud, rotate_covers=rotate_covers, cover_sec=cover_sec)
         if _dlna_play_superseded(dev_id, play_gen):
             m = _dlna_get_master(dev_id)
             return jsonify({"ok": False, "superseded": True, "master_client_id": m.get("client_id", ""), "master_client_name": m.get("client_name", ""), "error": "Durch neueren Titel ersetzt"}), 409
@@ -7382,7 +7409,7 @@ def api_dlna_play():
         if status != 200 or not mp4_path:
             return jsonify({"ok": False, "error": "TV-Cover-Stream konnte nicht erzeugt werden"}), 500
         safe_fn = urllib.parse.quote(clean_title + ".mp4")
-        rot_q = "&rotate=1" if rotate_covers else "&rotate=0"
+        rot_q = f"&rotate=1&sec={cover_sec}" if rotate_covers else "&rotate=0"
         stream_url = f"http://{local_ip}:5005/api/airplay-tv/{safe_fn}?path={q_path}{cloud_q}{rot_q}"
         vid_mime = "video/mp4"
         try:
